@@ -371,6 +371,26 @@ a.minor:hover { color: var(--accent); }
 .srchl .hit { background: rgba(255, 196, 0, 0.32); border-radius: 2px; }
 .srchl .hit.cur { background: rgba(255, 140, 0, 0.55); box-shadow: 0 0 0 1px rgba(255, 120, 0, 0.9); }
 
+/* link completion: paths and anchors under the caret (ui.js places it) */
+.suggest {
+  position: absolute; z-index: 5; left: 0; top: 0;
+  margin: 0; padding: 3px; list-style: none;
+  min-width: 14em; max-width: min(32em, calc(100% - 8px)); max-height: 13.5em; overflow: auto;
+  background: var(--plate); color: var(--ink);
+  border: 1px solid var(--rule); border-radius: 6px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+  font: 12.5px/1.4 var(--mono);
+}
+.suggest li { display: flex; align-items: baseline; gap: 10px; padding: 3px 8px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+.suggest li[aria-selected="true"] { background: var(--accent-soft); }
+.suggest .nm { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.suggest .dir .nm { font-weight: 600; }
+.suggest .detail { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink-faint); font-size: 11.5px; }
+@media (max-width: 640px) {
+  /* a phone: the editor's whole width, and rows a finger can hit */
+  .suggest { left: 4px !important; right: 4px; max-width: none; min-width: 0; max-height: 40vh; }
+  .suggest li { padding: 9px 10px; }
+}
+
 /* find and replace, above the source */
 .findbar { display: flex; flex-direction: column; gap: 4px; padding: 5px 8px; background: var(--panel); border-bottom: 1px solid var(--rule-soft); }
 .findrow { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
@@ -414,6 +434,8 @@ a.minor:hover { color: var(--accent); }
 .status.bad { color: var(--bad); }
 .status a { color: inherit; }
 .stats { font-variant-numeric: tabular-nums; color: var(--ink-faint); }
+.statusbar .brokenlinks { flex: none; min-height: 0; padding: 0 4px; border: none; background: none; color: var(--bad); font-size: 12px; text-decoration: underline; text-underline-offset: 2px; }
+.statusbar .brokenlinks:hover:not(:disabled) { text-decoration-thickness: 2px; }
 
 /* ---- dialogs ------------------------------------------------------------- */
 
