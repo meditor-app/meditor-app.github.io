@@ -2,7 +2,7 @@
 // The only module that touches the DOM.
 
 import { renderMarkdown, sanitizeHtml, escapeHtml, isExternalLink, ID_PREFIX } from './markdown.js';
-import { GitHub, MARKDOWN_EXT, bytesToBase64, recordCommit, encodeFile, PLAIN_FORMAT } from './github.js';
+import { GitHub, GitHubError, MARKDOWN_EXT, bytesToBase64, recordCommit, encodeFile, PLAIN_FORMAT } from './github.js';
 import { Auth, AUTH_KEY, credentialStore, keepSignIn, signInReturn } from './auth.js';
 import { GITHUB_APP } from './config.js';
 import {
@@ -22,7 +22,7 @@ import { retokenize, rangesByLine, lineHtml, syntaxFor } from './mdsyntax.js';
 import { isMarkdown, notTextKind, fileLanguage, newFilePath, MAX_TEXT_BYTES } from './filetypes.js';
 import { proposeChange } from './fork.js';
 import { proposeImagePath, imageMarkdown, referencedPaths, formatSize } from './images.js';
-import { Drafts, newFileText } from './drafts.js';
+import { Drafts, newFileText, listDrafts, commitRows, commitMessage, baseProblem, commitList } from './drafts.js';
 import { loadLocation, latest, NotTextError } from './nav.js';
 
 const $ = (id) => document.getElementById(id);
@@ -1850,6 +1850,33 @@ async function openByUrl(input) {
 
 // ---------------------------------------------------------------- committing
 
+// The dialog offers every file of the branch with a draft in this browser (commitRows in
+// drafts.js): the open one, checked, and the others, to check. The checked files, and the
+// images pasted into them, go into one commit, each refused if it changed on GitHub since
+// its draft was made. Each is written back in its own format (line endings, BOM), read from
+// GitHub for the files that are not open.
+
+let commitSet = null; // { rows, msgEdited } while the commit dialog is open
+
+/** The drafts of the branch of `loc` in this browser: stored, or only in this tab. */
+function branchDrafts(loc) {
+  const prefix = draftKey({ ...loc, path: '' });
+  const stored = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k.startsWith(prefix)) stored.push([k, store.get(k)]);
+    }
+  } catch { /* no storage */ }
+  return listDrafts(prefix, stored, drafts.memory);
+}
+
+/** A draft's pasted images that its text still links to, from IndexedDB. */
+async function draftImages(row) {
+  const used = referencedPaths(row.text, row.path);
+  return (await imagesOf(row.key)).filter((r) => used.has(r.path)).map((r) => ({ path: r.path, blob: r.blob }));
+}
+
 function openCommitDialog() {
   const loc = state.loc;
   if (!loc) return;
@@ -1858,28 +1885,34 @@ function openCommitDialog() {
     openSignin();
     return;
   }
-  if (!isDirty()) {
+  const repo = state.repo;
+  // the file list of this branch tells which drafts were made on another version of a file
+  const tree = state.tree?.ref === loc.ref && repo?.owner === loc.owner && repo?.name === loc.name ? state.tree : null;
+  const rows = commitRows({
+    key: draftKey(loc), path: loc.path, text: src().value, sha: state.doc.sha, isNew: state.doc.isNew, dirty: isDirty(),
+  }, branchDrafts(loc), tree);
+  if (!rows.length) {
     toast('Nothing to commit: the file is as it is on GitHub.');
     return;
   }
-  const repo = state.repo;
-  $('commitPath').textContent = loc.path;
-  const imgs = imagesToCommit();
-  $('commitImages').hidden = !imgs.length;
-  $('commitImages').replaceChildren(...imgs.map((i) => {
-    const li = document.createElement('li');
-    li.innerHTML = `<span class="mono">＋ ${escapeHtml(i.path)}</span> <span class="help">${formatSize(i.blob.size)}</span>`;
-    return li;
-  }));
-  $('commitWith').textContent = imgs.length ? ` and ${imgs.length === 1 ? 'an image' : `${imgs.length} images`}` : '';
+  commitSet = { rows, msgEdited: false };
+  const set = commitSet;
+  for (const row of rows) {
+    row.images = row.open ? imagesToCommit() : [];
+    if (!row.open && !row.blocked) {
+      draftImages(row).then((imgs) => {
+        row.images = imgs;
+        if (commitSet === set) { renderCommitFiles(); updateCommitHead(); }
+      });
+    }
+  }
   $('commitBranch').textContent = loc.ref;
-  $('commitMsg').value = `${state.doc.isNew ? 'Create' : 'Update'} ${basename(loc.path)}`;
   $('commitBody').value = '';
   $('commitError').hidden = true;
   $('diff').hidden = true;
   $('commitProgress').hidden = true;
   const login = state.user.login.toLowerCase().replace(/[^a-z0-9-]/g, '');
-  const topic = `${basename(loc.path).replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now().toString(36).slice(-4)}`;
+  const topic = `${basename(rows[0].path).replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now().toString(36).slice(-4)}`;
   $('prBranch').value = `${login}/${topic}`;
   // in the user's own fork the branch needs no name of theirs in front
   $('forkBranch').value = topic;
@@ -1891,33 +1924,195 @@ function openCommitDialog() {
   radio(fork ? 'fork' : 'direct').checked = true;
   $('forkUser').textContent = state.user.login;
   $('forkBase').textContent = `${repo.full} @ ${loc.ref}`;
-  $('commitGo').disabled = !repo.canPush && !fork;
   $('commitGo').textContent = fork ? 'fork and propose' : 'commit';
   $('commitNote').textContent = repo.canPush ? ''
     : !fork ? 'You cannot push to this repository. Download the file, or fork the repository on GitHub and open the fork here.'
-      : `You cannot push to ${repo.full}. meditor forks it to your account (or uses the fork you have), commits the file to a new branch there and opens a pull request; you can then keep editing on that branch.`
+      : `You cannot push to ${repo.full}. meditor forks it to your account (or uses the fork you have), commits the files to a new branch there and opens a pull request; you can then keep editing on that branch.`
         + (auth.kind === 'app' ? ' Signed in with GitHub, meditor needs to be installed on the fork as well; if it is not, it will say how.' : '');
+  renderCommitFiles();
+  updateCommitHead();
   $('commitDlg').showModal();
   $('commitMsg').select();
+}
+
+const commitAllowed = () => !!commitSet?.rows.some((r) => r.checked) && (!!state.repo?.canPush || canFork());
+
+/** The title, images, message and button of the commit dialog, for the files checked. */
+function updateCommitHead() {
+  const on = commitSet.rows.filter((r) => r.checked);
+  const imgs = on.flatMap((r) => r.images);
+  const nImgs = imgs.length ? `${imgs.length === 1 ? 'an image' : `${imgs.length} images`}` : '';
+  $('commitPath').textContent = on.length === 1 ? on[0].path : '';
+  $('commitWith').textContent = on.length === 1 ? (nImgs ? ` and ${nImgs}` : '')
+    : on.length ? `${on.length} files${nImgs ? ` and ${nImgs}` : ''}` : 'files: choose them below';
+  $('commitImages').hidden = !imgs.length;
+  $('commitImages').replaceChildren(...imgs.map((i) => {
+    const li = document.createElement('li');
+    li.innerHTML = `<span class="mono">＋ ${escapeHtml(i.path)}</span> <span class="help">${formatSize(i.blob.size)}</span>`;
+    return li;
+  }));
+  if (!commitSet.msgEdited) $('commitMsg').value = commitMessage(on.length ? on : commitSet.rows.slice(0, 1));
+  $('commitGo').disabled = !commitAllowed();
+}
+
+/** The list of files in the commit dialog: shown when there is more than the open one to choose from. */
+function renderCommitFiles() {
+  const { rows } = commitSet;
+  const shown = rows.length > 1 || !rows[0].open;
+  $('commitFilesBox').hidden = !shown;
+  // with the list, each file shows its own changes
+  $('showDiff').hidden = shown;
+  if (!shown) return;
+  const open = new Set([...$('commitFiles').querySelectorAll('pre.diff:not([hidden])')].map((p) => p.dataset.key));
+  $('commitFiles').replaceChildren(...rows.map((row, i) => {
+    const li = document.createElement('li');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.id = `commitFile${i}`;
+    box.checked = row.checked;
+    box.disabled = !!row.blocked;
+    box.addEventListener('change', () => {
+      row.checked = box.checked;
+      $('commitError').hidden = true;
+      updateCommitHead();
+    });
+    const label = document.createElement('label');
+    label.htmlFor = box.id;
+    const name = document.createElement('span');
+    name.className = 'mono';
+    name.textContent = row.path;
+    label.append(box, name);
+    const note = document.createElement('span');
+    note.id = `commitFileNote${i}`;
+    note.className = row.blocked ? 'note bad' : 'note';
+    const imgs = row.images.length ? (row.images.length === 1 ? 'an image' : `${row.images.length} images`) : '';
+    note.textContent = row.blocked ? `Not committed here: ${row.blocked}.`
+      : [row.open ? 'open in the editor' : `draft from ${when(row.at)}`, row.isNew ? 'a new file' : '', imgs && `with ${imgs}`].filter(Boolean).join(' · ');
+    box.setAttribute('aria-describedby', note.id);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'tiny';
+    li.append(label, btn, note);
+    if (row.blocked) {
+      btn.textContent = 'open';
+      btn.setAttribute('aria-label', `open ${row.path}`);
+      btn.addEventListener('click', () => openFromCommit(row.path));
+    } else {
+      const pre = document.createElement('pre');
+      pre.className = 'diff';
+      pre.id = `commitDiff${i}`;
+      pre.dataset.key = row.key;
+      pre.hidden = true;
+      pre.tabIndex = 0;
+      pre.setAttribute('aria-label', `changes to ${row.path}`);
+      btn.textContent = 'changes';
+      btn.setAttribute('aria-label', `changes to ${row.path}`);
+      btn.setAttribute('aria-controls', pre.id);
+      btn.setAttribute('aria-expanded', 'false');
+      btn.addEventListener('click', () => toggleRowDiff(row, pre, btn));
+      li.append(pre);
+      if (open.has(row.key)) toggleRowDiff(row, pre, btn);
+    }
+    return li;
+  }));
+}
+
+/** Closes the commit dialog and opens `path` of the same branch (to deal with its draft there). */
+function openFromCommit(path) {
+  $('commitDlg').close();
+  go({ ...state.loc, path });
+}
+
+/** The changes of one file of the commit dialog, against the file as it is on GitHub. */
+async function toggleRowDiff(row, pre, btn) {
+  if (!pre.hidden) {
+    pre.hidden = true;
+    btn.setAttribute('aria-expanded', 'false');
+    return;
+  }
+  pre.hidden = false;
+  btn.setAttribute('aria-expanded', 'true');
+  if (row.open) {
+    pre.innerHTML = diffHtml(state.doc.base, src().value, row.images, row.path);
+    return;
+  }
+  pre.textContent = 'reading the file on GitHub…';
+  const loc = state.loc;
+  try {
+    row.file ??= row.isNew ? Promise.resolve(null) : state.gh.getFile(loc.owner, loc.name, row.path, loc.ref);
+    const f = await row.file;
+    const p = baseProblem(row, f);
+    if (p) pre.textContent = p.message;
+    else pre.innerHTML = diffHtml(f ? f.text : '', row.text, row.images, row.path);
+  } catch (e) {
+    row.file = null;
+    pre.textContent = e.message;
+  }
+}
+
+/** A diff for the dialog, with the images that go with the file first. */
+function diffHtml(base, text, imgs, path) {
+  const head = imgs.map((i) => `<span class="file">new image ${escapeHtml(i.path)} (${formatSize(i.blob.size)})</span>`);
+  if (head.length) head.push(`<span class="file">${escapeHtml(path)}</span>`);
+  return head.join('') + lineDiff(base, text).map(({ op, line }) => {
+    if (op === '…') return '<span class="gap">⋯</span>';
+    const cls = op === '+' ? 'add' : op === '-' ? 'del' : '';
+    return cls ? `<span class="${cls}">${op} ${escapeHtml(line)}</span>` : `  ${escapeHtml(line)}\n`;
+  }).join('');
 }
 
 function showDiff() {
   const pre = $('diff');
   if (!pre.hidden) { pre.hidden = true; return; }
-  const d = lineDiff(state.doc.base, src().value);
-  const imgs = imagesToCommit().map((i) => `<span class="file">new image ${escapeHtml(i.path)} (${formatSize(i.blob.size)})</span>`);
-  if (imgs.length) imgs.push(`<span class="file">${escapeHtml(state.loc.path)}</span>`);
-  pre.innerHTML = imgs.join('') + d.map(({ op, line }) => {
-    if (op === '…') return '<span class="gap">⋯</span>';
-    const cls = op === '+' ? 'add' : op === '-' ? 'del' : '';
-    return cls ? `<span class="${cls}">${op} ${escapeHtml(line)}</span>` : `  ${escapeHtml(line)}\n`;
-  }).join('');
+  pre.innerHTML = diffHtml(state.doc.base, src().value, imagesToCommit(), state.loc.path);
   pre.hidden = false;
+}
+
+/**
+ * The checked files of the commit dialog as they go into the commit ({row, path, text,
+ * format, sha}), the open one first. The others are read from GitHub at `loc.ref`, for their
+ * format and to refuse one that changed since its draft was made before anything (a branch,
+ * a fork) is made; so is a file that was not UTF-8.
+ */
+async function filesToCommit(chosen) {
+  const loc = state.loc;
+  const files = [];
+  for (const row of chosen) {
+    if (row.open) {
+      // (as the editor has it now: "load the latest version" may have changed its base)
+      files.push({ row, path: row.path, text: src().value, format: state.doc.format, sha: state.doc.isNew ? null : state.doc.sha });
+      continue;
+    }
+    const f = await busy(`reading ${row.path}`, () => state.gh.getFile(loc.owner, loc.name, row.path, loc.ref));
+    const p = baseProblem(row, f);
+    if (p) throw new GitHubError(409, p.message, { path: row.path, conflict: p.conflict });
+    files.push({ row, path: row.path, text: row.text, format: row.isNew ? PLAIN_FORMAT : f.format, sha: row.sha });
+  }
+  for (const f of files) encodeFile(f.text, f.format, f.path);
+  return files;
+}
+
+/**
+ * After a commit: the drafts that went in go (each unless another tab wrote a newer one),
+ * with their images. The open document, if it went in, now has what was committed as its
+ * base; returns its images that went in (path -> pending entry), or null.
+ */
+function settleCommitted(files, blobs, openImgs) {
+  for (const f of files) {
+    drafts.committed(f.row.key, f.text, blobs[f.path], f.row.at);
+    forgetImages(f.row.key);
+  }
+  const open = files.find((f) => f.row.open);
+  if (!open) return null;
+  const committed = new Map(openImgs.map((i) => [i.path, i]));
+  for (const [path, p] of state.pending) if (!committed.has(path)) URL.revokeObjectURL(p.url);
+  state.pending = new Map();
+  state.doc = { base: open.text, sha: blobs[open.path], isNew: false, format: open.format };
+  return committed;
 }
 
 async function doCommit() {
   const loc = state.loc;
-  const text = src().value;
   const title = $('commitMsg').value.trim();
   const body = $('commitBody').value.trim();
   const message = body ? `${title}\n\n${body}` : title;
@@ -1926,11 +2121,20 @@ async function doCommit() {
   const err = $('commitError');
   err.hidden = true;
   $('commitGo').disabled = true;
+  const chosen = commitSet.rows.filter((r) => r.checked);
+  const openIn = chosen.some((r) => r.open);
   try {
-    // a file that was not UTF-8 is refused before anything (a branch, a fork) is made
-    encodeFile(text, state.doc.format, loc.path);
+    if (!chosen.length) throw new Error('Choose the files to commit.');
+    const files = await filesToCommit(chosen);
+    // the images pasted into them, in the same commit
+    const openImgs = openIn ? imagesToCommit() : [];
+    const imgs = [...openImgs];
+    for (const row of chosen) if (!row.open) imgs.push(...await draftImages(row));
+    const images = [];
+    for (const i of imgs) images.push({ path: i.path, blobBase64: bytesToBase64(new Uint8Array(await i.blob.arrayBuffer())) });
+    const changes = commitList(files, images); // (refuses two images at one path)
     if (target === 'fork') {
-      await propose({ text, title, body, message });
+      await propose({ files, images, openImgs, title, body, message });
       return;
     }
     let branch = loc.ref;
@@ -1943,32 +2147,24 @@ async function doCommit() {
       await busy(`creating branch ${branch}`, () => state.gh.createBranch(loc.owner, loc.name, branch, loc.ref, { resume }));
       prBranchMade = made;
     }
-    const format = state.doc.format;
-    const imgs = imagesToCommit();
     let r;
-    if (imgs.length) {
-      // the document and its images in one commit; the document must still be as it was
-      // opened (or still not exist), as putFile checks with `sha`
-      const changes = [{ path: loc.path, text, format, expect: state.doc.isNew ? null : state.doc.sha }];
-      for (const i of imgs) {
-        changes.push({ path: i.path, blobBase64: bytesToBase64(new Uint8Array(await i.blob.arrayBuffer())), expect: null });
-      }
+    if (files.length > 1 || images.length) {
+      // the files and their images in one commit; each file must still be as its draft
+      // was made on (or still not exist), as putFile checks with `sha`
       const c = await busy('committing', () => state.gh.commitChanges(loc.owner, loc.name, branch, { message, changes }));
-      r = { sha: c.blobs[loc.path], commit: { sha: c.sha, html_url: c.html_url }, blobs: c.blobs };
+      r = { commit: { sha: c.sha, html_url: c.html_url }, blobs: c.blobs };
     } else {
-      r = await busy('committing', () => state.gh.putFile(loc.owner, loc.name, loc.path, { text, message, branch, sha: state.doc.sha, format }));
-      r.blobs = { [loc.path]: r.sha };
+      const [f] = files;
+      const p = await busy('committing', () => state.gh.putFile(loc.owner, loc.name, f.path, { text: f.text, message, branch, sha: f.sha, format: f.format }));
+      r = { commit: p.commit, blobs: { [f.path]: p.sha } };
     }
     if (made) prBranchMade = null;
-    drafts.committed(draftKey(loc), text, r.sha);
-    forgetImages(draftKey(loc));
-    const committed = new Map(imgs.map((i) => [i.path, i]));
-    for (const [path, p] of state.pending) if (!committed.has(path)) URL.revokeObjectURL(p.url);
-    state.pending = new Map();
-    state.doc = { base: text, sha: r.sha, isNew: false, format };
+    const committed = settleCommitted(files, r.blobs, openImgs);
     $('commitDlg').close();
-    hideBanner();
-    let note = `Committed <a href="${escapeHtml(r.commit.html_url)}" target="_blank" rel="noopener">${r.commit.sha.slice(0, 7)}</a> to ${escapeHtml(branch)}.`;
+    if (openIn) hideBanner();
+    const others = files.length - (openIn ? 1 : 0);
+    let note = `Committed <a href="${escapeHtml(r.commit.html_url)}" target="_blank" rel="noopener">${r.commit.sha.slice(0, 7)}</a>`
+      + `${files.length > 1 ? ` (${files.length} files)` : !openIn ? ` (${escapeHtml(files[0].path)})` : ''} to ${escapeHtml(branch)}.`;
     if (pr) {
       try {
         const p = await busy('opening the pull request', () => state.gh.createPull(loc.owner, loc.name, { head: branch, base: loc.ref, title, body }));
@@ -1977,21 +2173,26 @@ async function doCommit() {
         const cmp = `https://github.com/${loc.owner}/${loc.name}/compare/${encodeURIComponent(loc.ref)}...${encodeURIComponent(branch)}?expand=1`;
         note += ` <a href="${escapeHtml(cmp)}" target="_blank" rel="noopener">Open the pull request on GitHub</a>.`;
       }
-      // further commits go to the pull request's branch
       state.branches.push({ name: branch, sha: r.commit.sha });
-      const next = { ...loc, ref: branch };
-      state.loc = next;
-      drafts.rename(draftKey(next));
-      rememberRecent(next);
-      history.pushState(null, '', formatFragment(next));
-      state.tree = { ...(await state.gh.tree(loc.owner, loc.name, branch)), ref: branch };
+      if (openIn) {
+        // further commits go to the pull request's branch (the open document's: one left
+        // out stays a draft on the branch it was opened on, and the editor with it)
+        const next = { ...loc, ref: branch };
+        state.loc = next;
+        drafts.rename(draftKey(next));
+        rememberRecent(next);
+        history.pushState(null, '', formatFragment(next));
+        state.tree = { ...(await state.gh.tree(loc.owner, loc.name, branch)), ref: branch };
+      } else if (others) {
+        note += ` You stay on ${escapeHtml(loc.ref)}; the drafts that went in are cleared.`;
+      }
       renderBranches();
     } else if (state.tree?.ref === branch) {
       // the file list's shas are those a rename or delete checks against
       recordCommit(state.tree.entries, r.blobs);
     }
     // the images are in the repository now; a private one's are shown from what we have
-    for (const [path, i] of committed) {
+    for (const [path, i] of committed || []) {
       const key = `${state.loc.owner}/${state.loc.name}@${state.loc.ref}:${path}`;
       if (state.repo?.private && !state.images.has(key)) state.images.set(key, i.url);
       else URL.revokeObjectURL(i.url);
@@ -2013,12 +2214,22 @@ async function doCommit() {
       a.textContent = `${label} ↗`;
       err.append(' ', a);
     }
-    // the file is not the version it was opened at (not a protected branch, nor a moved one)
-    if (e.status === 409 && e.body?.conflict && (e.body.path || loc.path) === loc.path) {
+    // a file is not the version it was opened at, or its draft made on (not a protected
+    // branch, nor a moved one): the open one can take the latest version here, another is
+    // opened, where its draft is offered against what changed
+    const conflict = e.status === 409 && e.body?.conflict ? (e.body.path || (chosen.length === 1 ? chosen[0].path : loc.path)) : null;
+    const other = conflict && chosen.find((r) => !r.open && r.path === conflict);
+    if (conflict && openIn && conflict === loc.path) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.textContent = 'load the latest version';
       btn.addEventListener('click', reloadKeepingText);
+      err.append(' ', btn);
+    } else if (other) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = `open ${other.path}`;
+      btn.addEventListener('click', () => openFromCommit(other.path));
       err.append(' ', btn);
     }
     if (e.body?.protected && target === 'direct' && state.repo?.canPush) {
@@ -2032,7 +2243,7 @@ async function doCommit() {
       err.append(' ', btn);
     }
   } finally {
-    $('commitGo').disabled = !state.repo?.canPush && !canFork();
+    $('commitGo').disabled = !commitAllowed();
   }
 }
 
@@ -2043,45 +2254,49 @@ let forkBranchMade = null;
 let prBranchMade = null;
 
 /**
- * Forks the open repository (or finds the user's fork), commits there, and opens a pull
- * request. Afterwards the editor is on the fork's new branch, as after "commit to a new
- * branch" it is on that branch: further commits go to it, and so to the pull request.
+ * Forks the open repository (or finds the user's fork), commits `files` (filesToCommit's,
+ * with `images`, as commitList takes them) there, and opens a pull request. Afterwards the
+ * editor is on the fork's new branch, as after "commit to a new branch" it is on that
+ * branch: further commits go to it, and so to the pull request. (If the open document was
+ * left out, the editor stays where it is.)
  */
-async function propose({ text, title, body, message }) {
+async function propose({ files, images, openImgs, title, body, message }) {
   const loc = state.loc;
   const branch = $('forkBranch').value.trim();
   if (!branch) throw new Error('Name the new branch.');
   const key = `${loc.owner}/${loc.name}@${loc.ref}:${branch}`;
   const shown = $('commitProgress');
-  const imgs = imagesToCommit();
-  const images = [];
-  for (const i of imgs) images.push({ path: i.path, blobBase64: bytesToBase64(new Uint8Array(await i.blob.arrayBuffer())) });
+  const [main, ...rest] = files;
   const r = await busy('proposing the change', () => proposeChange(state.gh, {
-    upstream: loc, login: state.user.login, branch, text, message, sha: state.doc.sha, title, body,
-    installUrl: installUrl(), resume: forkBranchMade === key, images, format: state.doc.format,
+    upstream: { ...loc, path: main.path }, login: state.user.login, branch, text: main.text, message, sha: main.sha, title, body,
+    installUrl: installUrl(), resume: forkBranchMade === key, images, format: main.format,
+    files: rest.map((f) => ({ path: f.path, text: f.text, format: f.format, sha: f.sha })),
   }, {
     progress: (t) => { shown.textContent = `${t}…`; shown.hidden = false; },
     created: () => { forkBranchMade = key; },
   }));
   forkBranchMade = null;
-  drafts.committed(draftKey(loc), text, r.sha);
-  forgetImages(draftKey(loc));
+  const committed = settleCommitted(files, r.blobs, openImgs);
+  $('commitDlg').close();
+  const link = (url, label) => `<a href="${escapeHtml(url)}" target="_blank" rel="noopener">${escapeHtml(label)}</a>`;
+  let note = `Committed ${link(r.commit.html_url, r.commit.sha.slice(0, 7))}${files.length > 1 ? ` (${files.length} files)` : ''} to ${escapeHtml(branch)} in your fork ${escapeHtml(r.fork.full)}.`;
+  note += r.pull ? ` Opened ${link(r.pull.html_url, `pull request #${r.pull.number}`)} in ${escapeHtml(loc.owner)}/${escapeHtml(loc.name)}.`
+    : ` ${link(r.compare, 'Open the pull request on GitHub')}.`;
+  if (!committed) {
+    // the open document stays a draft here, and the editor with it
+    status('');
+    draftWarning();
+    renderTree();
+    toast(note, 12000);
+    return;
+  }
+  hideBanner();
   // the images are in the fork now: shown from what we have if it is private, else from it
-  const committed = new Map(imgs.map((i) => [i.path, i]));
-  for (const [path, p] of state.pending) if (!committed.has(path)) URL.revokeObjectURL(p.url);
-  state.pending = new Map();
   for (const [path, i] of committed) {
     const k = `${r.fork.owner}/${r.fork.name}@${branch}:${path}`;
     if (r.fork.private && !state.images.has(k)) state.images.set(k, i.url);
     else URL.revokeObjectURL(i.url);
   }
-  state.doc = { base: text, sha: r.sha, isNew: false, format: state.doc.format };
-  $('commitDlg').close();
-  hideBanner();
-  const link = (url, label) => `<a href="${escapeHtml(url)}" target="_blank" rel="noopener">${escapeHtml(label)}</a>`;
-  let note = `Committed ${link(r.commit.html_url, r.commit.sha.slice(0, 7))} to ${escapeHtml(branch)} in your fork ${escapeHtml(r.fork.full)}.`;
-  note += r.pull ? ` Opened ${link(r.pull.html_url, `pull request #${r.pull.number}`)} in ${escapeHtml(loc.owner)}/${escapeHtml(loc.name)}.`
-    : ` ${link(r.compare, 'Open the pull request on GitHub')}.`;
   // Go on in the fork, on the new branch: its file list, its branches, and commits that go
   // to the pull request. The text is kept (state.loc is set first, so applyLocation does not read it again).
   const next = { owner: r.fork.owner, name: r.fork.name, ref: branch, path: loc.path };
@@ -2729,6 +2944,7 @@ export async function boot() {
     doCommit();
   });
   $('showDiff').addEventListener('click', showDiff);
+  $('commitMsg').addEventListener('input', () => { if (commitSet) commitSet.msgEdited = true; });
   $('prBranch').addEventListener('focus', () => { document.querySelector('input[name="target"][value="pr"]').checked = true; });
   $('forkBranch').addEventListener('focus', () => { document.querySelector('input[name="target"][value="fork"]').checked = true; });
 

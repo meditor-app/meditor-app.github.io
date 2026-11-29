@@ -179,11 +179,16 @@ export class Drafts {
     this.edited = true;
   }
 
-  /** The text under `key` was committed as `sha`: its draft goes, unless another tab wrote a newer one. */
-  committed(key, base, sha) {
+  /**
+   * The text under `key` was committed as `sha`: its draft goes, unless another tab wrote a
+   * newer one. For another document than the open one, `at` is the time of the draft that
+   * was committed (a newer one stays).
+   */
+  committed(key, base, sha, at = Infinity) {
     const stored = asDraft(this.store.get(key));
-    if (key !== this.key || !stored || (stored.at || 0) <= this.seen) this.store.del(key);
-    this.memory.delete(key);
+    const seen = key === this.key ? this.seen : at;
+    if (!stored || (stored.at || 0) <= seen) this.store.del(key);
+    if (key === this.key || (this.memory.get(key)?.at || 0) <= at) this.memory.delete(key);
     if (key !== this.key) return;
     this.base = base;
     this.sha = sha;
@@ -227,4 +232,116 @@ export class Drafts {
     this.edited = true;
     this.conflict = false;
   }
+}
+
+// ---------------------------------------------------------------- committing several drafts
+//
+// The commit dialog lists every file of the open repository and branch with a draft in this
+// browser: the open document (with the text in the editor, which may be newer than its
+// draft) and the others, as stored. The checked ones go into one commit, each refused if the
+// file is no longer the version its draft was made on.
+
+/**
+ * The drafts whose keys start with `prefix` (those of one repository and branch), by path:
+ * from `stored` (local storage) and `memory` (what this tab could not store, newer than what
+ * is), both iterables of [key, value]. `held`: the draft's edits wait, in this tab, on an
+ * older draft made before the file changed on GitHub.
+ * @returns {{key: string, path: string, text: string, sha: string|null|undefined, at: number, held: boolean}[]}
+ */
+export function listDrafts(prefix, stored, memory = []) {
+  const found = new Map();
+  const add = (key, v, mem) => {
+    if (!key.startsWith(prefix) || key.length === prefix.length) return;
+    const d = asDraft(v);
+    if (!d) return;
+    found.set(key, { key, path: key.slice(prefix.length), text: d.text, sha: d.sha, at: d.at || 0, held: !!(mem && v.older) });
+  };
+  for (const [k, v] of stored) add(k, v, false);
+  for (const [k, v] of memory) add(k, v, true);
+  return [...found.values()].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+}
+
+/**
+ * Why a draft of another file than the open one cannot be committed from the dialog, or
+ * null: it was made on another version of the file than the one in the file list `tree`
+ * ({entries, truncated}, of the same branch; null: not checked here), or it waits on an
+ * older draft. Such a draft is opened first, where meditor shows what happened.
+ */
+export function draftBlocked(d, tree) {
+  if (d.held) return 'an older draft of it waits: open it to restore or discard that one';
+  if (d.sha === undefined) return 'it is not known which version of the file this draft was made on: open it first';
+  if (!tree) return null;
+  const e = tree.entries.find((x) => x.path === d.path);
+  if (d.sha === null) return e ? 'it is on GitHub now, created since this draft of a new file was made: open it first' : null;
+  if (!e) return tree.truncated ? null : 'it is no longer on GitHub (deleted or moved): open it first';
+  if (e.type !== 'file') return 'it is a directory on GitHub now';
+  return e.sha === d.sha ? null : 'it changed on GitHub since this draft was made: open it first';
+}
+
+/**
+ * The files the commit dialog offers: the open document first (when `open.dirty`), checked,
+ * then the other drafts, not checked, those that cannot be committed `blocked` (why).
+ * @param {{key: string, path: string, text: string, sha: string|null, isNew: boolean, dirty: boolean}} open
+ * @param {ReturnType<typeof listDrafts>} others (the open document's own draft is skipped)
+ * @param {{entries: {path: string, type: string, sha?: string}[], truncated?: boolean}|null} tree
+ */
+export function commitRows(open, others, tree) {
+  const rows = [];
+  if (open.dirty) {
+    rows.push({
+      key: open.key, path: open.path, text: open.text, sha: open.isNew ? null : open.sha, at: Infinity,
+      isNew: open.isNew, open: true, checked: true, blocked: null,
+    });
+  }
+  for (const d of others) {
+    if (d.key === open.key) continue;
+    rows.push({
+      key: d.key, path: d.path, text: d.text, sha: d.sha ?? null, at: d.at,
+      isNew: d.sha === null, open: false, checked: false, blocked: draftBlocked(d, tree),
+    });
+  }
+  return rows;
+}
+
+const nameList = (names) => (names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
+
+/** A commit message for the files `rows` ({path, isNew}): "Update a.md and b.md", "Update 4 files". */
+export function commitMessage(rows) {
+  if (!rows.length) return '';
+  const verb = rows.every((r) => r.isNew) ? 'Create' : 'Update';
+  if (rows.length > 3) return `${verb} ${rows.length} files`;
+  return `${verb} ${nameList(rows.map((r) => basename(r.path)))}`;
+}
+
+/**
+ * Why the file as read from GitHub (getFile's answer, on the branch the commit starts from)
+ * cannot take the draft `row` ({path, sha}: null for a new file), or null when it can.
+ * `conflict`: the file is no longer the version the draft was made on.
+ */
+export function baseProblem(row, file) {
+  if (row.sha === null) return file ? { conflict: true, message: `${row.path} already exists on GitHub.` } : null;
+  if (!file) return { conflict: true, message: `${row.path} is no longer on GitHub: it was deleted or moved since your draft of it was made.` };
+  if (file.sha !== row.sha) {
+    return { conflict: true, message: `${row.path} changed on GitHub since your draft of it was made. Open it (your text is kept as a draft) and commit again.` };
+  }
+  if (file.text === null) return { conflict: false, message: `${row.path} is no longer a text file meditor can write.` };
+  return null;
+}
+
+/**
+ * The changes for commitChanges: each file ({path, text, format, sha}; sha null for a new
+ * file) expected at its blob, then the images ({path, blobBase64}), which must be new.
+ * Throws when two of them are at one path (images pasted into two drafts under one name).
+ */
+export function commitList(files, images = []) {
+  const changes = [
+    ...files.map((f) => ({ path: f.path, text: f.text, format: f.format, expect: f.sha ?? null })),
+    ...images.map((i) => ({ path: i.path, blobBase64: i.blobBase64, expect: null })),
+  ];
+  const seen = new Set();
+  for (const c of changes) {
+    if (seen.has(c.path)) throw new Error(`Two of the files have an image at ${c.path}: commit them one at a time.`);
+    seen.add(c.path);
+  }
+  return changes;
 }
