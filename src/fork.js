@@ -58,15 +58,19 @@ export async function findFork(gh, up, login) {
  * @param {{upstream: {owner: string, name: string, ref: string, path: string}, login: string,
  *   branch: string, text: string, message: string, sha: string|null, title: string, body: string,
  *   installUrl?: string, resume?: boolean, images?: {path: string, blobBase64: string}[],
- *   format?: import('./github.js').FileFormat}} o
+ *   format?: import('./github.js').FileFormat, files?: {path: string, text: string, sha: string|null,
+ *   format?: import('./github.js').FileFormat}[]}} o
  *   `format`: the file's line endings and BOM, as getFile found them
  *   `images`: pasted images to commit with the document (in the same commit; each must be
  *   new, as for a direct commit)
+ *   `files`: other documents to commit with it ({path, text, format, sha}; sha null for a
+ *   new file), in the same commit, each refused as the document is if it changed meanwhile
  *   `resume`: an earlier attempt created `branch` in the fork and failed after that (the
  *   branch holds nothing of the user's), so take it over rather than refuse
  * @param {{progress?(text: string): void, created?(fork: object, branch: string): void,
  *   sleep?(ms: number): Promise<void>, interval?: number, tries?: number}} [env]
  * @returns {Promise<{fork: object, branch: string, sha: string, commit: {sha: string, html_url: string},
+ *   blobs: Record<string, string>,
  *   pull: {number: number, html_url: string}|null, pullError: string|null, compare: string, synced: boolean}>}
  */
 export async function proposeChange(gh, o, env = {}) {
@@ -80,7 +84,9 @@ export async function proposeChange(gh, o, env = {}) {
   const install = app && o.installUrl ? { url: o.installUrl, label: 'install meditor on your fork' } : null;
 
   if (lower(o.login) === lower(up.owner)) throw new ForkError(`${full} is in your own account, so it cannot be forked there.`);
-  encodeFile(o.text, o.format, up.path); // a file that was not UTF-8 is refused before anything is forked
+  // a file that was not UTF-8 is refused before anything is forked
+  encodeFile(o.text, o.format, up.path);
+  for (const f of o.files || []) encodeFile(f.text, f.format, f.path);
 
   say(`reading ${full} @ ${up.ref}`);
   const base = await gh.branchSha(up.owner, up.name, up.ref);
@@ -154,13 +160,15 @@ export async function proposeChange(gh, o, env = {}) {
   say(`committing to ${fork.full} @ ${o.branch}`);
   let put;
   try {
-    if (o.images?.length) {
+    if (o.images?.length || o.files?.length) {
       const changes = [{ path: up.path, text: o.text, format: o.format, expect: o.sha ?? null }];
-      for (const i of o.images) changes.push({ path: i.path, blobBase64: i.blobBase64, expect: null });
+      for (const f of o.files || []) changes.push({ path: f.path, text: f.text, format: f.format, expect: f.sha ?? null });
+      for (const i of o.images || []) changes.push({ path: i.path, blobBase64: i.blobBase64, expect: null });
       const c = await gh.commitChanges(fork.owner, fork.name, o.branch, { message: o.message, changes });
-      put = { sha: c.blobs[up.path], commit: { sha: c.sha, html_url: c.html_url } };
+      put = { sha: c.blobs[up.path], commit: { sha: c.sha, html_url: c.html_url }, blobs: c.blobs };
     } else {
       put = await gh.putFile(fork.owner, fork.name, up.path, { text: o.text, message: o.message, branch: o.branch, sha: o.sha, format: o.format });
+      put.blobs = { [up.path]: put.sha };
     }
   } catch (e) {
     throw cannotWrite(e);
@@ -175,5 +183,5 @@ export async function proposeChange(gh, o, env = {}) {
   } catch (e) {
     pullError = e.message;
   }
-  return { fork, branch: o.branch, sha: put.sha, commit: put.commit, pull, pullError, compare: compareUrl(up, fork, o.branch), synced };
+  return { fork, branch: o.branch, sha: put.sha, commit: put.commit, blobs: put.blobs, pull, pullError, compare: compareUrl(up, fork, o.branch), synced };
 }

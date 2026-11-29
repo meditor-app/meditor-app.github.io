@@ -68,6 +68,11 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   to the branch, or to a new branch with a pull request opened for you. If the file changed on
   GitHub meanwhile, GitHub refuses the commit rather than lose that change; load the latest
   version, check the diff, and commit again.
+- **Several files in one commit**: the commit dialog lists every file of the branch with a
+  draft in this browser. The open one is checked; check the others to commit them with it
+  (each with its own diff, pasted images and line endings), in one commit and one pull
+  request. A draft made before its file changed on GitHub is not offered there: open it
+  first.
 - **Propose a change** to a repository you cannot push to: *fork and propose* forks it to
   your account (or uses the fork you have), commits the file to a new branch of the fork and
   opens a pull request. meditor then goes on in the fork, on that branch, so what you commit
