@@ -39,6 +39,21 @@ test('reads a file, and sends the token', async () => {
   assert.equal(await gh.getFile('o', 'r', 'missing.md', 'main'), null);
 });
 
+test('reads an earlier version of a file by its blob sha', async () => {
+  const sha = 'a'.repeat(40);
+  const f = fake({
+    [`GET /repos/o/r/git/blobs/${sha}`]: { body: { sha, encoding: 'base64', content: encodeBase64('﻿a\r\nb\r\n') } },
+    [`GET /repos/o/r/git/blobs/${'b'.repeat(40)}`]: { body: { encoding: 'base64', content: bytesToBase64(new Uint8Array([0, 1, 2])) } },
+  });
+  const gh = new GitHub('T', f);
+  assert.deepEqual(await gh.getBlob('o', 'r', sha), { text: 'a\nb\n', format: { eol: '\r\n', bom: true, utf8: true } });
+  assert.equal(await gh.getBlob('o', 'r', 'b'.repeat(40)), null);
+  // nothing that is not a sha goes into the URL
+  await assert.rejects(gh.getBlob('o', 'r', '../../x'), GitHubError);
+  await assert.rejects(gh.getBlob('o', 'r', null), GitHubError);
+  assert.equal(f.calls.length, 2);
+});
+
 test('commits a file with the sha it replaces', async () => {
   const f = fake({
     'PUT /repos/o/r/contents/README.md': { body: { content: { sha: 'new' }, commit: { sha: 'c1', html_url: 'u' } } },

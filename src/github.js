@@ -286,6 +286,19 @@ export class GitHub {
     return { ...file, sha: f.sha };
   }
 
+  /**
+   * An earlier version of a file, by its blob sha (what a draft was made on, to merge it):
+   * its text as getFile gives it, or null when it is not UTF-8 text.
+   * @returns {Promise<{text: string, format: FileFormat}|null>}
+   */
+  async getBlob(owner, name, sha) {
+    if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(sha || '')) throw new GitHubError(400, `${sha} is not a blob sha`);
+    const bytes = base64ToBytes((await this.request('GET', `${repoUrl(owner, name)}/git/blobs/${sha}`)).content || '');
+    if (isBinaryContent(bytes)) return null;
+    const file = decodeFile(bytes);
+    return file.format.utf8 ? file : null;
+  }
+
   /** A file's bytes (for images in private repositories, which have no public URL). */
   async getRaw(owner, name, path, ref) {
     return this.request('GET', `${repoUrl(owner, name)}/contents/${enc(path)}?ref=${encRef(ref)}`,
