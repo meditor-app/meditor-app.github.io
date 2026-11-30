@@ -13,7 +13,7 @@ import {
   wrap, togglePrefix, orderedList, taskList, heading, link, codeBlock, table, rule, indent,
   continueList, toggleTask, countWords, indentUnit, newlineIndent,
 } from './edit.js';
-import { lineDiff } from './diff.js';
+import { lineDiff, merge3, findConflicts, theirsLabel } from './diff.js';
 import {
   findAll, matchFrom, matchBefore, replaceOne, replaceAll, escapeRegExp, MAX_MATCHES,
   anchorAfter, findShortcut, findOptionKey, shortcutText, commandHeld,
@@ -407,7 +407,11 @@ function showFile(loc, file) {
     // the draft stays stored until one of these is chosen (or the file is committed)
     banner = {
       text: `You have unsaved changes from ${when(draft.at)}, but the file has changed on GitHub since.`,
-      actions: [['restore my version', () => { drafts.resolve(); setText(draft.text, true); hideBanner(); }], ['discard it', () => discardDraft()]],
+      actions: [
+        ['merge with GitHub’s version', () => mergeDraft(draft), 'primary'],
+        ['restore my version', () => { drafts.resolve(); setText(draft.text, true); hideBanner(); }],
+        ['discard it', () => discardDraft()],
+      ],
     };
   }
   showDoc();
@@ -458,23 +462,31 @@ function discardDraft() {
   draftWarning();
 }
 
+/** The GitHub version (sha) the banner shows a merge with; null: it shows something else. */
+let merging = null;
+
 function showBanner(text, actions = []) {
   const b = $('banner');
   b.replaceChildren();
   const span = document.createElement('span');
   span.textContent = text;
   b.append(span);
-  for (const [label, fn] of actions) {
+  merging = null; // (a merge's banner says so again, after this)
+  for (const [label, fn, cls] of actions) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.textContent = label;
+    if (cls) btn.className = cls;
     btn.addEventListener('click', fn);
     b.append(btn);
   }
   b.hidden = false;
 }
 
-function hideBanner() { $('banner').hidden = true; }
+function hideBanner() {
+  $('banner').hidden = true;
+  merging = null;
+}
 
 function showDoc() {
   const loc = state.loc;
@@ -585,6 +597,7 @@ function onTextChanged() {
   drawSource();
   updateDirty();
   updateStats();
+  if (merging) showMergeBanner();
   clearTimeout(draftTimer);
   draftTimer = setTimeout(saveDraftNow, 400);
   clearTimeout(renderTimer);
@@ -1895,6 +1908,11 @@ function openCommitDialog() {
     toast('Nothing to commit: the file is as it is on GitHub.');
     return;
   }
+  if (conflictsLeft()) {
+    toast(escapeHtml(conflictsLeft()), 8000);
+    nextConflict();
+    return;
+  }
   commitSet = { rows, msgEdited: false };
   const set = commitSet;
   for (const row of rows) {
@@ -2089,6 +2107,11 @@ async function filesToCommit(chosen) {
     files.push({ row, path: row.path, text: row.text, format: row.isNew ? PLAIN_FORMAT : f.format, sha: row.sha });
   }
   for (const f of files) encodeFile(f.text, f.format, f.path);
+  // (a merge's conflicts, in the open file or in a draft merged and left)
+  for (const f of files) {
+    const why = conflictsLeft(f.text);
+    if (why) throw new Error(f.row.open ? why : `${f.path}: ${why}`);
+  }
   return files;
 }
 
@@ -2220,11 +2243,15 @@ async function doCommit() {
     const conflict = e.status === 409 && e.body?.conflict ? (e.body.path || (chosen.length === 1 ? chosen[0].path : loc.path)) : null;
     const other = conflict && chosen.find((r) => !r.open && r.path === conflict);
     if (conflict && openIn && conflict === loc.path) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.textContent = 'load the latest version';
-      btn.addEventListener('click', reloadKeepingText);
-      err.append(' ', btn);
+      err.append(' Merge your changes into GitHub’s version, or load that version and keep your text as it is (committing it would undo the changes made on GitHub):');
+      for (const [label, fn, cls] of [['merge with GitHub’s version', mergeLatest, 'primary'], ['load the latest version', reloadKeepingText]]) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = label;
+        if (cls) btn.className = cls;
+        btn.addEventListener('click', fn);
+        err.append(' ', btn);
+      }
     } else if (other) {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -2314,24 +2341,131 @@ async function propose({ files, images, openImgs, title, body, message }) {
     [[pull ? `pull request #${pull.number} ↗` : 'open the pull request ↗', () => window.open(pull ? pull.html_url : r.compare, '_blank', 'noopener')]]);
 }
 
-/** The file changed on GitHub: take its new version as the base, keep the text being edited. */
-async function reloadKeepingText() {
+/**
+ * The file changed on GitHub: its latest version becomes the base the text is committed
+ * on (and the draft's). Returns it, or null when it could not be read as text.
+ */
+async function rebaseOnLatest() {
   const loc = state.loc;
   const f = await busy('loading the latest version', () => state.gh.getFile(loc.owner, loc.name, loc.path, loc.ref));
-  if (!f || f.text === null) {
+  if (!f || f.text === null || state.loc !== loc) {
     // (it may have become binary, or too large, on GitHub since)
-    if (f) status(notTextReason(loc.path, f.size, f.tooLarge ? 'large' : f.notUtf8 ? 'encoding' : 'binary'), 'bad');
-    return;
+    if (f?.text === null) status(notTextReason(loc.path, f.size, f.tooLarge ? 'large' : f.notUtf8 ? 'encoding' : 'binary'), 'bad');
+    return null;
   }
   state.doc = { base: f.text, sha: f.sha, isNew: false, format: f.format };
   if (state.tree?.ref === loc.ref) recordCommit(state.tree.entries, { [loc.path]: f.sha });
   drafts.rebase(f.text, f.sha);
+  return f;
+}
+
+/** The file changed on GitHub: take its new version as the base, keep the text being edited. */
+async function reloadKeepingText() {
+  if (!(await rebaseOnLatest())) return;
   saveDraftNow();
   updateDirty();
   $('commitError').hidden = true;
   $('diff').hidden = true;
   showDiff();
   $('commitNote').textContent = 'The diff now compares your text with the latest version on GitHub; committing replaces it with yours.';
+}
+
+// ---------------------------------------------------------------- merging
+//
+// The file changed on GitHub while the user edited it (a commit was refused, or a draft was
+// made on an older version): their changes and GitHub's are merged (merge3 in diff.js), on
+// top of the latest version, which becomes the base. What both changed differently is left
+// as conflicts between markers in the text; the banner counts them and steps through them,
+// and committing waits until none is left.
+
+/** The commit dialog was refused: merge the text with the file's latest version. */
+async function mergeLatest() {
+  const base = state.doc.base; // what the text was made on
+  const mine = src().value;
+  const f = await rebaseOnLatest();
+  if (!f) return;
+  const r = applyMerge(base, mine, f.text, f.sha);
+  saveDraftNow();
+  $('commitError').hidden = true;
+  if (r.conflicts.length) {
+    $('commitDlg').close();
+    return;
+  }
+  updateDirty();
+  $('diff').hidden = true;
+  showDiff();
+  $('commitNote').textContent = `Your changes are merged into the latest version on GitHub (${f.sha.slice(0, 7)}): the diff shows what committing changes in it.`;
+}
+
+/** The draft `draft` was made before the file changed on GitHub: merge it with what is there now. */
+async function mergeDraft(draft) {
+  const loc = state.loc;
+  const theirs = { text: state.doc.base, sha: state.doc.sha };
+  let base = ''; // (a draft of a new file, which someone else has created since)
+  if (draft.sha) {
+    let blob;
+    try {
+      blob = await busy('loading the version your changes were made to', () => state.gh.getBlob(loc.owner, loc.name, draft.sha));
+    } catch {
+      return; // (busy said why)
+    }
+    if (state.loc !== loc) return;
+    if (!blob) {
+      status('The version your changes were made to is not text that meditor can read, so they cannot be merged.', 'bad');
+      return;
+    }
+    base = blob.text;
+  }
+  drafts.resolve();
+  applyMerge(base, draft.text, theirs.text, theirs.sha);
+  saveDraftNow();
+  draftWarning();
+}
+
+/** Puts the merge of `mine` and `theirs` (GitHub's, as `sha`) in the editor, undoably; returns merge3's result. */
+function applyMerge(base, mine, theirs, sha) {
+  const r = merge3(base, mine, theirs, { theirsSha: sha });
+  setText(r.text, true);
+  showMergeBanner(sha);
+  if (r.conflicts.length) nextConflict();
+  return r;
+}
+
+/** Says how many conflicts are left (the banner is kept up to date as the text changes). */
+function showMergeBanner(sha = merging) {
+  const n = findConflicts(src().value).length;
+  if (merging === sha && $('banner').dataset.left === String(n)) return;
+  const label = theirsLabel(sha);
+  if (n) {
+    showBanner(`Merged your changes with GitHub’s version ${sha ? sha.slice(0, 7) : ''}. ${n === 1 ? '1 conflict is' : `${n} conflicts are`} left, `
+      + `between “<<<<<<< mine” and “>>>>>>> ${label}”: keep what should stay and delete the marker lines. Until then meditor does not commit.`,
+    [['next conflict', nextConflict, 'primary']]);
+  } else {
+    showBanner('Merged your changes with GitHub’s version, with no conflict left. Check the result, then commit it.');
+  }
+  $('banner').dataset.left = String(n);
+  merging = sha;
+}
+
+/** Why the text cannot be committed: the merge conflicts in it ('' if none). */
+function conflictsLeft(text = src().value) {
+  const n = findConflicts(text).length;
+  if (!n) return '';
+  return `${n === 1 ? 'A merge conflict is' : `${n} merge conflicts are`} still marked in the text (between “<<<<<<< mine” and “>>>>>>> GitHub …” lines). Resolve ${n === 1 ? 'it' : 'them'} and delete the markers before committing.`;
+}
+
+/** Selects the next conflict after the caret (from the top again after the last one). */
+function nextConflict() {
+  const ta = src();
+  const all = findConflicts(ta.value);
+  if (!all.length) return;
+  const c = all.find((x) => x.start >= ta.selectionEnd) || all[0];
+  ta.focus();
+  ta.setSelectionRange(c.start, c.end);
+  const tops = measureLines();
+  const line = ta.value.slice(0, c.start).split('\n').length - 1;
+  const view = ta.clientHeight;
+  if (tops[line] < ta.scrollTop + 4 || tops[line] > ta.scrollTop + view - 40) ta.scrollTop = Math.max(0, tops[line] - view / 3);
 }
 
 // ---------------------------------------------------------------- rename, move, delete

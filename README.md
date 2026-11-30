@@ -66,13 +66,14 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   one API request per pause in typing.
 - **Commit** with *commit…* (`Ctrl+S`): see the changes, write a message, and commit straight
   to the branch, or to a new branch with a pull request opened for you. If the file changed on
-  GitHub meanwhile, GitHub refuses the commit rather than lose that change; load the latest
-  version, check the diff, and commit again.
+  GitHub meanwhile, GitHub refuses the commit rather than lose that change; *merge with
+  GitHub's version* puts your changes on top of the latest version (see *Drafts* below), and
+  you commit again.
 - **Several files in one commit**: the commit dialog lists every file of the branch with a
   draft in this browser. The open one is checked; check the others to commit them with it
   (each with its own diff, pasted images and line endings), in one commit and one pull
   request. A draft made before its file changed on GitHub is not offered there: open it
-  first.
+  first, and merge it with GitHub's version.
 - **Propose a change** to a repository you cannot push to: *fork and propose* forks it to
   your account (or uses the fork you have), commits the file to a new branch of the fork and
   opens a pull request. meditor then goes on in the fork, on that branch, so what you commit
@@ -80,7 +81,12 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   fork too (or on all your repositories); if it is not, it says so and links to the page
   where you add it.
 - **Drafts**: unsaved changes are kept in your browser, per file and branch, until committed —
-  close the tab, come back, they are still there (the file list marks them with ●).
+  close the tab, come back, they are still there (the file list marks them with ●). If the
+  file changed on GitHub since, *merge with GitHub's version* merges the two, as git does:
+  changes to different lines both go in, and where both changed the same (or neighbouring)
+  lines the text gets a conflict, `<<<<<<< mine` … `=======` … `>>>>>>> GitHub (1a2b3c4)`.
+  The banner counts the conflicts and *next conflict* selects one; meditor commits only once
+  none is left. (*Ctrl+Z* undoes the merge.)
 - **Without a repository** the editor is a scratchpad kept in the browser; open a local file
   into it and download the result.
 - The address names the open file (`#repo=owner/name&ref=main&path=README.md`), so it can be
@@ -194,7 +200,7 @@ same files are what GitHub Pages serves.
 | `worker/relay.js` | the sign-in relay (Cloudflare Worker) |
 | `src/links.js` | the address fragment, GitHub URLs, relative links inside a document |
 | `src/edit.js` | the formatting commands, as pure functions on text + selection |
-| `src/diff.js` | the line diff shown before committing |
+| `src/diff.js` | the line diff shown before committing, and the three-way merge |
 | `src/fork.js` | proposing a change through a fork: fork, branch, commit, pull request |
 | `src/ui.js` | everything on the page; the only module that touches the DOM |
 | `src/app.css` | the look, shared with [quedit](https://quantum.fit.vut.cz/quedit/) |
