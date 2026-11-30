@@ -1269,9 +1269,11 @@ function emphasis(nodes) {
 /**
  * @param {string} source Markdown
  * @param {{resolveLink?: (url: string) => string,
- *          resolveImage?: (url: string) => {src: string, path?: string}}} [opts]
+ *          resolveImage?: (url: string) => {src: string, path?: string},
+ *          frontMatter?: boolean}} [opts]
  *   resolveLink and resolveImage rewrite relative URLs, so that a document in a
- *   repository can link to its neighbours and show their pictures.
+ *   repository can link to its neighbours and show their pictures. frontMatter: false reads
+ *   a leading `---` block as Markdown (a thematic break), not as front matter.
  * @returns {string} HTML
  */
 export function renderMarkdown(source, opts = {}) {
@@ -1279,7 +1281,7 @@ export function renderMarkdown(source, opts = {}) {
   let lines = String(source).replace(/\r\n?/g, '\n').replace(/\u0000/g, '�').split('\n').map(expandTabs);
   // YAML front matter (Jekyll, static site generators) is shown as a table-ish block.
   let front = '';
-  if (lines[0] === '---') {
+  if (opts.frontMatter !== false && lines[0] === '---') {
     const end = lines.indexOf('---', 1);
     const end2 = lines.indexOf('...', 1);
     const e = end < 0 ? end2 : end2 < 0 ? end : Math.min(end, end2);

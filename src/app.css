@@ -364,6 +364,11 @@ a.minor:hover { color: var(--accent); }
 .srchl .html { color: var(--ink-faint); }
 .srchl .fm { color: var(--ink-soft); }
 .srchl .fm.mk { color: var(--ink-faint); }
+/* a jimbeamer deck's own (mdsyntax.js JIMBEAMER): raw LaTeX, maths, ==highlight==, \pausex */
+.srchl .tex { color: var(--link); }
+.srchl .math { color: var(--important); }
+.srchl .hl { background: color-mix(in srgb, var(--link) 14%, transparent); }
+.srchl .pause { color: var(--warning); background: color-mix(in srgb, var(--warning) 16%, transparent); }
 /* code (code files, and fenced blocks in Markdown): the preview's colours (.pl-* below), less
    what would change a character's width there (italic comments, bold diff headers) */
 .srchl .pl-c { color: var(--ink-faint); }
@@ -641,6 +646,178 @@ a.minor:hover { color: var(--accent); }
   text-decoration: underline; text-underline-offset: 2px; text-decoration-thickness: 1px;
 }
 .markdown-body .mermaid-switch:hover { color: var(--accent); }
+
+/* ---- jimbeamer slides (jimbeamer.js) --------------------------------------
+ *
+ * A deck is a column of slides, each the shape its `aspectratio` asks for and as tall as that
+ * makes it (more, when the content would overflow the slide: ui.js marks it). The deck is the
+ * container its sizes are measured against, so that type scales with the slide as it does in
+ * a PDF: --jb-w the slide's width in mm, --jb-pt the type's size in pt.
+ */
+.markdown-body .jb-deck {
+  container-type: inline-size;
+  --jb-w: 128; --jb-h: 96; --jb-pt: 11;
+  display: flex; flex-direction: column; gap: 22px;
+}
+.jb-deck.jb-ar-1610 { --jb-w: 160; --jb-h: 100; }
+.jb-deck.jb-ar-169 { --jb-w: 160; --jb-h: 90; }
+.jb-deck.jb-ar-149 { --jb-w: 140; --jb-h: 90; }
+.jb-deck.jb-ar-141 { --jb-w: 148.5; --jb-h: 105; }
+.jb-deck.jb-ar-54 { --jb-w: 125; --jb-h: 100; }
+.jb-deck.jb-ar-32 { --jb-w: 135; --jb-h: 90; }
+.jb-deck.jb-fs-8 { --jb-pt: 8; }
+.jb-deck.jb-fs-9 { --jb-pt: 9; }
+.jb-deck.jb-fs-10 { --jb-pt: 10; }
+.jb-deck.jb-fs-12 { --jb-pt: 12; }
+.jb-deck.jb-fs-14 { --jb-pt: 14; }
+.jb-deck.jb-fs-17 { --jb-pt: 17; }
+.jb-deck.jb-fs-20 { --jb-pt: 20; }
+.markdown-body .jb-frame {
+  position: relative; display: flex; flex-direction: column; margin: 0;
+  aspect-ratio: var(--jb-w) / var(--jb-h);
+  font-size: calc(var(--jb-pt) * 0.3515 / var(--jb-w) * 100cqw); line-height: 1.3;
+  background: var(--plate); color: var(--ink);
+  border: 1px solid var(--rule); border-radius: 3px; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+}
+.markdown-body .jb-frametitle { padding: 0.55em calc(10 / var(--jb-w) * 100cqw) 0.25em; font-size: 1.44em; line-height: 1.2; color: var(--link); }
+.jb-bar .jb-frametitle { background: color-mix(in srgb, var(--link) 14%, var(--plate)); color: var(--ink); padding-bottom: 0.4em; }
+.markdown-body .jb-framebody {
+  flex: 1 1 auto; display: flex; flex-direction: column; justify-content: center; min-height: 0;
+  padding: 0.4em calc(10 / var(--jb-w) * 100cqw) 0.6em;
+}
+.markdown-body .jb-t > .jb-framebody { justify-content: flex-start; }
+.markdown-body .jb-b > .jb-framebody { justify-content: flex-end; }
+.markdown-body .jb-framebody > * { flex: none; }
+.markdown-body .jb-frame p, .markdown-body .jb-frame ul, .markdown-body .jb-frame ol, .markdown-body .jb-frame dl,
+.markdown-body .jb-frame pre, .markdown-body .jb-frame table, .markdown-body .jb-frame blockquote { margin: 0 0 0.5em; }
+.markdown-body .jb-frame :is(p, ul, ol, dl, pre, table, blockquote, div):last-child { margin-bottom: 0; }
+.markdown-body .jb-frame :is(h2, h3, h4, h5, h6) { font-size: 1em; font-weight: 700; margin: 0.3em 0 0.2em; padding: 0; border: 0; }
+.markdown-body .jb-frame .anchor { display: none; }
+.markdown-body .jb-frame ul, .markdown-body .jb-frame ol { padding-left: 1.4em; }
+.markdown-body .jb-frame li + li { margin-top: 0.15em; }
+.markdown-body .jb-frame li > p { margin-top: 0.3em; }
+.markdown-body .jb-frame li > ul, .markdown-body .jb-frame li > ol { margin: 0.15em 0 0; font-size: 0.9em; }
+.markdown-body .jb-frame ul > li::marker { content: '\25B8\00A0\00A0'; color: var(--link); }
+.markdown-body .jb-frame ol > li::marker { color: var(--link); }
+.markdown-body .jb-frame ul.contains-task-list > li::marker { content: none; }
+.markdown-body .jb-frame ol.jb-ol-lower-alpha { list-style-type: lower-alpha; }
+.markdown-body .jb-frame ol.jb-ol-upper-alpha { list-style-type: upper-alpha; }
+.markdown-body .jb-frame ol.jb-ol-lower-roman { list-style-type: lower-roman; }
+.markdown-body .jb-frame ol.jb-ol-upper-roman { list-style-type: upper-roman; }
+.markdown-body .jb-frame pre { padding: 0.4em 0.6em; font-size: 0.85em; border-radius: 3px; }
+.markdown-body .jb-frame pre code { font-size: 0.9em; }
+.markdown-body .jb-frame img { max-width: 100%; }
+.markdown-body .jb-frame a { color: var(--link); }
+.markdown-body .jb-footline { display: flex; justify-content: flex-end; padding: 0.3em 0.7em; font-size: 0.55em; color: var(--ink-faint); }
+.markdown-body .jb-footline.jb-infolines { padding: 0; }
+.markdown-body .jb-infolines > span { flex: 1 1 0; padding: 0.3em 0.6em; text-align: center; background: color-mix(in srgb, var(--link) 14%, var(--plate)); color: var(--ink); }
+.markdown-body .jb-infolines > span + span { border-left: 1px solid var(--plate); }
+.markdown-body .jb-num { margin-left: 1.5em; }
+.markdown-body .jb-plain > .jb-framebody { padding: 0; }
+.markdown-body .jb-frame.jb-overflow { border-color: var(--bad); }
+.markdown-body .jb-frame.jb-overflow::after {
+  content: 'more than fits on the slide'; position: absolute; left: 0; right: 0;
+  top: calc(100cqw * var(--jb-h) / var(--jb-w) - 2px); border-top: 2px dashed var(--bad);
+  font: 11px var(--sans); color: var(--bad); text-align: right; padding: 1px 6px; pointer-events: none;
+}
+.markdown-body .jb-titlepage > .jb-framebody { align-items: center; text-align: center; gap: 0.7em; }
+.markdown-body .jb-titlebox { padding: 0.5em 1.2em; border-radius: 0.3em; }
+.jb-bar .jb-titlebox { background: color-mix(in srgb, var(--link) 14%, var(--plate)); }
+.markdown-body .jb-title { font-size: 1.44em; color: var(--link); }
+.jb-bar .jb-title { color: var(--ink); }
+.markdown-body .jb-subtitle { margin-top: 0.3em; }
+.markdown-body .jb-author span + span::before, .markdown-body .jb-institute span + span::before { content: '\2003'; }
+.markdown-body .jb-institute, .markdown-body .jb-date { font-size: 0.82em; }
+.markdown-body .jb-sectionpage > .jb-framebody { align-items: center; text-align: center; }
+.markdown-body .jb-sectiontitle { font-size: 1.44em; padding: 0.4em 1.2em; border-radius: 0.3em; background: color-mix(in srgb, var(--link) 14%, var(--plate)); }
+.markdown-body .jb-subsectionpage .jb-sectiontitle { font-size: 1.2em; }
+.markdown-body .jb-partname { margin-bottom: 0.5em; font-size: 1.2em; color: var(--link); }
+.markdown-body .jb-sectionmark { margin: -10px 0; font-size: 0.85em; color: var(--ink-faint); }
+.markdown-body .jb-toc li::marker { color: var(--link); }
+.markdown-body .jb-toc li.jb-sub { margin-left: 1.5em; font-size: 0.9em; list-style: none; }
+.markdown-body .jb-excluded, .markdown-body .jb-skipped, .markdown-body .jb-invisible { opacity: 0.5; }
+.markdown-body .jb-excluded { border-style: dashed; }
+.markdown-body .jb-skipped { border: 1px dashed var(--rule); border-radius: 0.2em; padding: 0.1em 0.3em; margin: 0 0 0.5em; }
+.markdown-body .jb-excluded-tag { position: absolute; top: 0.3em; right: 0.5em; }
+.markdown-body .jb-tag, .markdown-body .jb-ovtag {
+  display: inline-block; margin: 0 0.4em 0.2em 0; padding: 0 0.35em; border: 1px solid var(--rule); border-radius: 0.25em;
+  font: max(10px, 0.5em)/1.5 var(--mono); color: var(--ink-faint); vertical-align: middle; background: var(--plate);
+}
+.markdown-body .jb-blocktitle .jb-tag { margin: 0 0 0 0.5em; }
+.markdown-body .jb-block { margin: 0 0 0.5em; border-radius: 0.3em; overflow: hidden; background: color-mix(in srgb, var(--link) 6%, var(--plate)); --jb-tint: var(--link); }
+.markdown-body .jb-blocktitle { padding: 0.15em 0.5em; font-weight: 600; background: color-mix(in srgb, var(--jb-tint) 18%, var(--plate)); }
+.markdown-body .jb-blockbody { padding: 0.3em 0.5em; }
+.markdown-body .jb-alertblock { --jb-tint: var(--bad); background: color-mix(in srgb, var(--bad) 6%, var(--plate)); }
+.markdown-body .jb-exampleblock { --jb-tint: var(--good); background: color-mix(in srgb, var(--good) 6%, var(--plate)); }
+.markdown-body .jb-thm-proof { background: none; }
+.markdown-body .jb-thm-proof > .jb-blocktitle { background: none; font-weight: 400; font-style: italic; padding: 0; }
+.markdown-body .jb-thm-proof > .jb-blockbody { padding: 0.1em 0 0; }
+.markdown-body .jb-qed { float: right; }
+.markdown-body .jb-columns { display: flex; gap: 0.8em; align-items: flex-start; margin: 0 0 0.5em; }
+.markdown-body .jb-columns.jb-columns-c { align-items: center; }
+.markdown-body .jb-column { flex: 1 1 0; min-width: 0; }
+.markdown-body .jb-center { text-align: center; }
+.markdown-body .jb-flushright { text-align: right; }
+.markdown-body .jb-center > table, .markdown-body .jb-center > p > table { margin-left: auto; margin-right: auto; }
+.markdown-body .jb-note { margin: 0 0 0.5em; padding: 0.2em 0.5em; font-size: 0.8em; border-left: 3px solid var(--warning); background: color-mix(in srgb, var(--warning) 8%, var(--plate)); }
+.markdown-body .jb-overlay, .markdown-body .jb-env { margin: 0 0 0.5em; padding-left: 0.4em; border-left: 2px dashed var(--rule-soft); }
+.markdown-body .jb-alert { color: var(--bad); }
+.markdown-body .jb-structure { color: var(--link); }
+.markdown-body .jb-quote { padding: 0 0.8em; border-left: 0.2em solid var(--rule); color: var(--ink-soft); }
+.markdown-body .jb-pause { display: flex; align-items: center; gap: 0.6em; margin: 0.1em 0 0.4em; font: max(10px, 0.5em) var(--mono); color: var(--ink-faint); }
+.markdown-body .jb-pause::before, .markdown-body .jb-pause::after { content: ''; flex: 1; border-top: 1px dashed var(--rule); }
+.markdown-body .jb-pause-mark { margin-left: 0.5em; padding: 0 0.3em; font: max(10px, 0.5em)/1.4 var(--mono); color: var(--ink-faint); border: 1px dashed var(--rule); border-radius: 0.25em; vertical-align: middle; }
+.markdown-body .jb-hl.jb-c-blue { color: var(--link); }
+.markdown-body .jb-hl.jb-c-green { color: var(--good); }
+.markdown-body .jb-hl.jb-c-darkgreen { color: var(--tip); }
+.markdown-body .jb-hl.jb-c-red { color: var(--bad); }
+.markdown-body .jb-hl.jb-c-orange { color: var(--warning); }
+.markdown-body .jb-hl.jb-c-grey { color: var(--ink-faint); }
+.markdown-body .jb-hl.jb-c-violet { color: var(--important); }
+.markdown-body .jb-colorbox { padding: 0 0.2em; background: color-mix(in srgb, var(--warning) 18%, transparent); }
+.markdown-body .jb-sc { font-variant: small-caps; }
+.markdown-body .jb-tt { padding: 0; background: none; }
+.markdown-body .jb-footnote { font-size: 0.75em; color: var(--ink-soft); }
+.markdown-body .jb-footnote::before { content: ' ['; }
+.markdown-body .jb-footnote::after { content: ']'; }
+.markdown-body .jb-size-tiny { font-size: 0.5em; }
+.markdown-body .jb-size-scriptsize { font-size: 0.7em; }
+.markdown-body .jb-size-footnotesize { font-size: 0.8em; }
+.markdown-body .jb-size-small { font-size: 0.9em; }
+.markdown-body .jb-size-large { font-size: 1.2em; }
+.markdown-body .jb-size-large2 { font-size: 1.44em; }
+.markdown-body .jb-size-large3 { font-size: 1.73em; }
+.markdown-body .jb-size-huge { font-size: 2.07em; }
+.markdown-body .jb-size-huge2 { font-size: 2.49em; }
+.markdown-body .jb-vspace { display: block; height: 0.5em; }
+.markdown-body .jb-inlineblock { display: block; }
+.markdown-body .jb-latexline { margin: 0 0 0.5em; }
+.markdown-body .jb-figure { margin: 0 0 0.5em; text-align: center; }
+.markdown-body .jb-figure figcaption { margin-top: 0.2em; font-size: 0.85em; }
+.markdown-body .jb-figure figcaption::before { content: 'Figure: '; color: var(--link); }
+.markdown-body .jb-table { display: table; width: auto; font-size: 0.9em; }
+.markdown-body .jb-table td { padding: 0.15em 0.5em; border: 1px solid var(--rule-soft); }
+.markdown-body .jb-table tr:nth-child(2n) td { background: none; }
+.markdown-body .jb-list .jb-itemlabel { font-weight: 600; color: var(--link); }
+.markdown-body .jb-tex { padding: 0 0.2em; font: 0.8em var(--mono); color: var(--ink-soft); background: var(--code-bg); border-radius: 3px; }
+.markdown-body .jb-latex { border-left: 3px solid var(--rule); }
+.markdown-body .jb-latex code { font-size: 0.85em; }
+.markdown-body .jb-cite { color: var(--link); }
+/* maths, drawn (the TeX in the tooltip) */
+.markdown-body .jb-math { font-family: var(--serif); white-space: nowrap; }
+.markdown-body .jb-math-display { display: block; margin: 0.3em 0 0.5em; text-align: center; white-space: normal; }
+.markdown-body .jb-math i, .markdown-body .jb-mi { font-style: italic; }
+.markdown-body .jb-mr { font-style: normal; }
+.markdown-body .jb-mb { font-weight: 700; }
+.markdown-body .jb-mt { font-family: var(--mono); font-size: 0.9em; }
+.markdown-body .jb-op { padding: 0 0.2em; }
+.markdown-body .jb-math sub, .markdown-body .jb-math sup { font-size: 0.7em; }
+.markdown-body .jb-frac { display: inline-flex; flex-direction: column; vertical-align: middle; text-align: center; font-size: 0.85em; line-height: 1.15; }
+.markdown-body .jb-frac > span + span { border-top: 1px solid currentColor; }
+.markdown-body .jb-frac > span.jb-nobar { border-top: 0; }
+.markdown-body .jb-sqrt { border-top: 1px solid currentColor; }
+.markdown-body .jb-under { text-decoration: underline; }
+.markdown-body .jb-math .jb-tex { font-size: 0.75em; }
 
 /* ---- touch screens --------------------------------------------------------
  *

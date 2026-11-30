@@ -1,0 +1,1823 @@
+// A jimbeamer deck shown as slides: jimbeamer (https://github.com/ondrik/jimbeamer) turns
+// Markdown into LaTeX Beamer slides, and this approximates what comes out, frame by frame,
+// as HTML. Pure (no DOM), like markdown.js, whose renderer it uses for the Markdown in a frame.
+//
+// What it reads, after jimbeamer's README (the converter, jimbeamer.py, is the ground truth):
+//
+// - the deck's metadata block (`---` … `---` on line 1): title, subtitle, author(s),
+//   institute, date make the title slide (unless `titlepage: false`), `toc: true` an outline
+//   slide, `aspectratio` (169, 1610, 149, 141, 54, 43, 32) and `fontsize` the slides' shape and
+//   type, `theme` whether frame titles sit in a bar (and, for Madrid and its kind, a footline),
+//   `highlight` the macro `==x==` stands for, `smart` the quotes, `section-titles` the
+//   separator slides; any key is a variable for `@if` / `@ifnot`;
+// - frames: a heading at the slide level (1), a thematic break (untitled), a `===` … `---`
+//   block (title, label, options, part/section/subsection, if/ifnot), content before the first
+//   heading; a heading's `{.fragile #label key=val}` (`.plain` drops the title bar and footline,
+//   `.t` / `.b` / `.c` align the body, `.section` / `.subsection` / `.part` give a separator
+//   slide); headings below the slide level stay inside the frame, as bold lines;
+// - `@directives` up to `@end [name]`, a sibling `@column` or the frame's end: columns,
+//   blocks and theorem-likes as titled boxes, `@center`, `@note` (a speaker's note, set
+//   apart), `@alert`, overlays (`@only<2>`, `@uncover`, …: shown, with their overlay as a tag),
+//   `@if` / `@ifnot` / `@else` (the branch the metadata selects; the other one dimmed, marked
+//   "not in this build"), and any other name as a labelled box; `@preamble` is not shown;
+// - `\pausex` (and `\pause`, `\xpause`): everything is shown, with a marker where the next
+//   overlay starts;
+// - raw LaTeX: maths in its four spellings, drawn with Unicode where the TeX is common
+//   (Greek, operators, sub- and superscripts, \frac, \mathit…), the source as a tooltip;
+//   inline macros such as \textbf, \emph, \alert, \hlbl and the other highlight colours,
+//   \textcolor, \url, \href, \includegraphics, accents, ties, dashes; `\begin{…}`
+//   environments: maths ones as display maths, tabular(x) as a table, itemize / enumerate /
+//   description as lists, center / flushleft / flushright / quote as text; verbatim ones as
+//   code. What it does not know (a \foo{…} of the deck's own, a tikzpicture) is shown as
+//   its LaTeX, set apart, never dropped;
+// - Markdown with jimbeamer's additions: `==highlight==`, `[text]{.macro}`, lettered and
+//   roman lists (`(a)`, `ii)`), an image's `{width=0.5 height=…}`, a lone image with alt
+//   text as a figure with a caption; `%` lines are comments; a single `~` is a tie.
+//
+// Every frame carries `data-line` (its first source line), and so does every top-level block
+// in it, for scroll sync and task boxes. Document HTML goes through markdown.js (sanitizeHtml);
+// everything else here is built from escaped text. Each scan is (near) linear.
+
+import { renderMarkdown, escapeHtml, safeUrl, ID_PREFIX } from './markdown.js';
+
+// ---------------------------------------------------------------- the deck's lines
+
+const ATX = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/;
+const HR = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
+const FENCE = /^([ \t]*)(`{3,}|~{3,})(.*)$/;
+const HEADING_ATTRS = /\s*\{((?:\s*[.#][-\w]+|\s*[-\w]+=[^{}\s]+)+)\s*\}\s*$/;
+const DIRECTIVE = /^[ \t]*@([A-Za-z][-\w]*)(.*)$/;
+const DIRECTIVE_END = /^[ \t]*@end(?:[ \t]+([A-Za-z][-\w]*))?[ \t]*$/;
+const ELSE = /^[ \t]*@else[ \t]*$/;
+const PREAMBLE = /^[ \t]*@preamble[ \t]*$/;
+const PREAMBLE_END = /^[ \t]*@end(?:[ \t]+preamble)?[ \t]*$/;
+const BEGIN = /^([ \t]*)\\begin\{([A-Za-z@*]+)\}/;
+const COMMENT = /^[ \t]*%/;
+const META_OPEN = /^===[ \t]*$/;
+const META_CLOSE = /^(?:---|\.\.\.)[ \t]*$/;
+const BRACED = String.raw`\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}`;
+const MACRO_SRC = String.raw`\\[A-Za-z@]+\*?(?:<[^>\n]*>)?(?:\[[^\]\n]*\])?(?:${BRACED})*`;
+const MACRO = new RegExp(MACRO_SRC, 'y');
+const MACRO_LINE = new RegExp(String.raw`^[ \t]*(?:${MACRO_SRC}[ \t]*)+$`);
+const PAUSE_NAMES = new Set(['pause', 'pausex', 'xpause']);
+const LIST_MARK = /^(\s*)(\((\d{1,9}|[A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})\)|([A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})\))([ \t]+)/;
+
+const VERBATIM_ENVS = new Set(['lstlisting', 'verbatim', 'Verbatim', 'alltt', 'minted', 'semiverbatim', 'comment']);
+const MATH_ENVS = new Set(['equation', 'equation*', 'align', 'align*', 'gather', 'gather*', 'multline', 'multline*',
+  'eqnarray', 'eqnarray*', 'displaymath', 'math', 'flalign', 'flalign*', 'alignat', 'alignat*']);
+const TABLE_ENVS = new Set(['tabular', 'tabular*', 'tabularx', 'array', 'longtable', 'tabulary']);
+const SLIDE_KEYS = new Set(['title', 'label', 'options', 'itemsep', 'part', 'section', 'subsection', 'if', 'ifnot']);
+const FRAME_OPTIONS = new Set(['fragile', 'plain', 'allowframebreaks', 'shrink', 'squeeze', 'noframenumbering', 't', 'b', 'c']);
+const SECTIONING = ['part', 'section', 'subsection'];
+const THEOREMS = new Set('theorem lemma corollary definition example proof remark proposition claim fact observation conjecture'.split(' '));
+const BLOCKS = new Set(['block', 'alertblock', 'exampleblock']);
+const OVERLAYS = new Set(['only', 'uncover', 'visible', 'invisible', 'onlyenv', 'uncoverenv', 'visibleenv', 'invisibleenv', 'actionenv', 'overprint']);
+
+// The slide's width and height in mm (beamer's), by `aspectratio`.
+const ASPECT = { 1610: [160, 100], 169: [160, 90], 149: [140, 90], 141: [148.5, 105], 54: [125, 100], 43: [128, 96], 32: [135, 90] };
+const FONT_SIZES = new Set([8, 9, 10, 11, 12, 14, 17, 20]);
+// Themes whose frame title sits in a coloured bar, and those with an author | title | date footline.
+const BAR_THEMES = new Set('madrid annarbor cambridgeus berlin warsaw copenhagen frankfurt darmstadt singapore boadilla berkeley antibes paloalto goettingen marburg hannover ilmenau dresden szeged luebeck malmoe montpellier rochester bergen pittsburgh metropolis'.split(' '));
+const INFOLINE_THEMES = new Set('madrid annarbor cambridgeus boadilla berlin szeged'.split(' '));
+
+// ---------------------------------------------------------------- small helpers
+
+const S0 = '\uE000';
+const S1 = '\uE001';
+const TOKEN = /\uE000([0-9a-z]+)\uE001/g;
+const MAX_DEPTH = 24;
+
+/** jimbeamer's reading of a flag: false, no, off, 0 and empty are not set; anything else is. */
+export function asBool(value, dflt = false) {
+  if (value === undefined || value === null) return dflt;
+  if (Array.isArray(value)) return value.length > 0;
+  return !['false', 'no', 'off', '0', ''].includes(String(value).trim().toLowerCase());
+}
+
+const scalar = (v) => (Array.isArray(v) ? v.join(', ') : v == null ? '' : String(v));
+
+// ---------------------------------------------------------------- metadata (YAML, the usual part)
+
+/**
+ * The deck's (or a slide's) metadata block as an object: `key: value` lines, with quoted
+ * strings, flow lists `[a, b]`, block lists (`- a` lines) and block scalars (`|`, `>`). The
+ * comments jimbeamer takes out first (`#`, `%` and `<!-- -->` lines) are skipped. Not a YAML
+ * parser: enough for what decks write.
+ * @returns {Record<string, string|string[]|null>}
+ */
+export function parseMeta(lines) {
+  const out = {};
+  let key = null;
+  let block = null; // { key, fold, indent, lines }
+  const unquote = (v) => {
+    v = v.trim();
+    if (v.startsWith("'") && v.endsWith("'") && v.length > 1) return v.slice(1, -1).replace(/''/g, "'");
+    if (v.startsWith('"') && v.endsWith('"') && v.length > 1) {
+      return v.slice(1, -1).replace(/\\(.)/g, (_, c) => ({ n: '\n', t: '\t', '"': '"', '\\': '\\' })[c] ?? `\\${c}`);
+    }
+    return v.replace(/\s+#.*$/, '');
+  };
+  const value = (v) => {
+    const t = v.trim();
+    if (t.startsWith('[') && t.endsWith(']')) {
+      return t.slice(1, -1).split(',').map((x) => unquote(x)).filter((x) => x !== '');
+    }
+    return unquote(t);
+  };
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (block) {
+      const ind = line.match(/^[ \t]*/)[0].length;
+      if (!line.trim() || ind > 0) {
+        if (block.indent === null && line.trim()) block.indent = ind;
+        block.lines.push(line.slice(Math.min(ind, block.indent ?? 0)));
+        continue;
+      }
+      out[block.key] = (block.fold ? block.lines.join(' ') : block.lines.join('\n')).replace(/\s+$/, '');
+      block = null;
+    }
+    if (/^%/.test(line) || /^[ \t]*#/.test(line) || /^[ \t]*<!--.*-->[ \t]*$/.test(line) || !line.trim()) continue;
+    const item = line.match(/^[ \t]+-[ \t]+(.*)$/) || line.match(/^-[ \t]+(.*)$/);
+    if (item && key) {
+      if (!Array.isArray(out[key])) out[key] = [];
+      out[key].push(unquote(item[1]));
+      continue;
+    }
+    const m = line.match(/^([A-Za-z_][-\w]*)[ \t]*:(?:[ \t]+(.*)|[ \t]*)$/);
+    if (!m) {
+      // a quoted value carried on to the next line
+      if (key && typeof out[key] === 'string' && line.trim()) out[key] = `${out[key]} ${unquote(line)}`;
+      continue;
+    }
+    key = m[1];
+    let v = m[2] ?? '';
+    if (/^[|>][-+]?[ \t]*(?:#.*)?$/.test(v.trim())) {
+      block = { key, fold: v.trim()[0] === '>', indent: null, lines: [] };
+      continue;
+    }
+    // a quoted string over several lines
+    const q = v.trim()[0];
+    if ((q === '"' || q === "'") && !(v.trim().length > 1 && v.trim().endsWith(q))) {
+      while (i + 1 < lines.length && !lines[i + 1].trimEnd().endsWith(q)) v += ` ${lines[++i].trim()}`;
+      if (i + 1 < lines.length) v += ` ${lines[++i].trim()}`;
+    }
+    out[key] = v.trim() === '' ? null : value(v);
+  }
+  if (block) out[block.key] = (block.fold ? block.lines.join(' ') : block.lines.join('\n')).replace(/\s+$/, '');
+  return out;
+}
+
+/** The deck's metadata block, if it opens the text: its lines' end, and the object. */
+function frontMatter(lines) {
+  if (!/^---[ \t]*$/.test(lines[0] ?? '')) return null;
+  for (let i = 1; i < lines.length; i++) {
+    if (META_CLOSE.test(lines[i])) return { end: i + 1, meta: parseMeta(lines.slice(1, i)) };
+  }
+  return null; // not closed: not metadata at all, as for jimbeamer
+}
+
+/**
+ * The labels a deck's frames carry (`# Title {#label}`, `label:` in a slide's block), which
+ * `[text](#label)` links to.
+ */
+export function deckLabels(text) {
+  const out = new Set();
+  for (const line of String(text).split('\n')) {
+    const h = line.match(ATX);
+    if (h && h[2]) {
+      const a = h[2].match(HEADING_ATTRS);
+      if (a) for (const t of a[1].split(/\s+/)) if (t.startsWith('#') && t.length > 1) out.add(t.slice(1));
+    }
+    const l = line.match(/^label[ \t]*:[ \t]*['"]?([-\w:.]+)/);
+    if (l) out.add(l[1]);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- the deck's structure
+
+/**
+ * The deck's slides, in order: { kind: 'frame' | 'part' | 'section' | 'subsection', n (its
+ * first line), title (source text, or null), options, label, meta (a slide's block), lines
+ * ({t, n}: the body) }.
+ */
+function splitDeck(lines, start, slideLevel) {
+  const slides = [];
+  let cur = null;
+  let fence = '';
+  let verb = '';
+  let env = '';
+  let pre = false;
+  let stack = [];
+  let prevText = false;
+  let breakAt = -1;
+
+  const begin = (props) => {
+    cur = { kind: 'frame', title: null, options: [], label: '', meta: null, lines: [], ...props };
+    slides.push(cur);
+    breakAt = -1;
+  };
+  const add = (t, n) => {
+    if (!cur) {
+      if (!t.trim()) return;
+      begin({ n: breakAt >= 0 ? breakAt : n });
+    }
+    cur.lines.push({ t, n });
+  };
+
+  for (let i = start; i < lines.length; i++) {
+    const t = lines[i];
+    if (pre) {
+      if (PREAMBLE_END.test(t)) { pre = false; continue; }
+      if (!/^ {0,3}#{1,6}(?:[ \t]|$)/.test(t)) continue;
+      pre = false;
+    }
+    if (fence) {
+      add(t, i);
+      const c = t.match(/^[ \t]*(`{3,}|~{3,})[ \t]*$/);
+      if (c && c[1][0] === fence[0] && c[1].length >= fence.length) fence = '';
+      continue;
+    }
+    if (verb) {
+      add(t, i);
+      if (new RegExp(`^[ \\t]*\\\\end\\{${verb.replace(/\*/g, '\\*')}\\}`).test(t)) verb = '';
+      continue;
+    }
+    if (COMMENT.test(t)) continue; // taken out before anything reads the deck
+    if (PREAMBLE.test(t)) { pre = true; continue; }
+    const f = t.match(FENCE);
+    if (f && !(f[2][0] === '`' && f[3].includes('`'))) {
+      fence = f[2];
+      add(t, i);
+      prevText = false;
+      continue;
+    }
+    const h = t.match(ATX);
+    if (h) {
+      const level = h[1].length;
+      if (level <= slideLevel) {
+        stack = [];
+        env = '';
+        const { title, options, label, sectioning } = headingAttributes(h[2] || '');
+        if (sectioning || level < slideLevel) {
+          slides.push({ kind: sectioning || 'section', n: i, title });
+          cur = null;
+          breakAt = -1;
+        } else {
+          begin({ n: i, title: title || null, options, label });
+        }
+        prevText = false;
+        continue;
+      }
+      add(t, i);
+      prevText = false;
+      continue;
+    }
+    if (env) {
+      add(t, i);
+      if (new RegExp(`^[ \\t]*\\\\end\\{${env.replace(/\*/g, '\\*')}\\}`).test(t)) env = '';
+      continue;
+    }
+    const b = t.match(BEGIN);
+    if (b && t.indexOf(`\\end{${b[2]}}`, b[0].length) < 0) {
+      if (VERBATIM_ENVS.has(b[2])) verb = b[2]; else env = b[2];
+      add(t, i);
+      prevText = false;
+      continue;
+    }
+    if (!stack.length) {
+      if (META_OPEN.test(t) && !prevText) {
+        // a slide's own block: unbroken lines up to --- (or ...), naming a key it knows
+        let j = i + 1;
+        while (j < lines.length && lines[j].trim() && !META_CLOSE.test(lines[j]) && !FENCE.test(lines[j])) j++;
+        if (j > i + 1 && j < lines.length && META_CLOSE.test(lines[j])) {
+          const meta = parseMeta(lines.slice(i + 1, j));
+          if (Object.keys(meta).some((k) => SLIDE_KEYS.has(k))) {
+            for (const k of SECTIONING) {
+              if (meta[k] != null) slides.push({ kind: k, n: i, title: scalar(meta[k]) });
+            }
+            const opts = meta.options == null ? [] : Array.isArray(meta.options) ? meta.options : [meta.options];
+            begin({ n: i, title: meta.title == null ? null : scalar(meta.title), options: opts.map((o) => String(o).replace(/^\[|\]$/g, '')), label: scalar(meta.label), meta });
+            i = j;
+            prevText = false;
+            continue;
+          }
+        }
+      }
+      if (/^ {0,3}=+[ \t]*$/.test(t) && prevText && cur) {
+        // a setext heading (level 1): the paragraph above is a frame's title
+        let k = cur.lines.length;
+        while (k > 0 && cur.lines[k - 1].t.trim()) k--;
+        const para = cur.lines.splice(k);
+        if (cur.title == null && !cur.lines.some((l) => l.t.trim())) slides.splice(slides.indexOf(cur), 1);
+        const { title, options, label, sectioning } = headingAttributes(para.map((l) => l.t.trim()).join(' '));
+        if (sectioning) {
+          slides.push({ kind: sectioning, n: para[0].n, title });
+          cur = null;
+        } else begin({ n: para[0].n, title: title || null, options, label });
+        prevText = false;
+        continue;
+      }
+      if (HR.test(t) && !prevText) {
+        cur = null;
+        breakAt = i;
+        continue;
+      }
+    }
+    let d;
+    if ((d = t.match(DIRECTIVE_END))) {
+      const at = d[1] ? stack.lastIndexOf(d[1]) : stack.length - 1;
+      if (at >= 0) stack = stack.slice(0, at);
+    } else if (!ELSE.test(t) && (d = t.match(DIRECTIVE))) {
+      if (d[1] === 'column' && stack.includes('column')) stack = stack.slice(0, stack.lastIndexOf('column'));
+      stack.push(d[1]);
+    }
+    add(t, i);
+    prevText = !!t.trim() && !/^[ \t]/.test(t) && !/^([-*+]|\d{1,9}[.)])([ \t]|$)/.test(t) && !d && !MACRO_LINE.test(t);
+  }
+  return slides;
+}
+
+/** A heading's text and the attributes jimbeamer reads off its end. */
+function headingAttributes(text) {
+  const m = text.match(HEADING_ATTRS);
+  const out = { title: text.trim(), options: [], label: '', sectioning: '' };
+  if (!m) return out;
+  out.title = text.slice(0, m.index).trim();
+  for (const tok of m[1].trim().split(/\s+/)) {
+    if (tok.startsWith('.') && SECTIONING.includes(tok.slice(1))) out.sectioning = tok.slice(1);
+    else if (tok.startsWith('.') && FRAME_OPTIONS.has(tok.slice(1))) out.options.push(tok.slice(1));
+    else if (tok.startsWith('#')) out.label = tok.slice(1);
+    else if (tok.includes('=')) {
+      const [k, v] = tok.split(/=(.*)/);
+      if (k === 'label') out.label = v;
+      else out.options.push(tok);
+    }
+  }
+  return out;
+}
+
+/**
+ * A frame's body as a tree: { children: [ {md: line, n, code} | {raw: env, text, n, indent} |
+ * {math: tex, n, indent} | {macro: text, n, indent} | {dir: name, args, n, children, elseAt} ] }.
+ */
+function bodyTree(lines) {
+  const root = { dir: '', children: [] };
+  let stack = [root];
+  let fence = '';
+  let unclosed = 0;
+  for (let k = 0; k < lines.length; k++) {
+    const { t, n } = lines[k];
+    const top = stack[stack.length - 1];
+    const indent = t.match(/^[ \t]*/)[0];
+    if (fence) {
+      top.children.push({ md: t, n, code: true });
+      const c = t.match(/^[ \t]*(`{3,}|~{3,})[ \t]*$/);
+      if (c && c[1][0] === fence[0] && c[1].length >= fence.length) fence = '';
+      continue;
+    }
+    const f = t.match(FENCE);
+    if (f && !(f[2][0] === '`' && f[3].includes('`'))) {
+      fence = f[2];
+      top.children.push({ md: t, n, code: true });
+      continue;
+    }
+    const b = t.match(BEGIN);
+    if (b) {
+      // a raw LaTeX environment, up to its \end (environments of the same name may nest)
+      const name = b[2];
+      const open = `\\begin{${name}}`;
+      const close = `\\end{${name}}`;
+      let depth = 0;
+      let j = k;
+      for (; j < lines.length; j++) {
+        const l = lines[j].t;
+        for (let p = l.indexOf(open); p >= 0; p = l.indexOf(open, p + 1)) depth++;
+        for (let p = l.indexOf(close); p >= 0; p = l.indexOf(close, p + 1)) depth--;
+        if (depth <= 0) break;
+      }
+      const end = Math.min(j, lines.length - 1);
+      top.children.push({ raw: name, text: lines.slice(k, end + 1).map((l) => l.t).join('\n').trim(), n, indent });
+      k = end;
+      continue;
+    }
+    if (/^\s*\\\[/.test(t)) {
+      if (/\\\][ \t]*$/.test(t) && t.trim().length > 4) {
+        top.children.push({ math: t.trim().slice(2, -2), n, indent });
+        continue;
+      }
+      if (/^\s*\\\[[ \t]*$/.test(t) && k >= unclosed) {
+        let j = k + 1;
+        while (j < lines.length && lines[j].t.trim() && !/\\\][ \t]*$/.test(lines[j].t)) j++;
+        // (an opener below this one, before line j, would find no closer either)
+        if (!(j < lines.length && lines[j].t.trim())) unclosed = j;
+        if (j < lines.length && lines[j].t.trim()) {
+          const tex = lines.slice(k + 1, j + 1).map((l) => l.t).join('\n').replace(/\\\][ \t]*$/, '');
+          top.children.push({ math: tex, n, indent });
+          k = j;
+          continue;
+        }
+      }
+    }
+    if (/^\s*\$\$/.test(t)) {
+      // $$ … $$ starting a line, perhaps over several lines (within one paragraph)
+      const rest = t.trim().slice(2);
+      const e = rest.indexOf('$$');
+      if (e >= 0 && !rest.slice(e + 2).trim()) {
+        top.children.push({ math: rest.slice(0, e), n, indent });
+        continue;
+      }
+      if (e < 0) {
+        let j = k + 1;
+        while (j < lines.length && lines[j].t.trim() && lines[j].t.indexOf('$$') < 0) j++;
+        if (j < lines.length && lines[j].t.trim() && !lines[j].t.slice(lines[j].t.indexOf('$$') + 2).trim()) {
+          const tex = [rest, ...lines.slice(k + 1, j + 1).map((l) => l.t)].join('\n');
+          top.children.push({ math: tex.slice(0, tex.lastIndexOf('$$')), n, indent });
+          k = j;
+          continue;
+        }
+      }
+    }
+    let d;
+    if ((d = t.match(DIRECTIVE_END))) {
+      if (d[1]) {
+        let at = -1;
+        for (let s = stack.length - 1; s > 0; s--) if (stack[s].dir === d[1]) { at = s; break; }
+        if (at > 0) stack = stack.slice(0, at);
+      } else if (stack.length > 1) stack.pop();
+      continue;
+    }
+    if (ELSE.test(t)) {
+      let at = -1;
+      for (let s = stack.length - 1; s > 0; s--) if (stack[s].dir === 'if' || stack[s].dir === 'ifnot') { at = s; break; }
+      if (at > 0) {
+        stack = stack.slice(0, at + 1);
+        stack[at].elseAt = stack[at].children.length;
+      }
+      continue;
+    }
+    if ((d = t.match(DIRECTIVE)) && stack.length < MAX_DEPTH) {
+      if (d[1] === 'column') {
+        let at = -1;
+        for (let s = stack.length - 1; s > 0; s--) if (stack[s].dir === 'column') { at = s; break; }
+        if (at > 0) stack = stack.slice(0, at);
+      }
+      const node = { dir: d[1], args: d[2], n, children: [], elseAt: -1 };
+      stack[stack.length - 1].children.push(node);
+      stack.push(node);
+      continue;
+    }
+    if (MACRO_LINE.test(t)) {
+      top.children.push({ macro: t.trim(), n, indent });
+      continue;
+    }
+    top.children.push({ md: t, n, code: false });
+  }
+  return root;
+}
+
+// ---------------------------------------------------------------- rendering
+
+/**
+ * The deck as HTML: a column of slides (see the top of this file).
+ * @param {string} source the deck
+ * @param {{resolveLink?: (url: string) => string,
+ *          resolveImage?: (url: string) => {src: string, path?: string},
+ *          slideLevel?: number}} [opts]
+ * @returns {string}
+ */
+export function renderDeck(source, opts = {}) {
+  let lines = String(source).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/[\uE000\uE001\u0000]/g, '').split('\n');
+  const fm = frontMatter(lines);
+  const meta = fm ? fm.meta : {};
+  const slideLevel = opts.slideLevel || 1;
+  const [w, h] = ASPECT[String(meta.aspectratio ?? '').trim()] || ASPECT[43];
+  const opt = `${scalar(meta.classoption)} ${scalar(meta.fontsize)}`;
+  const pt = Number((opt.match(/(\d+)pt/) || [])[1]);
+  const theme = scalar(meta.theme).trim().toLowerCase();
+  const ctx = {
+    opts, meta, tokens: [], width: w, height: h,
+    highlight: scalar(meta.highlight).trim() || 'hlbl',
+    smart: asBool(meta.smart, true),
+    depth: 0,
+  };
+  const slides = splitDeck(lines, fm ? fm.end : 0, slideLevel);
+  lines = null;
+
+  const parts = [];
+  let num = 0;
+  const shortTitle = meta['short-title'] ?? meta.title;
+  const shortAuthor = meta['short-author'] ?? meta.author;
+  const shortDate = meta['short-date'] ?? meta.date;
+  const footline = INFOLINE_THEMES.has(theme)
+    ? (k) => `<div class="jb-footline jb-infolines"><span>${metaInline(shortAuthor, ctx)}</span><span>${metaInline(shortTitle, ctx)}</span><span>${metaInline(shortDate, ctx)}<span class="jb-num">${k}</span></span></div>`
+    : (k) => `<div class="jb-footline"><span class="jb-num">${k}</span></div>`;
+
+  if (asBool(meta.titlepage, !!meta.title)) {
+    num++;
+    const authors = Array.isArray(meta.author) ? meta.author : meta.author == null ? [] : [meta.author];
+    const insts = Array.isArray(meta.institute) ? meta.institute : meta.institute == null ? [] : [meta.institute];
+    const row = (cls, html) => (html ? `<div class="${cls}">${html}</div>` : '');
+    parts.push(`<section class="jb-frame jb-titlepage" data-line="0"><div class="jb-framebody">`
+      + `<div class="jb-titlebox">${row('jb-title', metaInline(meta.title, ctx))}${row('jb-subtitle', metaInline(meta.subtitle, ctx))}</div>`
+      + row('jb-author', authors.map((a) => `<span>${metaInline(a, ctx)}</span>`).join(''))
+      + row('jb-institute', insts.map((a) => `<span>${metaInline(a, ctx)}</span>`).join(''))
+      + row('jb-date', metaInline(meta.date, ctx))
+      + `</div>${footline(num)}</section>`);
+  }
+  if (asBool(meta.toc)) {
+    num++;
+    const items = [];
+    for (const s of slides) {
+      if (s.kind === 'section') items.push(`<li>${inlineMd(s.title, ctx)}</li>`);
+      else if (s.kind === 'subsection') items.push(`<li class="jb-sub">${inlineMd(s.title, ctx)}</li>`);
+    }
+    parts.push(`<section class="jb-frame" data-line="0"><div class="jb-frametitle">${inlineMd(scalar(meta['toc-title']) || 'Outline', ctx)}</div>`
+      + `<div class="jb-framebody"><ol class="jb-toc">${items.join('')}</ol></div>${footline(num)}</section>`);
+  }
+  const sectionPages = asBool(meta['section-titles'], true);
+  let partNo = 0;
+  for (const s of slides) {
+    if (s.kind !== 'frame') {
+      if (s.kind === 'part') partNo++;
+      const label = s.kind === 'part' ? `<div class="jb-partname">Part ${roman(partNo).toUpperCase()}</div>` : '';
+      if (!sectionPages) {
+        parts.push(`<div class="jb-sectionmark" data-line="${s.n}">${escapeHtml(s.kind)}: ${inlineMd(s.title, ctx)}</div>`);
+        continue;
+      }
+      num++;
+      parts.push(`<section class="jb-frame jb-sectionpage${s.kind === 'section' ? '' : ` jb-${s.kind}page`}" data-line="${s.n}"><div class="jb-framebody">`
+        + `${label}<div class="jb-sectiontitle">${inlineMd(s.title, ctx)}</div></div>${footline(num)}</section>`);
+      continue;
+    }
+    parts.push(renderFrame(s, ctx, () => ++num, footline));
+  }
+  const cls = `jb-deck jb-ar-${Object.keys(ASPECT).find((k) => ASPECT[k][0] === w && ASPECT[k][1] === h)}`
+    + ` jb-fs-${FONT_SIZES.has(pt) ? pt : 11}${BAR_THEMES.has(theme) ? ' jb-bar' : ''}`;
+  return `<div class="${cls}" data-jb-ratio="${(w / h).toFixed(4)}">\n${parts.join('\n')}\n</div>`;
+}
+
+function renderFrame(s, ctx, next, footline) {
+  const m = s.meta || {};
+  let keep = true;
+  let why = '';
+  if (m.if != null && !varSet(ctx, m.if)) { keep = false; why = `if: ${scalar(m.if)}`; }
+  if (m.ifnot != null && varSet(ctx, m.ifnot)) { keep = false; why = `ifnot: ${scalar(m.ifnot)}`; }
+  const opts = new Set(s.options.map((o) => String(o).trim()));
+  const plain = opts.has('plain');
+  const align = opts.has('t') ? ' jb-t' : opts.has('b') ? ' jb-b' : '';
+  const id = s.label ? ` id="${escapeHtml(ID_PREFIX + s.label)}"` : '';
+  const k = keep ? next() : 0;
+  const tag = keep ? '' : `<div class="jb-tag jb-excluded-tag">not in this build (${escapeHtml(why)})</div>`;
+  const title = s.title != null && s.title !== '' ? `<div class="jb-frametitle">${inlineMd(s.title, ctx)}</div>` : '';
+  const body = renderFlow(bodyTree(s.lines).children, ctx);
+  return `<section class="jb-frame${plain ? ' jb-plain' : ''}${align}${keep ? '' : ' jb-excluded'}" data-line="${s.n}"${id}>`
+    + `${tag}${title}<div class="jb-framebody">${body}</div>${plain || !keep ? '' : footline(k)}</section>`;
+}
+
+const varSet = (ctx, name) => asBool(ctx.meta[String(name).trim()]);
+
+function roman(n) {
+  const r = [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']];
+  let out = '';
+  for (const [v, s] of r) while (n >= v) { out += s; n -= v; }
+  return out;
+}
+
+/** A sequence of body nodes: runs of lines as Markdown (raw LaTeX in them as tokens), directives as boxes. */
+function renderFlow(children, ctx) {
+  const parts = [];
+  let seg = [];
+  const flush = () => {
+    if (seg.length) parts.push(renderSegment(seg, ctx));
+    seg = [];
+  };
+  for (const c of children) {
+    if (c.dir !== undefined) {
+      flush();
+      parts.push(renderDirective(c, ctx));
+      continue;
+    }
+    if (c.md !== undefined) {
+      seg.push({ t: c.md, n: c.n, code: c.code });
+      continue;
+    }
+    let block;
+    let inl;
+    if (c.raw !== undefined) {
+      block = rawEnvironment(c.raw, c.text, ctx);
+      inl = `<span class="jb-inlineblock">${block}</span>`;
+    } else if (c.math !== undefined) {
+      block = mathHtml(c.math, true);
+      inl = block;
+    } else {
+      const name = (c.macro.match(/^\\([A-Za-z@]+)/) || [])[1];
+      if (PAUSE_NAMES.has(name) && /^\\[A-Za-z@]+$/.test(c.macro)) {
+        block = '<div class="jb-pause" title="the next overlay starts here (\\pausex)"><span>pause</span></div>';
+        inl = '<span class="jb-pause-mark" title="the next overlay starts here (\\pausex)">pause</span>';
+      } else {
+        inl = latexInline(c.macro, ctx);
+        block = `<div class="jb-latexline">${inl}</div>`;
+      }
+    }
+    const t = token(ctx, inl, c.math ?? c.macro ?? c.text, block);
+    // at the margin under a paragraph, an environment or maths starts a block of its own; a
+    // pause, or anything indented into a list item, goes on in the paragraph or item
+    const own = !c.indent && c.macro === undefined;
+    if (own && seg.length && seg[seg.length - 1].t.trim()) seg.push({ t: '', n: c.n });
+    seg.push({ t: c.indent + t, n: c.n, code: false });
+    if (own) seg.push({ t: '', n: c.n });
+  }
+  flush();
+  return parts.join('\n');
+}
+
+/** Lines of Markdown (with tokens) as HTML, their data-line put back to the deck's lines. */
+function renderSegment(seg, ctx) {
+  const lines = [];
+  const map = [];
+  let run = [];
+  ctx.lists = new Map();
+  const flushRun = () => {
+    if (!run.length) return;
+    // jimbeamer's list markers as Markdown's; a separator where a new list starts that
+    // Markdown would take for the one before going on
+    const rows = [];
+    for (const r of run) {
+      const m = listMarker(r.t, ctx);
+      if (m.split !== undefined) rows.push({ t: `${m.split}<!-- -->`, n: r.n });
+      rows.push({ t: m.line, n: r.n });
+    }
+    const text = inlinePre(rows.map((r) => r.t).join('\n'), ctx);
+    text.split('\n').forEach((l, k) => { lines.push(l); map.push(rows[Math.min(k, rows.length - 1)].n); });
+    run = [];
+  };
+  for (const r of seg) {
+    if (r.code) {
+      flushRun();
+      lines.push(r.t);
+      map.push(r.n);
+    } else run.push(r);
+  }
+  flushRun();
+  let html = renderMarkdown(lines.join('\n'), { ...ctx.opts, frontMatter: false });
+  html = html.replace(/ data-line="(\d+)"/g, (_, k) => ` data-line="${map[+k] ?? map[map.length - 1] ?? 0}"`);
+  return fill(html, ctx);
+}
+
+/** Text as one line of Markdown, inline (a title, a block's caption). */
+function inlineMd(text, ctx) {
+  if (text == null || text === '') return '';
+  let t = String(text).replace(/\s*\n\s*/g, ' ').trim();
+  // block-shaped text is not a block here: '1. Introduction' is a title
+  if (/^(?:#{1,6}(?:\s|$)|[-*+>](?:\s|$)|\d{1,9}[.)](?:\s|$)|`{3,}|~{3,}|=+$|-+$|<)/.test(t)) t = `\\${t}`;
+  const html = fill(renderMarkdown(inlinePre(t, ctx), { ...ctx.opts, frontMatter: false }), ctx).trim();
+  return html.replace(/^<p[^>]*>/, '').replace(/<\/p>$/, '');
+}
+
+/** A metadata value that becomes prose: LaTeX when it holds a backslash, Markdown otherwise. */
+function metaInline(value, ctx) {
+  if (value == null) return '';
+  const v = scalar(value);
+  return v.includes('\\') ? latexInline(v, ctx) : inlineMd(v, ctx);
+}
+
+// ---------------------------------------------------------------- tokens
+
+/** A placeholder for HTML made here, put in the Markdown and replaced after it is rendered. */
+function token(ctx, html, plain = '', block = null) {
+  ctx.tokens.push({ html, plain: String(plain), block });
+  return `${S0}${(ctx.tokens.length - 1).toString(36)}${S1}`;
+}
+
+/** Put the tokens' HTML in place of their placeholders (as text inside a tag's attributes). */
+function fill(html, ctx) {
+  const T = ctx.tokens;
+  const at = (k) => T[parseInt(k, 36)] || { html: '', plain: '' };
+  // a lettered or roman list: its style on the <ol>
+  html = html.replace(/<ol\b([^>]*)>(\s*<li\b[^>]*>(?:<p\b[^>]*>)?)\uE000([0-9a-z]+)\uE001/g,
+    (all, a, li, k) => (at(k).list ? `<ol class="jb-ol-${at(k).list === at(k).list.toLowerCase() ? 'lower' : 'upper'}-${/i/i.test(at(k).list) ? 'roman' : 'alpha'}"${a}>${li}` : all));
+  // an image's attributes: on the image
+  html = html.replace(/(<img\b[^>]*?)(\s*\/?>)\uE000([0-9a-z]+)\uE001/g, (all, a, b, k) => (at(k).img ? `${a}${at(k).img}${b}` : all));
+  // a token alone in a paragraph: its block form
+  html = html.replace(/<p( data-line="\d+")?>\uE000([0-9a-z]+)\uE001<\/p>/g, (all, line, k) => {
+    const b = at(k).block;
+    return b ? b.replace(/^<(\w+)/, `<$1${line || ''}`) : all;
+  });
+  // a lone image with alt text: a figure, captioned
+  html = html.replace(/<p( data-line="\d+")?>(<img\b[^>]*\balt="([^"]+)"[^>]*>)<\/p>/g,
+    (_, line, img, alt) => `<figure class="jb-figure"${line || ''}>${img}<figcaption>${alt}</figcaption></figure>`);
+  return html.replace(/<[^>]*>|[^<]+/g, (chunk) => (chunk[0] === '<'
+    ? chunk.replace(TOKEN, (_, k) => escapeHtml(at(k).plain))
+    : chunk.replace(TOKEN, (_, k) => at(k).html)));
+}
+
+// ---------------------------------------------------------------- Markdown, before marko would see it
+
+const OPENS_AFTER = new Set([...' \t\n([{<‘“–—-/']);
+const AUTOLINK = /<(?:[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]*|[^\s<>@]+@[^\s<>@]+)>/y;
+const TAG = /<\/?[A-Za-z][A-Za-z0-9-]*(?:\s+[^<>]*)?\/?>/y;
+const MATH = /\$(?!\$)((?:[^$\n\\]|\\.)+?)(?<!\\)\$/y;
+const HIGHLIGHT = /==(?![=\s])((?:[^=]|=(?!=))+?)(?<!\s)==(?!=)/y;
+const STRIKE = /~~(?![~\s])((?:[^~]|~(?!~))+?)(?<!\s)~~(?!~)/y;
+const SPAN = /\[((?:[^[\]]|\\.)+)\]\{([^{}\n]*)\}/y;
+const IMAGE = /!\[([^\]]*)\]\([ \t]*(<?[^)\s>]*>?)((?:[ \t]+(["'])[^\n]*?\4)?)[ \t]*\)(?:[ \t]*\{([^{}]*)\})?/y;
+const STOPS = /[\\`$<[\]!=~"-]/g;
+const TEXT_ACCENT = /\\(['`^"~=.])(\{[A-Za-z]\}|[A-Za-z])/y;
+
+const ROMAN = /^m{0,3}(?:cm|cd|d?c{0,3})(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})$/i;
+
+/** What `body` counts to in the style `counter` ('1', 'a', 'A', 'i', 'I'), or null (jimbeamer's marker_value). */
+function markerValue(body, counter) {
+  if (counter === '1') return /^\d+$/.test(body) ? +body : null;
+  const lower = body === body.toLowerCase();
+  if (counter === 'i' || counter === 'I') {
+    return ROMAN.test(body) && lower === (counter === 'i') ? romanValue(body.toLowerCase()) : null;
+  }
+  return body.length === 1 && /[A-Za-z]/.test(body) && lower === (counter === 'a') ? body.toLowerCase().charCodeAt(0) - 96 : null;
+}
+
+/**
+ * A line with one of the ordered list markers jimbeamer adds — (a), b), (iv), (1) — as
+ * Markdown's (`N.` for a parenthesised one, `N)` otherwise, and a token saying how it counts).
+ * As jimbeamer's list_marker and same_list_family: the first marker of a list settles its
+ * style (a lone i is roman, any other letter alphabetic), and a marker goes on with the list
+ * when it reads in that style, written the same way. `split`: the indentation of a separator
+ * to put before it, when it starts a list that Markdown would take for the last one going on.
+ * @returns {{line: string, split?: string}}
+ */
+function listMarker(line, ctx) {
+  const m = line.match(LIST_MARK);
+  if (!m) {
+    // anything but a continuation ends the lists it is not indented into
+    if (line.trim()) {
+      const ind = line.match(/^[ \t]*/)[0].length;
+      for (const k of ctx.lists.keys()) if (k >= ind) ctx.lists.delete(k);
+    }
+    return { line };
+  }
+  const ind = m[1].length;
+  for (const k of ctx.lists.keys()) if (k > ind) ctx.lists.delete(k);
+  const body = m[3] ?? m[4];
+  const delim = m[2][0] === '(' ? '(' : ')';
+  const open = ctx.lists.get(ind);
+  let counter = open && open.delim === delim && markerValue(body, open.counter) !== null ? open.counter : null;
+  let split;
+  if (!counter) {
+    if (/^\d+$/.test(body)) counter = '1';
+    else if ((body.length > 1 || body.toLowerCase() === 'i') && ROMAN.test(body)) counter = body === body.toLowerCase() ? 'i' : 'I';
+    else counter = body === body.toLowerCase() ? 'a' : 'A';
+    if (open && open.delim === delim) split = m[1];
+    ctx.lists.set(ind, { delim, counter });
+  }
+  const value = markerValue(body, counter) ?? 1;
+  let tok = '';
+  if (counter !== '1') {
+    tok = token(ctx, '', '');
+    ctx.tokens[ctx.tokens.length - 1].list = counter;
+  }
+  // (a) and a) are lists of their own, as * and - are
+  return { line: `${m[1]}${value}${delim === '(' ? '.' : ')'}${m[5]}${tok}${line.slice(m[0].length)}`, split };
+}
+
+function romanValue(s) {
+  const v = { i: 1, v: 5, x: 10, l: 50, c: 100, d: 500, m: 1000 };
+  let out = 0;
+  for (let k = 0; k < s.length; k++) out += v[s[k]] < (v[s[k + 1]] || 0) ? -v[s[k]] : v[s[k]];
+  return out;
+}
+
+/**
+ * jimbeamer's inline constructs in Markdown text, made tokens (maths, raw LaTeX macros,
+ * ==highlight==, [span]{.macro}, image attributes), and its typography (ties, dashes, smart
+ * quotes); code spans, links' destinations, autolinks and HTML are left as they are. Keeps
+ * the number of lines.
+ */
+function inlinePre(text, ctx) {
+  if (ctx.depth > MAX_DEPTH) return text;
+  ctx.depth++;
+  const out = [];
+  const n = text.length;
+  let i = 0;
+  let last = 0;
+  const copy = (j) => { if (j > last) out.push(text.slice(last, j)); last = j; };
+  const put = (s, j, swallowed) => {
+    copy(i);
+    out.push(s + '\n'.repeat((swallowed.match(/\n/g) || []).length));
+    i = last = j;
+  };
+  const runs = codeRuns(text);
+  let closeParen = -2;
+  let closeDollars = -2;
+  let lineEnd = -1;
+  while (i < n) {
+    STOPS.lastIndex = i;
+    const hit = STOPS.exec(text);
+    if (!hit) break;
+    i = hit.index;
+    const c = text[i];
+    const prev = text[i - 1];
+    if (c === '`') {
+      let r = 1;
+      while (text[i + r] === '`') r++;
+      const e = runs(i + r, r);
+      const blank = text.slice(i, e).search(/\n[ \t]*\n/);
+      i = e >= 0 && blank < 0 ? e + r : i + r;
+      continue;
+    }
+    if (c === '\\') {
+      const d = text[i + 1];
+      if (d && /[A-Za-z@]/.test(d)) {
+        MACRO.lastIndex = i;
+        MACRO.test(text);
+        const end = MACRO.lastIndex;
+        const src = text.slice(i, end);
+        const name = src.match(/^\\([A-Za-z@]+)/)[1];
+        if (PAUSE_NAMES.has(name) && src === `\\${name}`) {
+          put(token(ctx, '<span class="jb-pause-mark" title="the next overlay starts here">pause</span>', ''), end, src);
+        } else put(token(ctx, latexInline(src, ctx), src), end, src);
+        continue;
+      }
+      if (d === '(') {
+        // (where the next \) and the line's end are, found again only once passed)
+        if (closeParen !== -1 && closeParen < i + 2) closeParen = text.indexOf('\\)', i + 2);
+        if (lineEnd < i) { lineEnd = text.indexOf('\n', i); if (lineEnd < 0) lineEnd = n; }
+        const e = closeParen;
+        if (e > 0 && e < lineEnd) {
+          put(token(ctx, mathHtml(text.slice(i + 2, e), false), text.slice(i, e + 2)), e + 2, '');
+          continue;
+        }
+      }
+      // an accent, as LaTeX reads it: na\"ive, caf\'e (a \" before anything else is a quote)
+      TEXT_ACCENT.lastIndex = i;
+      const a = TEXT_ACCENT.exec(text);
+      if (a) {
+        const letter = a[2].replace(/[{}]/g, '');
+        put(escapeHtml((letter + ACCENTS[a[1]]).normalize('NFC')), i + a[0].length, '');
+        continue;
+      }
+      i += 2;
+      continue;
+    }
+    if (c === '$') {
+      if (text[i + 1] === '$') {
+        if (closeDollars !== -1 && closeDollars < i + 2) closeDollars = text.indexOf('$$', i + 2);
+        const e = closeDollars;
+        const blank = e > 0 ? text.slice(i, e).search(/\n[ \t]*\n/) : 0;
+        if (e > i + 2 && blank < 0) {
+          const tex = text.slice(i + 2, e);
+          put(token(ctx, mathHtml(tex, true), tex), e + 2, tex);
+          continue;
+        }
+        i += 2;
+        continue;
+      }
+      MATH.lastIndex = i;
+      const m = prev !== '\\' && MATH.exec(text);
+      if (m) {
+        put(token(ctx, mathHtml(m[1], false), m[0]), i + m[0].length, '');
+        continue;
+      }
+      i++;
+      continue;
+    }
+    if (c === '<') {
+      if (text.startsWith('<!--', i)) {
+        const e = text.indexOf('-->', i + 4);
+        i = e < 0 ? n : e + 3;
+        continue;
+      }
+      AUTOLINK.lastIndex = i;
+      if (AUTOLINK.test(text)) { i = AUTOLINK.lastIndex; continue; }
+      TAG.lastIndex = i;
+      if (TAG.test(text)) { i = TAG.lastIndex; continue; }
+      i++;
+      continue;
+    }
+    if (c === ']') {
+      // a link's destination stays as written
+      if (text[i + 1] === '(') {
+        let depth = 0;
+        let j = i + 1;
+        for (; j < n; j++) {
+          const ch = text[j];
+          if (ch === '\\') { j++; continue; }
+          if (ch === '\n' && text[j + 1] === '\n') break;
+          if (ch === '(') depth++;
+          else if (ch === ')' && --depth === 0) break;
+        }
+        i = j < n ? j + 1 : i + 2;
+        continue;
+      }
+      i++;
+      continue;
+    }
+    if (c === '!' && text[i + 1] === '[') {
+      IMAGE.lastIndex = i;
+      const m = IMAGE.exec(text);
+      if (m && m[5] !== undefined) {
+        const src = m[0].slice(0, m[0].lastIndexOf('{')).replace(/[ \t]+$/, '');
+        copy(i);
+        out.push(src);
+        const t = token(ctx, '', '');
+        ctx.tokens[ctx.tokens.length - 1].img = imageAttributes(m[5], ctx);
+        out.push(t);
+        i = last = i + m[0].length;
+        continue;
+      }
+      i = m ? i + m[0].length : i + 1;
+      continue;
+    }
+    if (c === '[') {
+      SPAN.lastIndex = i;
+      const m = SPAN.exec(text);
+      if (m && m[1].search(/\n[ \t]*\n/) < 0) {
+        const classes = [...m[2].matchAll(/\.([A-Za-z@][-\w@]*)/g)].map((x) => x[1]);
+        if (classes.length) {
+          let open = '';
+          let close = '';
+          for (const cls of classes) {
+            const [o, e] = macroTags(cls, ctx);
+            open += o;
+            close = e + close;
+          }
+          const inner = inlinePre(m[1], ctx);
+          copy(i);
+          out.push(token(ctx, open, ''), inner, token(ctx, close, ''));
+          i = last = i + m[0].length;
+          continue;
+        }
+      }
+      i++;
+      continue;
+    }
+    if (c === '=') {
+      HIGHLIGHT.lastIndex = i;
+      const m = prev !== '=' && prev !== '\\' && HIGHLIGHT.exec(text);
+      if (m) {
+        const [o, e] = macroTags(ctx.highlight, ctx);
+        copy(i);
+        out.push(token(ctx, o, ''), inlinePre(m[1], ctx), token(ctx, e, ''));
+        i = last = i + m[0].length;
+        continue;
+      }
+      while (text[i] === '=') i++;
+      continue;
+    }
+    if (c === '~') {
+      let r = 1;
+      while (text[i + r] === '~') r++;
+      if (r === 2 && prev !== '\\') {
+        STRIKE.lastIndex = i;
+        const m = STRIKE.exec(text);
+        if (m) {
+          copy(i);
+          out.push('~~', inlinePre(m[1], ctx), '~~');
+          i = last = i + m[0].length;
+          continue;
+        }
+      }
+      if (r === 1 && prev !== '\\') {
+        copy(i);
+        out.push('\u00A0');
+        i = last = i + 1;
+        continue;
+      }
+      i += r;
+      continue;
+    }
+    if (c === '"') {
+      if (ctx.smart && prev !== '\\') {
+        copy(i);
+        out.push(i === 0 || OPENS_AFTER.has(prev) ? '“' : '”');
+        i = last = i + 1;
+        continue;
+      }
+      i++;
+      continue;
+    }
+    if (c === '-') {
+      let r = 1;
+      while (text[i + r] === '-') r++;
+      // -- and --- in prose, not a line of dashes (a rule, a setext underline)
+      const ls = text.lastIndexOf('\n', i - 1) + 1;
+      let le = text.indexOf('\n', i);
+      if (le < 0) le = n;
+      if ((r === 2 || r === 3) && !/^[\s-]*$/.test(text.slice(ls, le)) && text[i + r] !== '>') {
+        copy(i);
+        out.push(r === 2 ? '–' : '—');
+        i = last = i + r;
+        continue;
+      }
+      i += r;
+      continue;
+    }
+    i++;
+  }
+  copy(n);
+  ctx.depth--;
+  return out.join('');
+}
+
+/** The backtick runs of `text`: (from, len) → the first run of exactly `len` at or after `from`, or -1. */
+function codeRuns(text) {
+  const runs = new Map();
+  for (let k = text.indexOf('`'); k >= 0; k = text.indexOf('`', k)) {
+    const s = k;
+    while (text[k] === '`') k++;
+    if (!runs.has(k - s)) runs.set(k - s, []);
+    runs.get(k - s).push(s);
+  }
+  return (from, len) => {
+    const a = runs.get(len);
+    if (!a) return -1;
+    let lo = 0;
+    let hi = a.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (a[mid] < from) lo = mid + 1; else hi = mid;
+    }
+    return lo < a.length ? a[lo] : -1;
+  };
+}
+
+/** An image's `{width=0.5 height=3cm}` as attributes the page sizes it by (see ui.js). */
+function imageAttributes(attrs, ctx) {
+  let out = '';
+  for (const m of attrs.matchAll(/([-\w]+)[ \t]*=[ \t]*("[^"]*"|'[^']*'|[^\s}]+)/g)) {
+    const key = m[1];
+    const v = m[2].replace(/^["']|["']$/g, '');
+    if (key === 'width' || key === 'height') {
+      const len = cssLength(v, ctx, key === 'width' ? 'w' : 'h');
+      if (len) out += ` data-jb-${key}="${escapeHtml(len)}"`;
+    }
+  }
+  return out;
+}
+
+/**
+ * A LaTeX length as CSS, against the slide: a bare number is a fraction of the text width
+ * (or height), \textwidth & co. likewise; mm, cm, in, pt in the slide's own scale (cqw: the
+ * deck is as wide as a slide); em as it is. '' when it is none of these.
+ */
+function cssLength(v, ctx, axis = 'w') {
+  const s = String(v).trim();
+  let m = s.match(/^(\d*\.?\d+)$/);
+  // the text area: the slide less its margins (and, upright, a frame title and footline)
+  const textW = 100 * (ctx.width - 20) / ctx.width;
+  const textH = 100 * (ctx.height - 26) / ctx.width;
+  if (m) return axis === 'w' ? `${round(+m[1] * 100)}%` : `${round(+m[1] * textH)}cqw`;
+  m = s.match(/^(\d*\.?\d+)?\s*\\(textwidth|linewidth|columnwidth|paperwidth|textheight|paperheight)$/);
+  if (m) {
+    const f = m[1] === undefined ? 1 : +m[1];
+    if (m[2] === 'textheight') return `${round(f * textH)}cqw`;
+    if (m[2] === 'paperheight') return `${round(f * 100 * ctx.height / ctx.width)}cqw`;
+    if (m[2] === 'paperwidth') return `${round(f * 100)}cqw`;
+    return axis === 'w' ? `${round(f * 100)}%` : `${round(f * textW)}cqw`;
+  }
+  m = s.match(/^(\d*\.?\d+)\s*(mm|cm|in|pt|bp|em|ex)$/);
+  if (m) {
+    const mm = { mm: 1, cm: 10, in: 25.4, pt: 0.3515, bp: 0.3528 }[m[2]];
+    if (!mm) return `${round(+m[1] * (m[2] === 'ex' ? 0.5 : 1))}em`;
+    return `${round(+m[1] * mm * 100 / ctx.width)}cqw`;
+  }
+  return '';
+}
+
+const round = (x) => Math.round(x * 100) / 100;
+
+// ---------------------------------------------------------------- directives
+
+function renderDirective(node, ctx) {
+  const name = node.dir;
+  let args = node.args;
+  const ov = args.match(/^[ \t]*(<[^>\n]*>)/);
+  const overlay = ov ? ov[1] : '';
+  if (ov) args = args.slice(ov[0].length);
+  args = args.trim();
+  const at = ` data-line="${node.n}"`;
+  const tag = (text) => `<span class="jb-tag">${escapeHtml(text)}</span>`;
+  const ovTag = overlay ? tag(overlay) : '';
+  const flow = (children) => renderFlow(children, ctx);
+
+  if (name === 'if' || name === 'ifnot') {
+    const v = args.split(/\s+/)[0] || '';
+    const on = varSet(ctx, v);
+    const keepFirst = name === 'if' ? on : !on;
+    const first = node.elseAt >= 0 ? node.children.slice(0, node.elseAt) : node.children;
+    const second = node.elseAt >= 0 ? node.children.slice(node.elseAt) : [];
+    const skipped = (children, what) => (children.length
+      ? `<div class="jb-skipped">${tag(`not in this build: ${what}`)}${flow(children)}</div>` : '');
+    const say = `@${name} ${v}`;
+    return `<div class="jb-cond"${at}>${keepFirst ? flow(first) : skipped(first, say)}`
+      + `${keepFirst ? skipped(second, `@else of ${say}`) : flow(second)}</div>`;
+  }
+  if (name === 'columns') {
+    const centred = /^\[[^\]]*c[^\]]*\]/.test(args) ? ' jb-columns-c' : '';
+    return `<div class="jb-columns${centred}"${at}>${flow(node.children)}</div>`;
+  }
+  if (name === 'column' || name === 'minipage') {
+    const w = args.match(/^\{([^{}]*)\}/) || args.match(/^(\d*\.?\d+)$/);
+    const len = w ? cssLength(w[1], ctx) : '';
+    return `<div class="jb-column"${len ? ` data-jb-width="${escapeHtml(len)}"` : ''}${at}>${flow(node.children)}</div>`;
+  }
+  if (BLOCKS.has(name) || THEOREMS.has(name)) {
+    let title = '';
+    if (args.startsWith('{') || args.startsWith('[')) {
+      const close = matchingBrace(args, 0);
+      title = close > 0 ? latexInline(args.slice(1, close), ctx) : latexInline(args, ctx);
+    } else if (args) title = inlineMd(args, ctx);
+    if (THEOREMS.has(name)) {
+      const label = name === 'proof' ? 'Proof' : name[0].toUpperCase() + name.slice(1);
+      title = `${label}${title ? ` (${title})` : ''}${name === 'proof' ? '.' : ''}`;
+    }
+    const qed = name === 'proof' ? '<span class="jb-qed" aria-label="end of proof">∎</span>' : '';
+    const kind = THEOREMS.has(name) ? `jb-theorem jb-thm-${name}` : name === 'block' ? 'jb-plainblock' : `jb-${name}`;
+    return `<div class="jb-block ${kind}"${at}>${title ? `<div class="jb-blocktitle">${title}${ovTag}</div>` : ovTag}`
+      + `<div class="jb-blockbody">${flow(node.children)}${qed}</div></div>`;
+  }
+  if (name === 'note') return `<div class="jb-note"${at}>${tag(`note${overlay}`)}${flow(node.children)}</div>`;
+  if (name === 'alert') return `<div class="jb-alert"${at}>${ovTag}${flow(node.children)}</div>`;
+  if (OVERLAYS.has(name)) {
+    const dim = name.startsWith('invisible') ? ' jb-invisible' : '';
+    // (@only and the like are \only{…}: what follows the overlay is dropped, as jimbeamer does)
+    const rest = name.endsWith('env') && args ? ` ${args}` : '';
+    return `<div class="jb-overlay${dim}"${at}>${tag(`${name}${overlay}${rest}`)}${flow(node.children)}</div>`;
+  }
+  if (name === 'center' || name === 'flushleft' || name === 'flushright') {
+    return `<div class="jb-${name}"${at}>${flow(node.children)}</div>`;
+  }
+  if (name === 'quote' || name === 'quotation' || name === 'verse') {
+    return `<blockquote class="jb-quote"${at}>${flow(node.children)}</blockquote>`;
+  }
+  return `<div class="jb-env"${at}>${tag(`${name}${overlay}${args ? ` ${args}` : ''}`)}${flow(node.children)}</div>`;
+}
+
+// ---------------------------------------------------------------- raw LaTeX
+
+/** The index of the bracket closing the one at s[i] ({ or [), or -1. */
+function matchingBrace(s, i) {
+  const open = s[i];
+  const close = open === '[' ? ']' : '}';
+  let depth = 0;
+  for (let j = i; j < s.length; j++) {
+    const c = s[j];
+    if (c === '\\') { j++; continue; }
+    if (c === open) depth++;
+    else if (c === close && --depth === 0) return j;
+  }
+  return -1;
+}
+
+/** `\begin{name}` … `\end{name}` (the whole text) as HTML. */
+function rawEnvironment(name, text, ctx) {
+  const head = text.match(/^\\begin\{[^}]*\}/);
+  let body = text.slice(head ? head[0].length : 0);
+  const end = body.lastIndexOf(`\\end{${name}}`);
+  if (end >= 0) body = body.slice(0, end);
+  if (ctx.depth > MAX_DEPTH) return latexCode(text);
+  ctx.depth++;
+  try {
+    if (MATH_ENVS.has(name)) return mathHtml(body, true, text);
+    if (VERBATIM_ENVS.has(name)) {
+      if (name === 'minted') body = body.replace(/^(\[[^\]]*\])?\{[^}]*\}/, '');
+      return `<pre class="jb-verbatim"><code>${escapeHtml(body.replace(/^\n/, '').replace(/\n[ \t]*$/, ''))}</code></pre>`;
+    }
+    if (TABLE_ENVS.has(name)) return table(name, body, ctx) || latexCode(text);
+    if (name === 'itemize' || name === 'enumerate' || name === 'description') return latexList(name, body, ctx);
+    if (name === 'center' || name === 'flushleft' || name === 'flushright') {
+      return `<div class="jb-${name}">${latexBlock(body, ctx)}</div>`;
+    }
+    if (name === 'quote' || name === 'quotation') return `<blockquote class="jb-quote">${latexBlock(body, ctx)}</blockquote>`;
+    if (name === 'block' || name === 'alertblock' || name === 'exampleblock' || THEOREMS.has(name)) {
+      const t = body.match(/^\s*([{[])/);
+      let title = '';
+      if (t) {
+        const at = body.indexOf(t[1]);
+        const close = matchingBrace(body, at);
+        if (close > 0) {
+          title = latexInline(body.slice(at + 1, close), ctx);
+          body = body.slice(close + 1);
+        }
+      }
+      if (THEOREMS.has(name)) title = `${name[0].toUpperCase()}${name.slice(1)}${title ? ` (${title})` : ''}`;
+      return `<div class="jb-block jb-${THEOREMS.has(name) ? 'theorem' : name}">${title ? `<div class="jb-blocktitle">${title}</div>` : ''}`
+        + `<div class="jb-blockbody">${latexBlock(body, ctx)}</div></div>`;
+    }
+    if (name === 'columns') {
+      const cols = body.split(/\\column\b/).slice(1);
+      if (!cols.length) return latexCode(text);
+      return `<div class="jb-columns">${cols.map((c) => {
+        const w = c.match(/^\s*\{([^{}]*)\}/);
+        const len = w ? cssLength(w[1], ctx) : '';
+        return `<div class="jb-column"${len ? ` data-jb-width="${escapeHtml(len)}"` : ''}>${latexBlock(w ? c.slice(w[0].length) : c, ctx)}</div>`;
+      }).join('')}</div>`;
+    }
+    return latexCode(text);
+  } finally {
+    ctx.depth--;
+  }
+}
+
+/** LaTeX this page cannot draw: its source, set apart, coloured a little. */
+function latexCode(text) {
+  const html = escapeHtml(text).replace(/(\\[A-Za-z@]+\*?)|(%[^\n]*)/g, (m, mac, com) => (mac ? `<span class="pl-k">${mac}</span>` : `<span class="pl-c">${com}</span>`));
+  return `<pre class="jb-latex" title="LaTeX: shown as it is written"><code>${html}</code></pre>`;
+}
+
+/** Raw LaTeX that is a run of paragraphs and environments. */
+function latexBlock(text, ctx) {
+  const out = [];
+  let i = 0;
+  const re = /\\begin\{([A-Za-z@*]+)\}/g;
+  const para = (s) => {
+    for (const p of s.split(/\n[ \t]*\n/)) if (p.trim()) out.push(`<p>${latexInline(p.trim(), ctx)}</p>`);
+  };
+  let m;
+  while ((m = re.exec(text))) {
+    const name = m[1];
+    const open = `\\begin{${name}}`;
+    const close = `\\end{${name}}`;
+    let depth = 0;
+    let j = m.index;
+    let end = -1;
+    while (j < text.length) {
+      const o = text.indexOf(open, j);
+      const c = text.indexOf(close, j);
+      if (c < 0) break;
+      if (o >= 0 && o < c) { depth++; j = o + open.length; continue; }
+      depth--;
+      j = c + close.length;
+      if (depth === 0) { end = j; break; }
+    }
+    if (end < 0) break;
+    para(text.slice(i, m.index));
+    out.push(rawEnvironment(name, text.slice(m.index, end), ctx));
+    i = end;
+    re.lastIndex = end;
+  }
+  para(text.slice(i));
+  return out.join('');
+}
+
+/** itemize / enumerate / description, from their \item s. */
+function latexList(name, body, ctx) {
+  const items = body.split(/\\item\b/).slice(1);
+  const tagName = name === 'enumerate' ? 'ol' : name === 'description' ? 'dl' : 'ul';
+  const lis = items.map((it) => {
+    let t = it.trim();
+    let label = '';
+    if (t.startsWith('[')) {
+      const c = matchingBrace(t, 0);
+      if (c > 0) { label = latexInline(t.slice(1, c), ctx); t = t.slice(c + 1).trim(); }
+    }
+    if (name === 'description') return `<dt>${label}</dt><dd>${latexBlock(t, ctx)}</dd>`;
+    return `<li${label ? ' class="jb-labelled"' : ''}>${label ? `<span class="jb-itemlabel">${label}</span> ` : ''}${latexBlock(t, ctx).replace(/^<p>([\s\S]*)<\/p>$/, '$1')}</li>`;
+  });
+  return `<${tagName} class="jb-list">${lis.join('')}</${tagName}>`;
+}
+
+/** tabular & co. as a table: rows at \\, cells at &, rules dropped, \multicolumn spanning. */
+function table(name, body, ctx) {
+  let s = body;
+  // the arguments: tabularx and tabular* take a width first; all take a column spec
+  const skipArg = () => {
+    const t = s.match(/^\s*(\[[^\]]*\])?\s*/);
+    s = s.slice(t[0].length);
+    if (s[0] !== '{') return false;
+    const c = matchingBrace(s, 0);
+    if (c < 0) return false;
+    s = s.slice(c + 1);
+    return true;
+  };
+  if (name === 'tabularx' || name === 'tabular*' || name === 'tabulary') skipArg();
+  if (!skipArg()) return '';
+  const rows = [];
+  for (let row of splitTop(s, '\\\\')) {
+    row = row.replace(/^\s*\[[^\]]*\]/, '').replace(/\\(?:hline|toprule|midrule|bottomrule|cline\{[^}]*\}|cmidrule(?:\([^)]*\))?\{[^}]*\}|addlinespace(?:\[[^\]]*\])?)/g, '');
+    if (!row.trim()) continue;
+    const cells = splitTop(row, '&').map((c) => {
+      const mc = c.trim().match(/^\\multicolumn\{(\d+)\}\{[^{}]*\}\{([\s\S]*)\}$/);
+      if (mc) return `<td colspan="${+mc[1]}">${latexInline(mc[2], ctx)}</td>`;
+      return `<td>${latexInline(c.trim(), ctx)}</td>`;
+    });
+    rows.push(`<tr>${cells.join('')}</tr>`);
+  }
+  return `<table class="jb-table"><tbody>${rows.join('')}</tbody></table>`;
+}
+
+/** `s` split at `sep` outside braces (and not escaped). */
+function splitTop(s, sep) {
+  const out = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '\\' && !s.startsWith(sep, i)) { i++; continue; }
+    if (c === '{') depth++;
+    else if (c === '}') depth--;
+    else if (depth === 0 && s.startsWith(sep, i)) {
+      out.push(s.slice(from, i));
+      i += sep.length - 1;
+      from = i + 1;
+    }
+  }
+  out.push(s.slice(from));
+  return out;
+}
+
+// What the inline macros become: [open, close] around their (last) argument.
+const COLOURS = { hlbl: 'blue', hlgr: 'green', hlrd: 'red', hlorg: 'orange', hlgrey: 'grey', hldgr: 'darkgreen', hlvio: 'violet' };
+const FORMAT = {
+  textbf: ['<strong>', '</strong>'], emph: ['<em>', '</em>'], textit: ['<em>', '</em>'], textsl: ['<em>', '</em>'],
+  texttt: ['<code class="jb-tt">', '</code>'], underline: ['<u>', '</u>'], uline: ['<u>', '</u>'], sout: ['<del>', '</del>'],
+  textsc: ['<span class="jb-sc">', '</span>'], textsf: ['<span>', '</span>'], textrm: ['<span>', '</span>'], textup: ['<span>', '</span>'],
+  textnormal: ['<span>', '</span>'], mbox: ['<span>', '</span>'], hbox: ['<span>', '</span>'], text: ['<span>', '</span>'], makebox: ['<span>', '</span>'],
+  alert: ['<span class="jb-alert">', '</span>'], structure: ['<span class="jb-structure">', '</span>'],
+  textsuperscript: ['<sup>', '</sup>'], textsubscript: ['<sub>', '</sub>'],
+  footnote: ['<span class="jb-footnote">', '</span>'],
+  only: ['<span class="jb-ov">', '</span>'], uncover: ['<span class="jb-ov">', '</span>'], visible: ['<span class="jb-ov">', '</span>'],
+  onslide: ['<span class="jb-ov">', '</span>'], invisible: ['<span class="jb-ov jb-invisible">', '</span>'], temporal: ['<span class="jb-ov">', '</span>'],
+};
+// Macros that define rather than typeset: nothing of them shows on a slide.
+const SILENT = new Set(['newlength', 'newcommand', 'renewcommand', 'providecommand', 'newcounter', 'setcounter', 'addtocounter',
+  'setbeamertemplate', 'setbeamercolor', 'setbeamerfont', 'setbeamersize', 'usetikzlibrary', 'usepackage', 'definecolor',
+  'lstset', 'graphicspath', 'tikzset', 'pgfplotsset', 'newenvironment', 'renewenvironment', 'DeclareMathOperator']);
+const SIZES = new Map([['tiny', 'tiny'], ['scriptsize', 'scriptsize'], ['footnotesize', 'footnotesize'], ['small', 'small'],
+  ['normalsize', 'normal'], ['large', 'large'], ['Large', 'large2'], ['LARGE', 'large3'], ['huge', 'huge'], ['Huge', 'huge2']]);
+const DECLARATIONS = {
+  bfseries: FORMAT.textbf, bf: FORMAT.textbf, itshape: FORMAT.emph, it: FORMAT.emph, em: FORMAT.emph, slshape: FORMAT.emph,
+  ttfamily: FORMAT.texttt, tt: FORMAT.texttt, scshape: FORMAT.textsc, sc: FORMAT.textsc, sffamily: FORMAT.textsf,
+  rmfamily: FORMAT.textrm, normalfont: FORMAT.textrm, upshape: FORMAT.textup, centering: ['<span class="jb-centering">', '</span>'],
+  raggedright: ['<span>', '</span>'], raggedleft: ['<span class="jb-raggedleft">', '</span>'],
+};
+const SYMBOLS = {
+  ldots: '…', dots: '…', textellipsis: '…', LaTeX: 'LaTeX', TeX: 'TeX', LaTeXe: 'LaTeX2ε', quad: '\u2003', qquad: '\u2003\u2003',
+  enspace: '\u2002', thinspace: '\u2009', textbackslash: '\\', textasciitilde: '~', textasciicircum: '^', textless: '<',
+  textgreater: '>', textbar: '|', textbraceleft: '{', textbraceright: '}', textunderscore: '_', textendash: '–', textemdash: '—',
+  textquoteleft: '‘', textquoteright: '’', textquotedblleft: '“', textquotedblright: '”', copyright: '©', textcopyright: '©',
+  textregistered: '®', texttrademark: '™', S: '§', P: '¶', dag: '†', ddag: '‡', textdagger: '†', textbullet: '•', checkmark: '✓',
+  ss: 'ß', ae: 'æ', AE: 'Æ', oe: 'œ', OE: 'Œ', o: 'ø', O: 'Ø', aa: 'å', AA: 'Å', l: 'ł', L: 'Ł', i: 'ı', j: 'ȷ',
+  textdegree: '°', pounds: '£', euro: '€', EUR: '€', textrightarrow: '→', textleftarrow: '←', noindent: '', relax: '', par: '\n\n',
+  newline: '\n', linebreak: '\n', hfill: ' ', hfil: ' ', vfill: '', medskip: '', bigskip: '', smallskip: '', protect: '', nobreak: '',
+  today: 'today', xspace: '', ignorespaces: '', leavevmode: '', strut: '', null: '', clearpage: '', newpage: '',
+};
+const ACCENTS = { "'": '\u0301', '`': '\u0300', '^': '\u0302', '"': '\u0308', '~': '\u0303', '=': '\u0304', '.': '\u0307',
+  v: '\u030C', u: '\u0306', H: '\u030B', c: '\u0327', k: '\u0328', r: '\u030A', d: '\u0323', b: '\u0331' };
+const NAMED_COLOURS = {
+  red: 'red', blue: 'blue', green: 'green', olive: 'green', orange: 'orange', Orange: 'orange', violet: 'violet', purple: 'violet',
+  magenta: 'violet', gray: 'grey', grey: 'grey', black: '', darkgray: 'grey', teal: 'green', cyan: 'blue', brown: 'orange',
+};
+
+/** The HTML that a macro `name` puts around its argument, for a span's class or ==highlight==. */
+function macroTags(name, ctx) {
+  if (COLOURS[name]) return [`<span class="jb-hl jb-c-${COLOURS[name]}">`, '</span>'];
+  if (FORMAT[name]) return FORMAT[name];
+  if (SIZES.has(name)) return [`<span class="jb-size-${SIZES.get(name)}">`, '</span>'];
+  void ctx;
+  return [`<code class="jb-tex">\\${escapeHtml(name)}{</code>`, '<code class="jb-tex">}</code>'];
+}
+
+/**
+ * Inline LaTeX as HTML: text, groups, maths, the macros above (an unknown one as its source,
+ * set apart), accents, ties, dashes and TeX quotes.
+ */
+function latexInline(src, ctx) {
+  if (ctx.depth > MAX_DEPTH) return escapeHtml(src);
+  ctx.depth++;
+  try {
+    return latexRun(String(src), 0, String(src).length, ctx);
+  } finally {
+    ctx.depth--;
+  }
+}
+
+function latexRun(s, from, to, ctx) {
+  let out = '';
+  let i = from;
+  let text = '';
+  const flush = () => { out += escapeHtml(text).replace(/\n\n+/g, '<br>').replace(/\n/g, ' '); text = ''; };
+  const group = (j) => {
+    // the argument at s[j]: a {group}, or a single character / macro
+    while (j < to && /\s/.test(s[j])) j++;
+    if (s[j] === '{') {
+      const c = matchingBrace(s, j);
+      if (c > 0 && c < to) return [j + 1, c, c + 1];
+      return null;
+    }
+    if (s[j] === '\\') {
+      const m = s.slice(j, to).match(/^\\(?:[A-Za-z@]+|.)/);
+      return m ? [j, j + m[0].length, j + m[0].length] : null;
+    }
+    return j < to ? [j, j + 1, j + 1] : null;
+  };
+  while (i < to) {
+    const c = s[i];
+    if (c === '\\') {
+      const m = s.slice(i, Math.min(to, i + 64)).match(/^\\([A-Za-z@]+)(\*?)|^\\(.)/);
+      if (!m) { text += c; i++; continue; }
+      if (m[3] !== undefined) {
+        const d = m[3];
+        if (ACCENTS[d] !== undefined && /["'`^~=.]/.test(d)) {
+          const g = group(i + 2);
+          if (g) { text += (s.slice(g[0], g[1]) + ACCENTS[d]).normalize('NFC'); i = g[2]; continue; }
+        }
+        if (d === '\\') {
+          flush();
+          out += '<br>';
+          i += 2;
+          const o = s.slice(i, to).match(/^\*?\s*\[[^\]]*\]/);
+          if (o) i += o[0].length;
+          continue;
+        }
+        if (d === '(' || d === '[') {
+          const e = s.indexOf(d === '(' ? '\\)' : '\\]', i + 2);
+          if (e > 0 && e < to) {
+            flush();
+            out += mathHtml(s.slice(i + 2, e), d === '[');
+            i = e + 2;
+            continue;
+          }
+        }
+        text += { ',': '\u2009', ' ': ' ', ';': '\u2005', ':': '\u2005', '!': '', '-': '\u00AD', '@': '', '/': '' }[d] ?? d;
+        i += 2;
+        continue;
+      }
+      const name = m[1];
+      let j = i + m[0].length;
+      if (ACCENTS[name] !== undefined && name.length === 1) {
+        const g = group(j);
+        if (g) { text += (s.slice(g[0], g[1]) + ACCENTS[name]).normalize('NFC'); i = g[2]; continue; }
+      }
+      if (Object.hasOwn(SYMBOLS, name) && (s[j] !== '{' || s.startsWith('{}', j))) {
+        text += SYMBOLS[name];
+        i = j;
+        // as in TeX, a control word takes the spaces after it (hence \LaTeX{})
+        if (s.startsWith('{}', i)) i += 2;
+        else while (i < to && s[i] === ' ') i++;
+        continue;
+      }
+      if (PAUSE_NAMES.has(name)) {
+        flush();
+        out += '<span class="jb-pause-mark" title="the next overlay starts here">pause</span>';
+        i = j;
+        continue;
+      }
+      if (SIZES.has(name) || Object.hasOwn(DECLARATIONS, name)) {
+        // a declaration: the rest of the group
+        flush();
+        while (j < to && s[j] === ' ') j++;
+        const [o, e] = SIZES.has(name) ? [`<span class="jb-size-${SIZES.get(name)}">`, '</span>'] : DECLARATIONS[name];
+        out += o + latexRun(s, j, to, ctx) + e;
+        return out;
+      }
+      // overlay and optional argument
+      let overlay = '';
+      const ov = s.slice(j, to).match(/^<[^>\n]*>/);
+      if (ov) { overlay = ov[0]; j += ov[0].length; }
+      let optArg = null;
+      if (s[j] === '[') {
+        const c = matchingBrace(s, j);
+        if (c > 0 && c < to) { optArg = s.slice(j + 1, c); j = c + 1; }
+      }
+      if (name === 'url' || name === 'href' || name === 'hyperlink' || name === 'nolinkurl') {
+        const g1 = group(j);
+        if (g1) {
+          const target = s.slice(g1[0], g1[1]);
+          let label = escapeHtml(target);
+          let end = g1[2];
+          if (name !== 'url' && name !== 'nolinkurl') {
+            const g2 = group(end);
+            if (g2) { label = latexRun(s, g2[0], g2[1], ctx); end = g2[2]; }
+          }
+          flush();
+          out += link(name === 'hyperlink' ? `#${target}` : target, label, ctx);
+          i = end;
+          continue;
+        }
+      }
+      if (name === 'includegraphics') {
+        const g = group(j);
+        if (g) {
+          flush();
+          out += graphic(s.slice(g[0], g[1]), optArg || '', ctx);
+          i = g[2];
+          continue;
+        }
+      }
+      if (name === 'textcolor' || name === 'color' || name === 'colorbox') {
+        const g1 = group(j);
+        const g2 = g1 && name !== 'color' ? group(g1[2]) : null;
+        if (g1 && (g2 || name === 'color')) {
+          const col = NAMED_COLOURS[s.slice(g1[0], g1[1]).trim().replace(/!.*/, '')] ?? 'other';
+          const cls = name === 'colorbox' ? 'jb-colorbox' : `jb-hl jb-c-${col || 'ink'}`;
+          flush();
+          if (name === 'color') {
+            out += `<span class="${cls}">${latexRun(s, g1[2], to, ctx)}</span>`;
+            return out;
+          }
+          out += `<span class="${cls}">${latexRun(s, g2[0], g2[1], ctx)}</span>`;
+          i = g2[2];
+          continue;
+        }
+      }
+      if (name === 'cite') {
+        const g = group(j);
+        if (g) {
+          flush();
+          out += `<span class="jb-cite">[${escapeHtml(s.slice(g[0], g[1]))}${optArg ? `, ${latexInline(optArg, ctx)}` : ''}]</span>`;
+          i = g[2];
+          continue;
+        }
+      }
+      if (SILENT.has(name)) {
+        // definitions: nothing on the slide
+        let k = j;
+        for (let n = 0; n < 4; n++) {
+          while (s[k] === ' ') k++;
+          if (s[k] !== '{' && s[k] !== '[') break;
+          const c = matchingBrace(s, k);
+          if (c < 0 || c >= to) break;
+          k = c + 1;
+        }
+        flush();
+        i = k;
+        continue;
+      }
+      if (name === 'label' || name === 'vspace' || name === 'hspace' || name === 'setlength' || name === 'addtolength') {
+        // nothing to show: an anchor, or space
+        let g = group(j);
+        if (g && s[j] === '{') {
+          if (name === 'setlength' || name === 'addtolength') { const g2 = group(g[2]); if (g2) g = g2; }
+          flush();
+          if (name === 'vspace') out += '<span class="jb-vspace"></span>';
+          else if (name === 'hspace') out += ' ';
+          i = g[2];
+          continue;
+        }
+      }
+      const fmt = Object.hasOwn(COLOURS, name) ? macroTags(name, ctx) : FORMAT[name];
+      if (fmt) {
+        const g = group(j);
+        if (g) {
+          flush();
+          const tagged = overlay ? `<span class="jb-ovtag">${escapeHtml(overlay)}</span>` : '';
+          out += tagged + fmt[0] + latexRun(s, g[0], g[1], ctx) + fmt[1];
+          i = g[2];
+          continue;
+        }
+      }
+      // not known: as written, arguments and all
+      MACRO.lastIndex = i;
+      MACRO.test(s);
+      const e = Math.min(Math.max(MACRO.lastIndex, i + m[0].length), to);
+      flush();
+      out += `<code class="jb-tex" title="LaTeX this page does not draw">${escapeHtml(s.slice(i, e))}</code>`;
+      i = e;
+      continue;
+    }
+    if (c === '{') {
+      const e = matchingBrace(s, i);
+      if (e > 0 && e < to) {
+        flush();
+        out += latexRun(s, i + 1, e, ctx);
+        i = e + 1;
+        continue;
+      }
+      i++;
+      continue;
+    }
+    if (c === '}') { i++; continue; }
+    if (c === '$') {
+      const two = s[i + 1] === '$';
+      const e = s.indexOf(two ? '$$' : '$', i + (two ? 2 : 1));
+      if (e > 0 && e < to) {
+        flush();
+        out += mathHtml(s.slice(i + (two ? 2 : 1), e), two);
+        i = e + (two ? 2 : 1);
+        continue;
+      }
+    }
+    if (c === '%') {
+      const e = s.indexOf('\n', i);
+      i = e < 0 || e > to ? to : e + 1;
+      continue;
+    }
+    if (c === '~') { text += '\u00A0'; i++; continue; }
+    if (c === '-' && s[i + 1] === '-') {
+      const three = s[i + 2] === '-';
+      text += three ? '—' : '–';
+      i += three ? 3 : 2;
+      continue;
+    }
+    if (c === '`' && s[i + 1] === '`') { text += '“'; i += 2; continue; }
+    if (c === "'" && s[i + 1] === "'") { text += '”'; i += 2; continue; }
+    if (c === '`') { text += '‘'; i++; continue; }
+    if (c === "'") { text += '’'; i++; continue; }
+    text += c;
+    i++;
+  }
+  flush();
+  return out;
+}
+
+/** A link from LaTeX (\url, \href, \hyperlink): safe URLs only, relative ones resolved. */
+function link(url, label, ctx) {
+  const href = url.startsWith('#') ? url : ctx.opts.resolveLink ? ctx.opts.resolveLink(url) : url;
+  if (!safeUrl(href)) return label;
+  return `<a href="${escapeHtml(href)}">${label}</a>`;
+}
+
+/** \includegraphics[width=…]{path}. */
+function graphic(path, opt, ctx) {
+  const p = path.trim();
+  if (!safeUrl(p, true)) return escapeHtml(p);
+  const r = ctx.opts.resolveImage ? ctx.opts.resolveImage(p) : { src: p };
+  if (!safeUrl(r.src, true)) return escapeHtml(p);
+  let attrs = '';
+  for (const m of opt.matchAll(/(width|height)\s*=\s*([^,]+)/g)) {
+    const len = cssLength(m[2], ctx, m[1] === 'width' ? 'w' : 'h');
+    if (len) attrs += ` data-jb-${m[1]}="${escapeHtml(len)}"`;
+  }
+  return `<img src="${escapeHtml(r.src)}" alt="${escapeHtml(p)}"${r.path ? ` data-path="${escapeHtml(r.path)}"` : ''}${attrs}>`;
+}
+
+// ---------------------------------------------------------------- maths
+
+const MATH_SYMBOLS = {
+  alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ϵ', varepsilon: 'ε', zeta: 'ζ', eta: 'η', theta: 'θ', vartheta: 'ϑ',
+  iota: 'ι', kappa: 'κ', lambda: 'λ', mu: 'μ', nu: 'ν', xi: 'ξ', pi: 'π', varpi: 'ϖ', rho: 'ρ', varrho: 'ϱ', sigma: 'σ',
+  varsigma: 'ς', tau: 'τ', upsilon: 'υ', phi: 'ϕ', varphi: 'φ', chi: 'χ', psi: 'ψ', omega: 'ω',
+  Gamma: 'Γ', Delta: 'Δ', Theta: 'Θ', Lambda: 'Λ', Xi: 'Ξ', Pi: 'Π', Sigma: 'Σ', Upsilon: 'Υ', Phi: 'Φ', Psi: 'Ψ', Omega: 'Ω',
+  le: '≤', leq: '≤', ge: '≥', geq: '≥', neq: '≠', ne: '≠', approx: '≈', equiv: '≡', sim: '∼', simeq: '≃', cong: '≅',
+  propto: '∝', ll: '≪', gg: '≫', prec: '≺', succ: '≻', preceq: '⪯', succeq: '⪰', doteq: '≐', coloneqq: '≔', triangleq: '≜',
+  in: '∈', notin: '∉', ni: '∋', subset: '⊂', subseteq: '⊆', supset: '⊃', supseteq: '⊇', subsetneq: '⊊', sqsubseteq: '⊑',
+  sqsupseteq: '⊒', sqsubset: '⊏', sqsupset: '⊐', cup: '∪', cap: '∩', bigcup: '⋃', bigcap: '⋂', sqcup: '⊔', sqcap: '⊓',
+  setminus: '∖', emptyset: '∅', varnothing: '∅', forall: '∀', exists: '∃', nexists: '∄', neg: '¬', lnot: '¬', land: '∧',
+  wedge: '∧', lor: '∨', vee: '∨', bigwedge: '⋀', bigvee: '⋁', Rightarrow: '⇒', Leftarrow: '⇐', Leftrightarrow: '⇔',
+  rightarrow: '→', to: '→', leftarrow: '←', gets: '←', leftrightarrow: '↔', mapsto: '↦', implies: '⟹', iff: '⟺',
+  longrightarrow: '⟶', longleftarrow: '⟵', Longrightarrow: '⟹', hookrightarrow: '↪', rightharpoonup: '⇀', leadsto: '⇝',
+  rightsquigarrow: '⇝', uparrow: '↑', downarrow: '↓', nearrow: '↗', searrow: '↘', times: '×', cdot: '·', cdots: '⋯',
+  ldots: '…', dots: '…', vdots: '⋮', ddots: '⋱', div: '÷', pm: '±', mp: '∓', circ: '∘', bullet: '•', star: '⋆', ast: '∗',
+  oplus: '⊕', otimes: '⊗', ominus: '⊖', odot: '⊙', uplus: '⊎', infty: '∞', partial: '∂', nabla: '∇', sum: '∑', prod: '∏',
+  coprod: '∐', int: '∫', oint: '∮', iint: '∬', langle: '⟨', rangle: '⟩', lceil: '⌈', rceil: '⌉', lfloor: '⌊', rfloor: '⌋',
+  mid: '∣', nmid: '∤', parallel: '∥', perp: '⊥', top: '⊤', bot: '⊥', vdash: '⊢', dashv: '⊣', models: '⊨', Vdash: '⊩',
+  nvdash: '⊬', ell: 'ℓ', hbar: 'ℏ', aleph: 'ℵ', prime: '′', angle: '∠', triangle: '△', Box: '□', Diamond: '◇', square: '□',
+  blacksquare: '■', checkmark: '✓', colon: ':', lbrace: '{', rbrace: '}', vert: '|', Vert: '‖', backslash: '\\', wr: '≀',
+  quad: '\u2003', qquad: '\u2003\u2003', dagger: '†', ddagger: '‡', sharp: '♯', flat: '♭', natural: '♮', Re: 'ℜ', Im: 'ℑ',
+  wp: '℘', imath: 'ı', jmath: 'ȷ', lhd: '⊲', rhd: '⊳', unlhd: '⊴', unrhd: '⊵', bowtie: '⋈', smile: '⌣', frown: '⌢',
+  models_: '⊨', nleq: '≰', ngeq: '≱', nsubseteq: '⊈', approxeq: '≊', asymp: '≍', downharpoonright: '⇂', upharpoonright: '↾',
+  lbrack: '[', rbrack: ']', surd: '√', Leftarrow_: '⇐', mathellipsis: '…', varpropto: '∝', boxtimes: '⊠', boxplus: '⊞',
+};
+const MATH_FUNCTIONS = new Set('exp log ln lg sin cos tan cot sec csc arcsin arccos arctan sinh cosh tanh max min sup inf lim liminf limsup det dim ker deg gcd lcm Pr arg hom mod bmod'.split(' '));
+const MATH_FONTS = { mathit: 'jb-mi', mathrm: 'jb-mr', text: 'jb-mr', textrm: 'jb-mr', textit: 'jb-mi', mathbf: 'jb-mb', textbf: 'jb-mb', boldsymbol: 'jb-mb',
+  mathsf: 'jb-mr', mathtt: 'jb-mt', texttt: 'jb-mt', mathcal: 'jb-mr', mathbb: 'jb-mr', mathfrak: 'jb-mr', operatorname: 'jb-mr', mbox: 'jb-mr', textsf: 'jb-mr' };
+const BB = { N: 'ℕ', Z: 'ℤ', Q: 'ℚ', R: 'ℝ', C: 'ℂ', P: 'ℙ', B: '𝔹', E: '𝔼', F: '𝔽' };
+const ACCENT_MATH = { hat: '\u0302', bar: '\u0304', tilde: '\u0303', vec: '\u20D7', dot: '\u0307', ddot: '\u0308', overline: '\u0305', widehat: '\u0302', widetilde: '\u0303', check: '\u030C', breve: '\u0306', acute: '\u0301', grave: '\u0300' };
+const SPACING = new Set(['left', 'right', 'big', 'Big', 'bigg', 'Bigg', 'bigl', 'bigr', 'Bigl', 'Bigr', 'middle', 'displaystyle', 'textstyle', 'scriptstyle', 'limits', 'nolimits', 'nonumber', 'notag', 'label', 'mathstrut', 'allowbreak']);
+
+/** Maths as HTML, drawn where its TeX is common, the source in the tooltip. */
+function mathHtml(tex, display, title = null) {
+  const t = String(tex).trim();
+  let html;
+  try {
+    html = mathRun(t, 0, t.length, 0);
+  } catch {
+    html = escapeHtml(t);
+  }
+  const tip = escapeHtml(title ?? (display ? t : `$${t}$`));
+  return display
+    ? `<div class="jb-math jb-math-display" title="${tip}">${html}</div>`
+    : `<span class="jb-math" title="${tip}">${html}</span>`;
+}
+
+function mathRun(s, from, to, depth) {
+  if (depth > MAX_DEPTH) return escapeHtml(s.slice(from, to));
+  let out = '';
+  let i = from;
+  const arg = (j) => {
+    while (j < to && s[j] === ' ') j++;
+    if (s[j] === '{') {
+      const c = matchingBrace(s, j);
+      if (c > 0 && c < to) return [j + 1, c, c + 1];
+    }
+    if (s[j] === '\\') {
+      const m = s.slice(j, to).match(/^\\(?:[A-Za-z]+|.)/);
+      if (m) return [j, j + m[0].length, j + m[0].length];
+    }
+    return j < to ? [j, j + 1, j + 1] : null;
+  };
+  const sub = (g) => mathRun(s, g[0], g[1], depth + 1);
+  while (i < to) {
+    const c = s[i];
+    if (c === '\\') {
+      const m = s.slice(i, Math.min(to, i + 40)).match(/^\\([A-Za-z]+)\*?|^\\(.)/);
+      if (!m) { i++; continue; }
+      i += m[0].length;
+      if (m[2] !== undefined) {
+        const d = m[2];
+        out += d === '\\' ? '<br>' : { ',': '\u2009', ':': '\u2005', ';': '\u2005', '!': '', ' ': ' ', '|': '‖' }[d] ?? escapeHtml(d);
+        if (d === '\\') { const o = s.slice(i, to).match(/^\s*\[[^\]]*\]/); if (o) i += o[0].length; }
+        continue;
+      }
+      const name = m[1];
+      if (Object.hasOwn(MATH_SYMBOLS, name)) { out += escapeHtml(MATH_SYMBOLS[name]); continue; }
+      if (MATH_FUNCTIONS.has(name)) { out += `<span class="jb-mr">${name}</span>`; continue; }
+      if (SPACING.has(name)) {
+        if (name === 'label') { const g = arg(i); if (g) i = g[2]; }
+        if (name.startsWith('big') || name.startsWith('Big') || name === 'left' || name === 'right' || name === 'middle') {
+          if (s[i] === '.') i++;
+        }
+        continue;
+      }
+      if (name === 'not') {
+        const g = arg(i);
+        if (g) { out += `${sub(g)}\u0338`; i = g[2]; }
+        continue;
+      }
+      if (Object.hasOwn(MATH_FONTS, name)) {
+        const g = arg(i);
+        if (g) {
+          let inner = name === 'mathbb' ? escapeHtml([...s.slice(g[0], g[1])].map((ch) => BB[ch] || ch).join('')) : '';
+          if (!inner) inner = MATH_FONTS[name] === 'jb-mr' || MATH_FONTS[name] === 'jb-mt' ? mathText(s.slice(g[0], g[1]), name) : sub(g).replace(/<\/?i>/g, '');
+          out += `<span class="${MATH_FONTS[name]}">${inner}</span>`;
+          i = g[2];
+          continue;
+        }
+      }
+      if (Object.hasOwn(ACCENT_MATH, name)) {
+        const g = arg(i);
+        if (g) { out += `${sub(g)}${ACCENT_MATH[name]}`; i = g[2]; continue; }
+      }
+      if (name === 'frac' || name === 'dfrac' || name === 'tfrac' || name === 'binom') {
+        const a = arg(i);
+        const b = a && arg(a[2]);
+        if (b) {
+          out += name === 'binom'
+            ? `(<span class="jb-frac"><span>${sub(a)}</span><span class="jb-nobar">${sub(b)}</span></span>)`
+            : `<span class="jb-frac"><span>${sub(a)}</span><span>${sub(b)}</span></span>`;
+          i = b[2];
+          continue;
+        }
+      }
+      if (name === 'sqrt') {
+        let idx = '';
+        if (s[i] === '[') { const c = matchingBrace(s, i); if (c > 0) { idx = `<sup>${mathRun(s, i + 1, c, depth + 1)}</sup>`; i = c + 1; } }
+        const g = arg(i);
+        if (g) { out += `${idx}√<span class="jb-sqrt">${sub(g)}</span>`; i = g[2]; continue; }
+      }
+      if (name === 'overbrace' || name === 'underbrace' || name === 'underline' || name === 'boxed' || name === 'pmb') {
+        const g = arg(i);
+        if (g) { out += `<span class="jb-${name === 'underline' ? 'under' : 'plain'}">${sub(g)}</span>`; i = g[2]; continue; }
+      }
+      out += `<span class="jb-tex">\\${escapeHtml(name)}</span>`;
+      continue;
+    }
+    if (c === '^' || c === '_') {
+      const g = arg(i + 1);
+      if (g) {
+        const tagName = c === '^' ? 'sup' : 'sub';
+        out += `<${tagName}>${sub(g)}</${tagName}>`;
+        i = g[2];
+        continue;
+      }
+      i++;
+      continue;
+    }
+    if (c === '{') {
+      const e = matchingBrace(s, i);
+      if (e > 0 && e < to) { out += mathRun(s, i + 1, e, depth + 1); i = e + 1; continue; }
+      i++;
+      continue;
+    }
+    if (c === '}' || c === '&') { i++; continue; }
+    if (c === "'") { out += '′'; i++; continue; }
+    if (c === '\n') { out += ' '; i++; continue; }
+    if (/[A-Za-z]/.test(c)) {
+      let j = i;
+      while (j < to && /[A-Za-z]/.test(s[j])) j++;
+      out += `<i>${s.slice(i, j)}</i>`;
+      i = j;
+      continue;
+    }
+    if (c === '-') { out += '−'; i++; continue; }
+    if (c === '*') { out += '∗'; i++; continue; }
+    if ('=<>+'.includes(c) || (c === ':' && s[i + 1] === '=')) {
+      const op = c === ':' ? '≔' : c === '<' ? '&lt;' : c === '>' ? '&gt;' : c;
+      out += `<span class="jb-op">${op}</span>`;
+      i += c === ':' ? 2 : 1;
+      continue;
+    }
+    out += escapeHtml(c);
+    i++;
+  }
+  return out;
+}
+
+/** Upright text in maths (\text{…}, \mathrm{…}): as written, with its own maths, spaces kept. */
+function mathText(s, name) {
+  if (name === 'text' || name === 'textrm' || name === 'mbox' || name === 'textsf') {
+    return s.split(/(\$[^$]*\$)/).map((p) => (p.startsWith('$') && p.length > 1 ? mathRun(p, 1, p.length - 1, 1) : escapeHtml(p))).join('');
+  }
+  return mathRun(s, 0, s.length, 1).replace(/<\/?i>/g, '');
+}

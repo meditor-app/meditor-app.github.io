@@ -19,7 +19,8 @@ import {
   anchorAfter, findShortcut, findOptionKey, shortcutText, commandHeld,
 } from './find.js';
 import { retokenize, rangesByLine, lineHtml, syntaxFor } from './mdsyntax.js';
-import { isMarkdown, notTextKind, fileLanguage, newFilePath, MAX_TEXT_BYTES } from './filetypes.js';
+import { isMarkdown, isDeck, notTextKind, fileLanguage, newFilePath, MAX_TEXT_BYTES } from './filetypes.js';
+import { renderDeck, deckLabels } from './jimbeamer.js';
 import { proposeChange } from './fork.js';
 import { proposeImagePath, imageMarkdown, referencedPaths, formatSize } from './images.js';
 import { Drafts, newFileText, listDrafts, commitRows, commitMessage, baseProblem, commitList } from './drafts.js';
@@ -106,7 +107,8 @@ const state = {
   open: new Set(), // expanded directories
   loc: null, // { owner, name, ref, path } of the open file, or null for the scratchpad
   doc: { base: '', sha: null, isNew: false },
-  renderer: 'local',
+  renderer: 'local', // how Markdown is rendered: 'local', 'github' or 'jimbeamer' (slides)
+  deckRenderer: 'jimbeamer', // and a jimbeamer deck (each kind keeps the choice made for it)
   view: 'split', // what is shown: edit, split or preview
   wideView: 'split', // the view chosen on wider screens
   phoneView: 'edit', // and on a phone, which shows one panel at a time
@@ -160,6 +162,18 @@ async function busy(label, fn) {
 
 /** The open document is Markdown (the scratchpad is): rendered beside its source, with the toolbar. */
 const isMdDoc = () => !state.loc || isMarkdown(state.loc.path);
+
+/** The open document is a jimbeamer deck (filetypes.js isDeck: by its name or its text). */
+const isDeckDoc = () => isMdDoc() && isDeck(state.loc ? state.loc.path : null, src().value);
+
+/** How the open document is rendered: the choice made for its kind (Markdown, or a deck). */
+const renderer = () => (isDeckDoc() ? state.deckRenderer : state.renderer);
+
+/** Remember `r` as the renderer of the open document's kind. */
+function setRenderer(r) {
+  if (isDeckDoc()) state.deckRenderer = r;
+  else state.renderer = r;
+}
 
 const draftKey = (loc) => `${K.draft}${loc.owner}/${loc.name}@${loc.ref}:${loc.path}`;
 
@@ -605,7 +619,7 @@ function onTextChanged() {
   clearTimeout(renderTimer);
   if (!isMdDoc()) return;
   const big = src().value.length > 200000;
-  renderTimer = setTimeout(() => renderPreview(), state.renderer === 'github' ? 1200 : big ? 300 : 60);
+  renderTimer = setTimeout(() => renderPreview(), renderer() === 'github' ? 1200 : big ? 300 : 60);
 }
 
 /** Stores the text as a draft, if the user changed it in this tab (see drafts.js). */
@@ -752,7 +766,9 @@ function drawSource() {
   // the file's language, by its name, or a script's by its #! line; plain text has none
   const text = src().value;
   const nl = text.indexOf('\n');
-  const syntax = syntaxFor(state.loc ? fileLanguage(state.loc.path, text.slice(0, nl < 0 ? 200 : Math.min(nl, 200))) : 'markdown');
+  let lang = state.loc ? fileLanguage(state.loc.path, text.slice(0, nl < 0 ? 200 : Math.min(nl, 200))) : 'markdown';
+  if (lang === 'markdown' && isDeck(state.loc ? state.loc.path : null, text)) lang = 'jimbeamer';
+  const syntax = syntaxFor(lang);
   if (syntax !== hl.syntax) {
     hl.syntax = syntax;
     hl.lines = []; // all again
@@ -1079,8 +1095,10 @@ function runLinkCheck() {
   // only a whole tree tells that a file is not there
   const entries = loc && state.tree && state.tree.ref === loc.ref && !state.tree.truncated ? state.tree.entries : null;
   try {
-    linkCheck.broken = brokenLinks(text, loc?.path ?? null, entries, { known: new Set(state.pending.keys()) });
-    linkCheck.headings = headingAnchors(text);
+    const labels = isDeckDoc() ? deckLabels(text) : null;
+    linkCheck.broken = brokenLinks(text, loc?.path ?? null, entries, { known: new Set(state.pending.keys()), labels });
+    // (in a deck, the frames' labels are the anchors)
+    linkCheck.headings = labels ? [...labels].map((slug) => ({ slug, text: slug, level: 1, line: 0 })) : headingAnchors(text);
     linkCheck.doc = docId();
   } catch {
     linkCheck.broken = [];
@@ -1547,7 +1565,9 @@ async function renderPreview(now = false) {
     previewBlocks = null;
     return;
   }
-  if (state.renderer === 'github') {
+  const by = renderer();
+  if ($('renderer').value !== by) $('renderer').value = by; // the document's kind may have changed
+  if (by === 'github') {
     if (!now && text === out.dataset.rendered) return;
     $('renderNote').textContent = 'rendering on GitHub…';
     try {
@@ -1563,8 +1583,8 @@ async function renderPreview(now = false) {
       if (seq !== renderSeq) return;
       $('renderNote').textContent = '';
       status(`GitHub could not render it: ${e.message}. Showing meditor's rendering.`, 'warn');
-      state.renderer = 'local';
-      $('renderer').value = 'local';
+      setRenderer(isDeckDoc() ? 'jimbeamer' : 'local');
+      $('renderer').value = renderer();
       renderPreview(true);
     }
     return;
@@ -1572,7 +1592,7 @@ async function renderPreview(now = false) {
   $('renderNote').textContent = '';
   let html;
   try {
-    html = renderMarkdown(text, { resolveImage, resolveLink });
+    html = by === 'jimbeamer' ? renderDeck(text, { resolveImage, resolveLink }) : renderMarkdown(text, { resolveImage, resolveLink });
   } catch (e) {
     // a renderer bug must not leave a stale preview looking current
     status(`meditor could not render this: ${e.message}`, 'warn');
@@ -1584,6 +1604,37 @@ async function renderPreview(now = false) {
   for (const img of out.querySelectorAll('img')) img.addEventListener('error', () => img.classList.add('missing'), { once: true });
   fixRelative(out);
   previewBlocks = null;
+  if (by === 'jimbeamer') sizeSlides(out);
+}
+
+// The sizes a deck asks for (an image's width, a column's) come as data-jb-width / -height
+// (CSS lengths, checked again here): the page's CSP allows no style attributes in HTML.
+const CSS_LENGTH = /^\d+(?:\.\d+)?(?:%|cqw|em)$/;
+
+/** Size a deck's images and columns, count its slides, and mark those their content overflows. */
+function sizeSlides(root) {
+  for (const el of root.querySelectorAll('[data-jb-width], [data-jb-height]')) {
+    const w = el.dataset.jbWidth;
+    const h = el.dataset.jbHeight;
+    if (w && CSS_LENGTH.test(w)) {
+      if (el.classList.contains('jb-column')) el.style.flex = `0 1 ${w}`;
+      else el.style.width = w;
+    }
+    if (h && CSS_LENGTH.test(h)) {
+      el.style.height = h;
+      if (!w) el.style.width = 'auto';
+    }
+  }
+  const deck = root.querySelector('.jb-deck');
+  const frames = root.querySelectorAll('.jb-frame');
+  $('renderNote').textContent = `${frames.length} slide${frames.length === 1 ? '' : 's'}`;
+  const ratio = Number(deck?.dataset.jbRatio) || 4 / 3;
+  const mark = () => {
+    for (const f of frames) f.classList.toggle('jb-overflow', f.offsetHeight > f.offsetWidth / ratio + 2);
+  };
+  requestAnimationFrame(mark);
+  // images change the height when they arrive
+  for (const img of root.querySelectorAll('.jb-frame img')) if (!img.complete) img.addEventListener('load', mark, { once: true });
 }
 
 /** Raw HTML in the document, and GitHub's renderer, leave relative links and images as written. */
@@ -1739,7 +1790,7 @@ function syncFrom(which) {
   syncLock = performance.now() + 80;
   const ta = src();
   const pv = $('previewScroll');
-  const bl = state.renderer === 'local' ? blocks() : [];
+  const bl = renderer() !== 'github' ? blocks() : [];
   if (bl.length < 2) {
     // no landmarks: proportional
     const [from, to] = which === 'editor' ? [ta, pv] : [pv, ta];
@@ -3004,6 +3055,7 @@ function savePrefs() {
     phoneView: state.phoneView,
     files: state.filesPref,
     renderer: state.renderer,
+    deckRenderer: state.deckRenderer,
     sync: state.sync,
     highlight: hl.on,
     mdOnly: state.mdOnly,
@@ -3185,9 +3237,11 @@ export async function boot() {
   initViewport();
 
   const prefs = store.get(K.prefs, {});
-  state.renderer = prefs.renderer === 'github' ? 'github' : 'local';
+  const RENDERERS = ['local', 'github', 'jimbeamer'];
+  state.renderer = RENDERERS.includes(prefs.renderer) ? prefs.renderer : 'local';
+  state.deckRenderer = RENDERERS.includes(prefs.deckRenderer) ? prefs.deckRenderer : 'jimbeamer';
   state.sync = prefs.sync !== false;
-  $('renderer').value = state.renderer;
+  $('renderer').value = renderer();
   $('syncScroll').checked = state.sync;
   hl.on = prefs.highlight !== false;
   $('highlight').checked = hl.on;
@@ -3249,7 +3303,7 @@ export async function boot() {
   $('preview').addEventListener('load', moved, true);
   $('preview').addEventListener('toggle', moved, true);
   $('renderer').addEventListener('change', (e) => {
-    state.renderer = e.target.value;
+    setRenderer(e.target.value);
     savePrefs();
     renderPreview(true);
   });
