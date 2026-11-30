@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   tokenizeLine, tokenizeAll, retokenize, START, stateKey, rangesByLine, lineHtml, LONG_LINE,
+  tokenizeDeckLine, DECK_START, JIMBEAMER, syntaxFor,
 } from '../src/mdsyntax.js';
 
 // The tokens of each line of `text`, as "class:text" strings.
@@ -212,4 +213,101 @@ test('a keystroke tokenizes only a few lines again; a fence opened far up, all o
   assert.ok(retokenize(lines, tokens, states, 5000, 5001, 5001) <= 5002);
   lines[10] = '```';
   assert.equal(retokenize(lines, tokens, states, 10, 11, 11, 300), -1);
+});
+
+// ---- a jimbeamer deck (JIMBEAMER): what jimbeamer's vim syntax file colours
+
+/** As tok(), with the deck tokenizer. */
+function deckTok(text) {
+  const lines = text.split('\n');
+  let st = DECK_START;
+  return lines.map((l, i) => {
+    const r = tokenizeDeckLine(l, st, lines[i + 1]);
+    st = r.state;
+    for (let k = 1; k < r.tokens.length; k++) assert.ok(r.tokens[k][0] >= r.tokens[k - 1][1], `overlap in ${l}`);
+    return r.tokens.map(([a, b, c]) => `${c}:${l.slice(a, b)}`);
+  });
+}
+
+test('a deck: its metadata, a slide\'s own block, comments', () => {
+  assert.deepEqual(deckTok("---\ntitle: 'A Talk' # c\n% off: x\n<!--lang: en-->\naspectratio: 169\n---\n"), [
+    ['fm mk:---'], ['pl-c1:title', 'fm:: ', "pl-s:'A Talk'", 'fm: ', 'pl-c:# c'], ['pl-c:% off: x'], ['pl-c:<!--lang: en-->'],
+    ['pl-c1:aspectratio', 'fm:: 169'], ['fm mk:---'], []]);
+  // a block left open ends at a heading or a fence (as in the vim file), not at the end
+  assert.deepEqual(deckTok('---\ntitle: x\n# Slide\n')[2], ['hd mk:#', 'hd: Slide']);
+  assert.deepEqual(deckTok('text\n\n===\ntitle: T\nwhat: x\n---\n\n* a').slice(2), [
+    ['fm mk:==='], ['pl-k:title', 'fm:: T'], ['pl-c1:what', 'fm:: x'], ['fm mk:---'], [], ['li:*']]);
+  // under a paragraph, === is a setext underline; a blank line ends a block that is none
+  assert.deepEqual(deckTok('Title\n===')[1], ['hd mk:===']);
+  assert.deepEqual(deckTok('===\n\n# H').slice(1), [[], ['hd mk:#', 'hd: H']]);
+  // % comments a line and does not end a paragraph or a list
+  assert.deepEqual(deckTok('* a\n% note\n  b'), [['li:*'], ['pl-c:% note'], []]);
+  assert.deepEqual(deckTok('a 50% off'), [[]]);
+});
+
+test('a deck: headings with attributes, directives, overlays, pauses', () => {
+  assert.deepEqual(deckTok('# Algorithm {.fragile #algo t=1}')[0],
+    ['hd mk:#', 'hd: Algorithm ', 'hd mk:{', 'pl-en:.fragile', 'ln:#algo', 'pl-c1:t=1', 'hd mk:}']);
+  assert.deepEqual(deckTok('# Why $x_1$ {.t}')[0], ['hd mk:#', 'hd: Why ', 'hd math:$x_1$', 'hd: ', 'hd mk:{', 'pl-en:.t', 'hd mk:}']);
+  assert.deepEqual(deckTok('@theorem[Pumping lemma]\ntext\n@end theorem'), [['pl-k:@theorem'], [], ['pl-k:@end theorem']]);
+  assert.deepEqual(deckTok('  @only<2-> $x$')[0], ['pl-k:@only', 'pl-c1:<2->', 'math:$x$']);
+  assert.deepEqual(deckTok('@block Results **so far**')[0], ['pl-k:@block', 'mk:**', 'strong:so far', 'mk:**']);
+  assert.deepEqual(deckTok('* a\n  \\pausex\n* b \\pause c'), [['li:*'], ['pause:\\pausex'], ['li:*', 'pause:\\pause']]);
+  assert.deepEqual(deckTok('@preamble\n\\usepackage{tikz} % x\n# not a heading? it is\n'), [
+    ['pl-k:@preamble'], ['tex:\\usepackage{tikz}', 'code: ', 'pl-c:% x'], ['hd mk:#', 'hd: not a heading? it is'], []]);
+  assert.deepEqual(deckTok('@preamble\n\\x\n@end preamble\ntext'), [['pl-k:@preamble'], ['tex:\\x'], ['pl-k:@end preamble'], []]);
+});
+
+test('a deck: raw LaTeX, maths in four spellings, ==highlight==, spans, ties, lettered lists', () => {
+  assert.deepEqual(deckTok('a $p \\land q$ and \\(x\\) and \\hlbl{y} and \\[z\\] and \\$5')[0],
+    ['math:$p \\land q$', 'math:\\(x\\)', 'tex:\\hlbl{y}', 'mk:\\[', 'mk:\\]', 'mk:\\$']);
+  assert.deepEqual(deckTok('\\[ x \\]\n\\[\n  y\n\\]\n\\[0, 1) is prose'), [['math:\\[ x \\]'], ['math:\\['], ['math:  y'], ['math:\\]'], ['mk:\\[']]);
+  assert.deepEqual(deckTok('$$\na\n$$ after *x*\n'), [['math:$$'], ['math:a'], ['math:$$', 'mk:*', 'em:x', 'mk:*'], []]);
+  // display maths left open stops at a fence, as in the vim file (issue #26 there)
+  assert.deepEqual(deckTok('$$ a\n```\ncode\n```'), [['math:$$ a'], ['fence:```'], ['code:code'], ['fence:```']]);
+  assert.deepEqual(deckTok('\\begin{align}\n  x &= 1 % c\n# H\n')[1], ['code:  x &= 1 ', 'pl-c:% c']);
+  assert.deepEqual(deckTok('\\begin{align}\nx\n# H')[2], ['hd mk:#', 'hd: H'], 'a heading ends an environment');
+  assert.deepEqual(deckTok('\\begin{verbatim}\n# not a heading\n\\end{verbatim}\n# H').map((l) => l[0]),
+    ['tex:\\begin{verbatim}', 'code:# not a heading', 'tex:\\end{verbatim}', 'hd mk:#']);
+  assert.deepEqual(deckTok('==hi **there**== a == b ===')[0], ['mk:==', 'hl:hi ', 'hl mk:**', 'hl strong:there', 'hl mk:**', 'mk:==']);
+  assert.deepEqual(deckTok('[not true]{.hlrd} and ![x](f.png){width=0.4}')[0],
+    ['mk:[', 'mk:]', 'tex:{.hlrd}', 'ln mk:![', 'ln:x', 'ln mk:](', 'url:f.png', 'ln mk:)', 'mk:{width=0.4}']);
+  assert.deepEqual(deckTok('Fig.~1 and ~~gone~~')[0], ['mk:~~', 'del:gone', 'mk:~~']);
+  assert.deepEqual(deckTok('(a) one\nb) two\n(iv) four').map((l) => l[0]), ['li:(a)', 'li:b)', 'li:(iv)']);
+  // in plain Markdown none of it is coloured
+  assert.deepEqual(tok('@theorem\n(a) x\n$y$ ==z=='), [[], [], []]);
+});
+
+test('a deck: tokenizing again after an edit gives what tokenizing everything does', () => {
+  const docs = [
+    '---\ntitle: x\n---\n# H {.t}\n\n@block T\n$$\na\n$$\n@end\n\n===\ntitle: y\n---\n\\begin{align}\nx\n\\end{align}\n',
+    '@preamble\n\\x\n@end\n* a\n% c\n  \\pausex\n\\[\ny\n\\]\n```\n@x\n```\n',
+  ];
+  const pieces = ['```', '---', '===', '', 'text', '# h', '@preamble', '@end', '@block x', '\\begin{align}', '\\end{align}',
+    '\\begin{verbatim}', '\\end{verbatim}', '$$', '$$ a', 'b $$', '\\[', '\\]', 'title: t', '% c', '\\pausex', '==a==', '(a) x'];
+  for (let d = 0; d < docs.length; d++) {
+    const rand = rng(d + 11);
+    let lines = docs[d].split('\n');
+    const { tokens, states } = tokenizeAll(lines, JIMBEAMER);
+    for (let step = 0; step < 400; step++) {
+      const a = rand(lines.length + 1);
+      const del = Math.min(rand(4), lines.length - a);
+      const ins = Array.from({ length: rand(4) }, () => pieces[rand(pieces.length)]);
+      if (!del && !ins.length) continue;
+      const next = [...lines.slice(0, a), ...ins, ...lines.slice(a + del)];
+      if (!next.length) next.push('');
+      let s = 0;
+      while (s < next.length && s < lines.length && next[s] === lines[s]) s++;
+      let e = 0;
+      while (e < next.length - s && e < lines.length - s && next[next.length - 1 - e] === lines[lines.length - 1 - e]) e++;
+      const end = retokenize(next, tokens, states, s, lines.length - e, next.length - e, Infinity, JIMBEAMER);
+      const full = tokenizeAll(next, JIMBEAMER);
+      const what = `doc ${d}, step ${step}: ${JSON.stringify(next.join('\n'))}`;
+      assert.ok(end >= next.length - e, what);
+      assert.deepEqual(tokens, full.tokens, what);
+      assert.deepEqual(states.map(JIMBEAMER.key), full.states.map(JIMBEAMER.key), what);
+      lines = next;
+    }
+  }
+  assert.equal(syntaxFor('jimbeamer'), JIMBEAMER);
 });

@@ -71,6 +71,22 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   apart: GitHub draws them with scripts this page does not load. *GitHub (exact)* asks GitHub
   to render it, which is exactly what github.com shows (math and diagrams included) but costs
   one API request per pause in typing.
+- **jimbeamer decks** — Markdown for LaTeX Beamer slides, written for
+  [jimbeamer](https://github.com/ondrik/jimbeamer) — are told by their name (`.jimd`), by the
+  modeline `<!-- vim: set filetype=jimbeamer: -->`, or by what only a deck has in its first 80
+  lines outside code: a line opening with an `@directive` or `@end`, a `===` line, a `\pausex`
+  (as jimbeamer's own vim files tell them). Their source is coloured as that vim file colours
+  it: the metadata blocks, `{.fragile #label}`, `@directives`, raw LaTeX and maths,
+  `==highlight==`, `[text]{.macro}`, `%` comments. *jimbeamer slides* (chosen by itself for a
+  deck; the choice is remembered apart from Markdown's) shows the deck as its slides, in the
+  shape and type size its metadata asks for: the title page, the outline, section slides,
+  frame titles, blocks and theorems, columns, notes, the branch of `@if` / `@ifnot` the
+  metadata selects (the other one dimmed), maths drawn with Unicode, and the common LaTeX
+  macros and environments (tables, lists, `align`). Everything is shown at once: `\pausex`
+  and overlays (`@only<2->`) are marked where they are, not played. LaTeX it does not know
+  (a macro of the deck's own, a `tikzpicture`) is shown as it is written; a slide whose
+  content would not fit is marked. It approximates what `jimbeamer --pdf` makes — the PDF is
+  the judge.
 - **Commit** with *commit…* (`Ctrl+S`): see the changes, write a message, and commit straight
   to the branch, or to a new branch with a pull request opened for you. If the file changed on
   GitHub meanwhile, GitHub refuses the commit rather than lose that change; *merge with
@@ -198,8 +214,9 @@ same files are what GitHub Pages serves.
 | --- | --- |
 | `src/markdown.js` | GitHub-flavoured Markdown → HTML, and the HTML sanitiser |
 | `src/highlight.js` | syntax colours for code, line by line, with GitHub's class names |
-| `src/mdsyntax.js` | the colours of the source panel: Markdown, and code through `highlight.js` |
-| `src/filetypes.js` | which files are Markdown, other text (in which language) or not text |
+| `src/mdsyntax.js` | the colours of the source panel: Markdown (and jimbeamer decks), and code through `highlight.js` |
+| `src/jimbeamer.js` | a jimbeamer deck as slides: frames, directives, raw LaTeX and maths, approximated in HTML |
+| `src/filetypes.js` | which files are Markdown (a jimbeamer deck among them), other text (in which language) or not text |
 | `src/emoji.js` | the emoji shortcodes (`:tada:`) |
 | `src/github.js` | the REST API calls (files, trees, branches, commits, pull requests) |
 | `src/auth.js` | signing in: the GitHub App's OAuth flow (with PKCE), token renewal, tokens |

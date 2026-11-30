@@ -117,11 +117,15 @@ const hasId = (ids, frag) => {
  * URLs, mailto: and the like, and links that leave the repository, are not checked; nor are
  * files when `entries` is null (the tree is not known, or not whole), or when the document
  * has no path (the scratchpad). `known`: paths that exist though the tree does not list
- * them yet (pasted images not committed).
+ * them yet (pasted images not committed). `labels`: the ids anchors name instead of the
+ * headings' (the frame labels of a jimbeamer deck).
  * @returns {{url: string, line: number, image: boolean, why: 'file'|'anchor'}[]}
  */
-export function brokenLinks(text, docPath, entries, { known = new Set() } = {}) {
-  const { links, ids } = analyze(text);
+export function brokenLinks(text, docPath, entries, { known = new Set(), labels = null } = {}) {
+  const a = analyze(text);
+  const { links } = a;
+  // in a jimbeamer deck, the frames' labels are what anchors name ({#label}, label:)
+  const ids = labels ? new Set(labels) : a.ids;
   const paths = entries ? new Set(entries.map((e) => e.path)) : null;
   const out = [];
   for (const l of links) {

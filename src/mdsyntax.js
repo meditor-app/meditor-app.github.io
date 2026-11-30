@@ -11,6 +11,17 @@
 // names, the code's own state carried in the fence's (a block comment opened in it goes on).
 // syntaxFor gives the same interface for any other file: the code tokenizer of its language.
 //
+// A jimbeamer deck (Markdown for Beamer slides, see filetypes.js isDeck) is Markdown with more:
+// JIMBEAMER is the same tokenizer with `jb` set in its state, which also colours what
+// jimbeamer's vim syntax file does (vim/syntax/jimbeamer.vim): the deck's and a slide's own
+// metadata blocks (`---` … `---` at the top, `===` … `---`), a heading's attribute list
+// (`{.fragile #id key=val}`), `@directive`s and `@end`, `@preamble` blocks, raw LaTeX — macros,
+// `\begin{env}` … `\end{env}`, maths in its four spellings — `\pausex`, `==highlight==`,
+// `[span]{.class}`, an image's `{width=…}`, lettered list markers (`(a)`, `ii)`) and `%`
+// comment lines; a single `~` is a tie there, not strikethrough. Its regions (an environment,
+// display maths, a metadata block) are carried in the state like a fence, and end, as in vim,
+// at a heading or a fence too, so that one left open cannot run to the end of the deck.
+//
 // It only ever colours: the layer it feeds lies exactly under the textarea's own
 // (transparent) text, so nothing here may change the width of a character.
 
@@ -36,6 +47,15 @@ export const START = Object.freeze({
 /** Two states that tokenize the following lines alike compare equal by this. */
 export const stateKey = (s) => `${+s.first}${s.fence}|${+s.fq}${+s.front}${+s.comment}${+s.para}${s.list.join(',')}>${s.lq}|${s.lang}\u0000${s.inner}`;
 
+/**
+ * The state before a jimbeamer deck's first line: Markdown's, with `jb` (the deck's own
+ * constructs are coloured), `jr` the deck region the line is in ('' none, 'meta' a slide's
+ * metadata, 'pre' a @preamble, 'env' / 'venv' a LaTeX environment (verbatim), 'dmath' $$
+ * maths, 'bmath' \[ maths) and `jenv` the environment's name.
+ */
+export const DECK_START = Object.freeze({ ...START, jb: true, jr: '', jenv: '' });
+const deckKey = (s) => `${stateKey(s)}|${s.jr}|${s.jenv}`;
+
 /** The language of a fence's info string (` ```js title="x"`, ` ```{.python}`), or ''. */
 function fenceLanguage(info) {
   const m = info.trim().match(/^\{?\.?([\w+#.-]+)/);
@@ -55,7 +75,216 @@ const RE = {
   task: /^([ \t]+)(\[[ xX]\])(?=[ \t]|$)/,
   def: /^( {0,3})(\[[^\]]+\]:)([ \t]*)(\S*)/,
   table: /^[ \t]*\|?(?:[ \t]*:?-+:?[ \t]*\|)+[ \t]*:?-*:?[ \t]*$/,
+  // jimbeamer: its ordered lists also count in letters and roman numerals, with a parenthesis
+  jbList: /^([ \t]*)([-*+]|\d{1,9}[.)]|\((?:\d{1,9}|[A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})\)|(?:[A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})\))(?=[ \t]|$)/,
+  jbAttrs: /\{((?:\s*[.#][-\w]+|\s*[-\w]+=[^{}\s]+)+)\s*\}[ \t]*$/,
+  jbHeading: /^\s*#{1,6}(?:[ \t]|$)/,
+  jbFenceLine: /^\s*(?:`{3,}[^`]*|~{3,}.*)$/,
+  jbDirective: /^([ \t]*)(@[A-Za-z][-\w]*)(.*)$/,
+  jbEnd: /^[ \t]*@end(?:[ \t]+[A-Za-z][-\w]*)?[ \t]*$/,
+  jbPreamble: /^[ \t]*@preamble[ \t]*$/,
+  jbBegin: /^([ \t]*)\\begin\{([A-Za-z@*]+)\}/,
+  jbMetaKey: /^([ \t]*)([A-Za-z][-\w]*)(?=[ \t]*:)/,
 };
+
+// The keys a slide's own metadata block understands (jimbeamer's SLIDE_METADATA_KEYS).
+const SLIDE_KEYS = new Set(['title', 'label', 'options', 'itemsep', 'part', 'section', 'subsection', 'if', 'ifnot']);
+// LaTeX environments whose contents are taken literally: only their \end closes them.
+const VERBATIM_ENVS = new Set(['lstlisting', 'verbatim', 'Verbatim', 'alltt', 'minted', 'semiverbatim', 'comment']);
+// A LaTeX macro call, as vim's jimbeamerLatexMacro: \name, \name*, [opt], {args} (unnested);
+// and an overlay, \only<2->{…}
+const MACRO = /\\[A-Za-z@]+\*?(?:<[^>\n]*>)?(?:\[[^\]\n]*\])?(?:\{[^{}]*\})*/y;
+const PAUSE = /^\\(?:pausex|xpause|pause)(?![A-Za-z@])/;
+const HIGHLIGHT = /==(?![=\s])((?:[^=]|=(?!=))+?)(?<!\s)==(?!=)/y;
+
+/** The tokens of a line of a metadata block (YAML): keys, strings, comments. */
+function metaLine(line, slide) {
+  const out = [];
+  const len = line.length;
+  if (/^[ \t]*(?:%|#|<!--.*-->[ \t]*$)/.test(line)) return len ? [[0, len, 'pl-c']] : [];
+  let i = 0;
+  const k = line.match(RE.jbMetaKey);
+  if (k) {
+    const a = k[1].length;
+    i = a + k[2].length;
+    out.push([a, i, slide && SLIDE_KEYS.has(k[2]) ? 'pl-k' : 'pl-c1']);
+  }
+  let plain = i;
+  const flush = (j) => { if (j > plain) out.push([plain, j, 'fm']); };
+  while (i < len) {
+    const c = line[i];
+    if (c === "'" || c === '"') {
+      let j = i + 1;
+      while (j < len && line[j] !== c) j += line[j] === '\\' && c === '"' ? 2 : 1;
+      if (j < len) {
+        flush(i);
+        out.push([i, j + 1, 'pl-s']);
+        i = plain = j + 1;
+        continue;
+      }
+    } else if (c === '#' && (i === 0 || /\s/.test(line[i - 1]))) {
+      flush(i);
+      out.push([i, len, 'pl-c']);
+      return out;
+    }
+    i++;
+  }
+  flush(len);
+  return out;
+}
+
+/** The tokens of raw LaTeX in line[from, to): macros, maths, a % comment; the rest `base`. */
+function latexTokens(line, from, to, base, out) {
+  let plain = from;
+  const flush = (j) => { if (base && j > plain) out.push([plain, j, base]); };
+  let i = from;
+  while (i < to) {
+    const c = line[i];
+    if (c === '%') {
+      flush(i);
+      out.push([i, to, 'pl-c']);
+      return;
+    }
+    if (c === '\\') {
+      MACRO.lastIndex = i;
+      if (MACRO.test(line) && MACRO.lastIndex <= to) {
+        flush(i);
+        out.push([i, MACRO.lastIndex, PAUSE.test(line.slice(i, i + 8)) ? 'pause' : 'tex']);
+        i = plain = MACRO.lastIndex;
+      } else i += 2;
+      continue;
+    }
+    if (c === '$') {
+      const two = line[i + 1] === '$';
+      const e = line.indexOf(two ? '$$' : '$', i + (two ? 2 : 1));
+      if (e >= 0 && e < to) {
+        flush(i);
+        const end = e + (two ? 2 : 1);
+        out.push([i, end, 'math']);
+        i = plain = end;
+        continue;
+      }
+    }
+    i++;
+  }
+  flush(to);
+}
+
+/** Line tokens of a jimbeamer region (state.jr), or null when this line ends it before its start. */
+function deckRegion(line, state) {
+  const st = { ...state, first: false };
+  const len = line.length;
+  const out = [];
+  const leave = () => ({ ...st, jr: '', jenv: '', para: false });
+  switch (state.jr) {
+    case 'meta':
+      if (RE.frontEnd.test(line)) return { tokens: [[0, len, 'fm mk']], state: leave() };
+      if (!line.trim()) return { tokens: [], state: leave() };
+      if (RE.jbHeading.test(line) || RE.jbFenceLine.test(line)) return null;
+      return { tokens: metaLine(line, true), state: st };
+    case 'pre':
+      if (/^[ \t]*@end(?:[ \t]+preamble)?[ \t]*$/.test(line)) return { tokens: [[0, len, 'pl-k']], state: leave() };
+      if (/^ {0,3}#{1,6}(?:[ \t]|$)/.test(line)) return null;
+      latexTokens(line, 0, len, 'code', out);
+      return { tokens: out, state: st };
+    case 'env':
+    case 'venv': {
+      if (state.jr === 'env' && RE.jbHeading.test(line)) return null;
+      const end = line.match(/^[ \t]*\\end\{([A-Za-z@*]+)\}/);
+      if (end && end[1] === state.jenv) {
+        latexTokens(line, 0, len, '', out);
+        return { tokens: out, state: leave() };
+      }
+      if (state.jr === 'venv') return { tokens: len ? [[0, len, 'code']] : [], state: st };
+      latexTokens(line, 0, len, 'code', out);
+      return { tokens: out, state: st };
+    }
+    case 'dmath': {
+      if (RE.jbFenceLine.test(line)) return null;
+      const e = line.indexOf('$$');
+      if (e < 0) return { tokens: len ? [[0, len, 'math']] : [], state: st };
+      out.push([0, e + 2, 'math']);
+      st.jr = '';
+      inline(line, e + 2, len, '', out, st);
+      st.para = true;
+      return { tokens: out, state: st };
+    }
+    case 'bmath':
+      if (!line.trim()) return { tokens: [], state: leave() };
+      if (RE.jbFenceLine.test(line)) return null;
+      return { tokens: len ? [[0, len, 'math']] : [], state: /\\\][ \t]*$/.test(line) ? leave() : st };
+    default:
+      return null;
+  }
+}
+
+/** The tokens of a line jimbeamer reads as its own (a directive, a comment, raw LaTeX…), or null. */
+function deckLine(line, state) {
+  const st = { ...state, first: false };
+  const len = line.length;
+  const out = [];
+  let m;
+  // a % line is taken out before anything reads the deck: it ends nothing, not even a paragraph
+  if (/^[ \t]*%/.test(line)) return { tokens: [[0, len, 'pl-c']], state: st };
+  st.para = false;
+  if (RE.jbPreamble.test(line)) return { tokens: [[0, len, 'pl-k']], state: { ...st, jr: 'pre' } };
+  if (RE.jbEnd.test(line)) {
+    const a = line.search(/\S/);
+    return { tokens: [[a, line.trimEnd().length, 'pl-k']], state: st };
+  }
+  if ((m = line.match(RE.jbDirective))) {
+    const a = m[1].length;
+    const b = a + m[2].length;
+    out.push([a, b, 'pl-k']);
+    let i = b;
+    const ov = line.slice(b).match(/^[ \t]*(<[^>\n]*>)/);
+    if (ov) {
+      const o = b + ov[0].length - ov[1].length;
+      out.push([o, o + ov[1].length, 'pl-c1']);
+      i = o + ov[1].length;
+    }
+    inline(line, i, len, '', out, st);
+    st.para = false;
+    return { tokens: out, state: st };
+  }
+  if (!state.para && /^===[ \t]*$/.test(line)) return { tokens: [[0, len, 'fm mk']], state: { ...st, jr: 'meta' } };
+  if ((m = line.match(RE.jbBegin))) {
+    latexTokens(line, 0, len, '', out);
+    const name = m[2];
+    const closed = line.indexOf(`\\end{${name}}`, m[0].length) >= 0;
+    return { tokens: out, state: closed ? st : { ...st, jr: VERBATIM_ENVS.has(name) ? 'venv' : 'env', jenv: name } };
+  }
+  if (/^\s*\\\[/.test(line)) {
+    if (/^\s*\\\[[ \t]*$/.test(line)) return { tokens: [[0, len, 'math']], state: { ...st, jr: 'bmath' } };
+    if (/\\\][ \t]*$/.test(line)) return { tokens: [[0, len, 'math']], state: st };
+  }
+  return null;
+}
+
+/**
+ * Tokenize one line of a jimbeamer deck (`state` from DECK_START): its regions and lines of
+ * its own, and the rest as Markdown, with jimbeamer's inline constructs (see tokenizeLine).
+ */
+export function tokenizeDeckLine(line, state = DECK_START, next = undefined) {
+  if (line.length <= LONG_LINE) {
+    if (state.jr) {
+      const r = deckRegion(line, state);
+      if (r) return r;
+      state = { ...state, jr: '', jenv: '' };
+    }
+    if (state.front) {
+      if (RE.frontEnd.test(line)) return { tokens: [[0, line.length, 'fm mk']], state: { ...state, first: false, front: false } };
+      // a heading or a fence ends a block that was never closed, as in the vim file
+      if (!RE.jbHeading.test(line) && !RE.jbFenceLine.test(line)) return { tokens: metaLine(line, false), state: { ...state, first: false } };
+      state = { ...state, front: false };
+    }
+    if (!state.fence && !state.comment && !(state.first && RE.front.test(line))) {
+      const r = deckLine(line, state);
+      if (r) return r;
+    }
+  }
+  return tokenizeLine(line, state, next);
+}
 
 /**
  * Tokenize one line. `next` is the line after it (undefined for the last).
@@ -167,15 +396,17 @@ export function tokenizeLine(line, state = START, next = undefined) {
   } else if (from === 0 && (m = body.match(RE.atx))) {
     const markEnd = at + m[0].length;
     out.push([at + m[1].length, markEnd, 'hd mk']);
-    const close = body.slice(m[0].length).match(RE.atxClose);
-    const textEnd = close ? len - close[0].length : len;
+    const attrs = state.jb ? body.slice(m[0].length).match(RE.jbAttrs) : null;
+    const close = attrs ? null : body.slice(m[0].length).match(RE.atxClose);
+    const textEnd = attrs ? markEnd + attrs.index : close ? len - close[0].length : len;
     inline(line, markEnd, textEnd, 'hd', out, st);
     if (close) out.push([textEnd, len, 'hd mk']);
+    if (attrs) headingAttrs(line, textEnd, out);
   } else if (from === 0 && state.para && RE.setext.test(body)) {
     out.push([at, len, 'hd mk']);
   } else if (from === 0 && RE.hr.test(body)) {
     out.push([at, len, 'mk']);
-  } else if (from === 0 && (m = body.match(RE.list))) {
+  } else if (from === 0 && (m = body.match(state.jb ? RE.jbList : RE.list))) {
     const markEnd = at + m[0].length;
     out.push([at + m[1].length, markEnd, 'li']);
     // the item's content starts after the marker and 1 to 4 spaces (1 when there are more,
@@ -280,16 +511,20 @@ export function retokenize(lines, tokens, states, a, oldEnd, newEnd, limit = Inf
 /** @type {Syntax} Markdown */
 export const MARKDOWN = Object.freeze({ start: START, line: tokenizeLine, key: stateKey });
 
+/** @type {Syntax} a jimbeamer deck: Markdown and what jimbeamer adds to it */
+export const JIMBEAMER = Object.freeze({ start: DECK_START, line: tokenizeDeckLine, key: deckKey });
+
 const CODE = new Map();
 
 /**
- * The tokenizer for a file in `lang` ('markdown', or a name highlight.js's languageOf gives),
+ * The tokenizer for a file in `lang` ('markdown', 'jimbeamer', or a name highlight.js's languageOf gives),
  * or null when there is none (plain text). The same object for the same language, so that
  * the page can tell when it changes.
  * @returns {Syntax|null}
  */
 export function syntaxFor(lang) {
   if (lang === 'markdown') return MARKDOWN;
+  if (lang === 'jimbeamer') return JIMBEAMER;
   if (!lang) return null;
   if (!CODE.has(lang)) {
     CODE.set(lang, Object.freeze({
@@ -332,10 +567,26 @@ function fenceIndent(ws, state, depth) {
   return col - (items.length ? items[items.length - 1] : 0) <= 3;
 }
 
+/** The tokens of a heading's attribute list at line[from…]: `{.class #label key=value}`. */
+function headingAttrs(line, from, out) {
+  const open = line.indexOf('{', from);
+  const close = line.lastIndexOf('}');
+  if (open > from) out.push([from, open, 'hd']);
+  out.push([open, open + 1, 'hd mk']);
+  const re = /([.#][-\w]+)|([-\w]+=[^{}\s]+)/g;
+  re.lastIndex = open + 1;
+  let m;
+  while ((m = re.exec(line)) && m.index < close) {
+    out.push([m.index, m.index + m[0].length, m[1] ? (m[1][0] === '#' ? 'ln' : 'pl-en') : 'pl-c1']);
+  }
+  out.push([close, close + 1, 'hd mk']);
+}
+
 const PUNCT = /[!-/:-@[-`{-~]/;
 const ALNUM = /[\p{L}\p{N}]/u;
 const SPACE = /\s/;
 const STOPS = /[\\`<[!*_~h]/g;
+const DECK_STOPS = /[\\`<[!*_~h$=]/g;
 const TAG = /<\/?[A-Za-z][A-Za-z0-9-]*(?:\s+[^<>]*)?\/?>/y;
 const AUTOLINK = /<(?:[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]*|[^\s<>@]+@[^\s<>@]+)>/y;
 const BARE_URL = /https?:\/\/[^\s<]*[^\s<.,:;"')\]*_~]/y;
@@ -353,12 +604,77 @@ function inline(line, from, to, base, out, st) {
     plain = e;
   };
   let i = from;
+  const jb = st.jb;
+  const stops = jb ? DECK_STOPS : STOPS;
   while (i < to) {
-    STOPS.lastIndex = i;
-    const hit = STOPS.exec(line);
+    stops.lastIndex = i;
+    const hit = stops.exec(line);
     if (!hit || hit.index >= to) break;
     i = hit.index;
     const c = line[i];
+
+    if (jb && c === '\\') {
+      // raw LaTeX: a macro and its arguments, \pausex, and \( maths \)
+      MACRO.lastIndex = i;
+      if (/[A-Za-z@]/.test(line[i + 1] || '') && MACRO.test(line) && MACRO.lastIndex <= to) {
+        emit(i, MACRO.lastIndex, PAUSE.test(line.slice(i, i + 8)) ? 'pause' : 'tex');
+        i = MACRO.lastIndex;
+        continue;
+      }
+      if (line[i + 1] === '(') {
+        const e = line.indexOf('\\)', i + 2);
+        if (e >= 0 && e + 2 <= to) {
+          emit(i, e + 2, 'math');
+          i = e + 2;
+          continue;
+        }
+      }
+    }
+
+    if (c === '$') {
+      // only in a deck: maths, $…$ on one line, $$…$$ perhaps over several
+      if (line[i + 1] === '$') {
+        const e = line.indexOf('$$', i + 2);
+        if (e >= 0 && e + 2 <= to) {
+          emit(i, e + 2, 'math');
+          i = e + 2;
+        } else {
+          emit(i, to, 'math');
+          st.jr = 'dmath';
+          i = to;
+        }
+        continue;
+      }
+      let e = -1;
+      if (line[i + 1] && !/[ \t$]/.test(line[i + 1])) {
+        for (let k = i + 1; k < to; k++) {
+          if (line[k] === '\\') { k++; continue; }
+          if (line[k] === '$') { e = k; break; }
+        }
+      }
+      if (e > 0) {
+        emit(i, e + 1, 'math');
+        i = e + 1;
+      } else i++;
+      continue;
+    }
+
+    if (c === '=') {
+      // only in a deck: ==highlight==, not against a space, and not a run of three
+      HIGHLIGHT.lastIndex = i;
+      const h = line[i - 1] !== '=' && line[i - 1] !== '\\' && HIGHLIGHT.exec(line);
+      if (h && HIGHLIGHT.lastIndex <= to) {
+        const e = HIGHLIGHT.lastIndex - 2;
+        emit(i, i + 2, 'mk');
+        inline(line, i + 2, e, cls('hl'), out, st);
+        plain = e;
+        emit(e, e + 2, 'mk');
+        i = e + 2;
+      } else {
+        while (line[i] === '=') i++;
+      }
+      continue;
+    }
 
     if (c === '\\') {
       if (i + 1 < to && PUNCT.test(line[i + 1])) {
@@ -417,6 +733,19 @@ function inline(line, from, to, base, out, st) {
     if (c === '[' || (c === '!' && line[i + 1] === '[')) {
       const open = c === '!' ? i + 1 : i;
       const close = matching(line, open, to, '[', ']');
+      if (jb && c === '[' && close > 0 && line[close + 1] === '{') {
+        // [text]{.macro}: a bracketed span
+        const e = line.indexOf('}', close + 2);
+        if (e > 0 && e < to && line.slice(close + 2, e).indexOf('{') < 0) {
+          emit(i, i + 1, 'mk');
+          inline(line, i + 1, close, base, out, st);
+          plain = close;
+          emit(close, close + 1, 'mk');
+          emit(close + 1, e + 1, 'tex');
+          i = e + 1;
+          continue;
+        }
+      }
       if (close > 0 && (line[close + 1] === '(' || line[close + 1] === '[')) {
         const end = matching(line, close + 1, to, line[close + 1], line[close + 1] === '(' ? ')' : ']');
         if (end > 0) {
@@ -427,6 +756,14 @@ function inline(line, from, to, base, out, st) {
           emit(close + 2, end, line[close + 1] === '(' ? 'url' : 'ln');
           emit(end, end + 1, 'ln mk');
           i = end + 1;
+          // a deck's image takes an attribute list: ![](x.png){width=0.5}
+          if (jb && c === '!' && line[i] === '{') {
+            const e = line.indexOf('}', i);
+            if (e > 0 && e < to) {
+              emit(i, e + 1, 'mk');
+              i = e + 1;
+            }
+          }
           continue;
         }
       }
@@ -456,7 +793,8 @@ function inline(line, from, to, base, out, st) {
     const opens = after !== undefined && i + n < to && !SPACE.test(after) && !(c === '_' && before && ALNUM.test(before));
     let done = false;
     if (opens) {
-      const lens = c === '~' ? (n <= 2 ? [n] : []) : [Math.min(n, 3), 2, 1].filter((l, k, a) => l <= n && a.indexOf(l) === k);
+      // (in a deck a single ~ is a tie: only ~~ strikes out)
+      const lens = c === '~' ? (n === 2 || (n === 1 && !jb) ? [n] : []) : [Math.min(n, 3), 2, 1].filter((l, k, a) => l <= n && a.indexOf(l) === k);
       for (const l of lens) {
         const j = closer(line, c, l, i + l + (n - l), to);
         if (j < 0) continue;

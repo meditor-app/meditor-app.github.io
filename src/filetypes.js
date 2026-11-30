@@ -6,7 +6,8 @@
 
 import { languageOf } from './highlight.js';
 
-export const MARKDOWN_EXT = /\.(md|markdown|mdown|mkdn|mkd|mdx|rmd)$/i;
+// `.jimd`: a jimbeamer deck (Markdown for LaTeX Beamer slides), Markdown in every other way
+export const MARKDOWN_EXT = /\.(md|markdown|mdown|mkdn|mkd|mdx|rmd|jimd)$/i;
 
 /** The largest file the editor opens (as UTF-8 bytes); larger ones are opened on GitHub. */
 export const MAX_TEXT_BYTES = 2 * 1024 * 1024;
@@ -15,6 +16,73 @@ const baseName = (path) => String(path).slice(String(path).lastIndexOf('/') + 1)
 
 /** A Markdown file: shown rendered beside its source, with the Markdown toolbar. */
 export const isMarkdown = (path) => MARKDOWN_EXT.test(baseName(path));
+
+// ---------------------------------------------------------------- jimbeamer decks
+//
+// A jimbeamer deck (https://github.com/ondrik/jimbeamer) is Markdown with a few constructs of
+// its own, and usually an ordinary `.md` file. It is told the way jimbeamer's own vim files
+// tell it (vim/ftdetect/jimbeamer.vim): by the name `.jimd`; by a modeline,
+// `<!-- vim: set filetype=jimbeamer: -->`, in the first or last five lines; or by a construct
+// that means nothing in Markdown and something in a deck, in the first 80 lines outside fenced
+// code (so that a document *about* the format is not taken for one): a line-opening
+// `@directive` or `@end`, a `===` line (a slide's own metadata), or `\pausex` / `\xpause`.
+
+const DECK_DIRECTIVE = /^\s*@(?:end\b|[A-Za-z][-A-Za-z0-9_]*(?:[ \t<[{].*)?$)/;
+const DECK_META = /^===[ \t]*$/;
+const DECK_PAUSE = /\\(?:pausex|xpause)(?![A-Za-z0-9_])/;
+const DECK_FENCE = /^\s*(`{3,}|~{3,})/;
+const MODELINE = /(?:^|\s)(?:vim?|ex):\s*(?:set?\s+)?(?:[^:]*?\s)?(?:filetype|ft)=jimbeamer(?![\w-])/;
+
+/** The first `n` lines of `text`, and its last `n` (without splitting all of it). */
+function headLines(text, n) {
+  const out = [];
+  let at = 0;
+  while (out.length < n && at <= text.length) {
+    const e = text.indexOf('\n', at);
+    out.push(text.slice(at, e < 0 ? text.length : e).replace(/\r$/, ''));
+    if (e < 0) break;
+    at = e + 1;
+  }
+  return out;
+}
+function tailLines(text, n) {
+  const out = [];
+  let end = text.length;
+  if (text.endsWith('\n')) end--;
+  while (out.length < n && end >= 0) {
+    const s = text.lastIndexOf('\n', end - 1);
+    out.push(text.slice(s + 1, end).replace(/\r$/, ''));
+    if (s < 0) break;
+    end = s;
+  }
+  return out;
+}
+
+/** Whether Markdown `text` is a jimbeamer deck by its content (see above). */
+export function looksLikeDeck(text) {
+  const t = String(text);
+  const head = headLines(t, 80);
+  if (head.slice(0, 5).some((l) => MODELINE.test(l)) || tailLines(t, 5).some((l) => MODELINE.test(l))) return true;
+  let fence = '';
+  for (const l of head) {
+    if (fence) {
+      // as vim does: the same run of fence characters, alone on its line
+      if (l.trim() === fence) fence = '';
+      continue;
+    }
+    const m = l.match(DECK_FENCE);
+    if (m) { fence = m[1]; continue; }
+    if (DECK_DIRECTIVE.test(l) || DECK_META.test(l) || DECK_PAUSE.test(l)) return true;
+  }
+  return false;
+}
+
+/** Whether the file at `path` (null: the scratchpad, Markdown), holding `text`, is a jimbeamer deck. */
+export function isDeck(path, text) {
+  if (path != null && !isMarkdown(path)) return false;
+  if (path != null && /\.jimd$/i.test(baseName(path))) return true;
+  return looksLikeDeck(text);
+}
 
 // Extensions of files that are not text, whatever their content (so they are not even read).
 // SVG, XML, CSV and the like are text, and edited as such.
