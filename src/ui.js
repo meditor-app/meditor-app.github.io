@@ -1855,16 +1855,14 @@ function renderTree() {
   const fileNode = (path, label) => {
     const li = document.createElement('li');
     li.className = 'file';
-    // a file that is not text opens on GitHub (a link, so it can open in a tab of its own)
+    // a file that is not text is listed, but not opened here (see below)
     const why = notText(path);
     const md = MARKDOWN_EXT.test(path);
-    const b = document.createElement(why ? 'a' : 'button');
+    // a file meditor does not edit is just a name: the ↗ beside it opens it on GitHub
+    const b = document.createElement(why ? 'span' : 'button');
     if (why) {
-      b.href = githubUrl(loc, path);
-      b.target = '_blank';
-      b.rel = 'noopener';
       b.className = 'node bin';
-      b.title = `${why} Opens on GitHub.`;
+      b.title = why;
     } else {
       b.type = 'button';
       b.className = 'node' + (path === cur ? ' current' : '') + (md ? '' : ' txt');
@@ -1875,7 +1873,7 @@ function renderTree() {
     const icon = why ? '<span class="ic" aria-hidden="true">◦</span>'
       : md ? '<span class="ic" aria-hidden="true">▤</span>' : '<span class="ic" aria-hidden="true">▢</span>';
     b.innerHTML = `${icon}<span class="nm">${escapeHtml(label)}</span>`
-      + (why ? '<span class="ext" aria-hidden="true">↗</span><span class="sr-only">, not text: opens on GitHub</span>' : '')
+      + (why ? '<span class="sr-only">, not text</span>' : '')
       + (drafts.has(path) ? '<span class="draft" title="unsaved changes in this browser" aria-hidden="true">●</span><span class="sr-only">, unsaved changes</span>' : '');
     const acts = document.createElement('span');
     acts.className = 'acts';
@@ -1891,7 +1889,20 @@ function renderTree() {
       a.setAttribute('aria-label', a.title);
       acts.append(a);
     }
-    li.append(b, acts);
+    li.append(b);
+    if (why) {
+      li.classList.add('bin');
+      const open = document.createElement('a');
+      open.className = 'ext';
+      open.href = githubUrl(loc, path);
+      open.target = '_blank';
+      open.rel = 'noopener';
+      open.textContent = '↗';
+      open.title = `${why} Open it on GitHub in a new tab.`;
+      open.setAttribute('aria-label', `open ${path} on GitHub (new tab)`);
+      li.append(open);
+    }
+    li.append(acts);
     return li;
   };
 

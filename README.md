@@ -34,8 +34,8 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   page), CSS/SCSS/Less, Makefile, Dockerfile, diff. Others (`.txt`, `.csv`, `LICENSE`) are
   plain text. There, `Tab` indents by the file's own unit (spaces or a tab) and `Enter`
   keeps the line's indentation. Files that are not text — images, archives, fonts, PDFs,
-  anything with NUL bytes or not in UTF-8 — and larger ones are listed (marked ↗) but open
-  on github.com.
+  anything with NUL bytes or not in UTF-8 — and larger ones are listed, greyed out: clicking
+  one does nothing, and the ↗ beside it opens it on github.com in a new tab.
 - **Edit** on the left, read on the right. The two panels scroll together (*sync scroll*);
   links between documents of the repository open in the editor, and images from the
   repository show, private ones included. Tick a task box in the rendered page and the
