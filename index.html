@@ -145,7 +145,9 @@
       </div>
       <div id="srcWrap" class="srcwrap">
         <div id="srcHl" class="srchl" aria-hidden="true" hidden><div id="srcHlText"></div></div>
-        <textarea id="src" spellcheck="true" aria-label="Markdown source" autocomplete="off" autocapitalize="off"></textarea>
+        <textarea id="src" spellcheck="true" aria-label="Markdown source" autocomplete="off" autocapitalize="off" aria-autocomplete="list" aria-controls="suggest" aria-expanded="false"></textarea>
+        <!-- paths and anchors for the link being typed (ui.js, "link completion") -->
+        <ul id="suggest" class="suggest" role="listbox" aria-label="link suggestions" hidden></ul>
       </div>
     </section>
 
@@ -175,6 +177,7 @@
   <footer class="statusbar">
     <span id="status" class="status" role="status"></span>
     <span class="spacer"></span>
+    <button id="brokenLinks" type="button" class="brokenlinks" hidden>broken links</button>
     <span id="stats" class="stats"></span>
   </footer>
 </div>

@@ -24,6 +24,7 @@ import { proposeChange } from './fork.js';
 import { proposeImagePath, imageMarkdown, referencedPaths, formatSize } from './images.js';
 import { Drafts, newFileText, listDrafts, commitRows, commitMessage, baseProblem, commitList } from './drafts.js';
 import { loadLocation, latest, NotTextError } from './nav.js';
+import { suggest, brokenLinks, headingAnchors } from './linkassist.js';
 
 const $ = (id) => document.getElementById(id);
 const IS_MAC = /mac|iphone|ipad/i.test(navigator.userAgentData?.platform || navigator.platform || '');
@@ -597,6 +598,7 @@ function onTextChanged() {
   drawSource();
   updateDirty();
   updateStats();
+  scheduleLinkCheck();
   if (merging) showMergeBanner();
   clearTimeout(draftTimer);
   draftTimer = setTimeout(saveDraftNow, 400);
@@ -683,6 +685,7 @@ const canFork = () => !!state.user && !!state.repo && !state.repo.canPush
   && state.user.login.toLowerCase() !== state.repo.owner.toLowerCase();
 
 function onKeyDown(e) {
+  if (suggestKey(e)) return;
   const ta = src();
   const mod = e.ctrlKey || e.metaKey;
   const md = isMdDoc();
@@ -869,6 +872,264 @@ function scrollHl() {
   if (!hl.mode) return;
   const ta = src();
   $('srcHlText').style.transform = `translate(${-ta.scrollLeft}px, ${-ta.scrollTop}px)`;
+}
+
+// ---------------------------------------------------------------- link completion
+//
+// In a Markdown document, typing a link's destination (after '](', '![…](', '[x]: ', or in an
+// <img src>) lists the repository's paths there, relative to the file, and after '#' the
+// anchors of its headings (linkassist.js). The list sits under the caret; Up/Down choose,
+// Enter or Tab take one, Esc closes it, and Ctrl+Space asks for it. Taking a suggestion is an
+// edit like any other (Ctrl+Z undoes it); taking a directory goes on inside it. While it is
+// closed, Enter and Tab do what they always do.
+
+const sugg = { open: false, start: 0, end: 0, items: [], cur: 0, busy: false };
+
+/** The headings of another Markdown file of the branch, if this browser has its text (a draft). */
+function headingsOf(path) {
+  const loc = state.loc;
+  if (!loc) return null;
+  const d = store.get(draftKey({ ...loc, path }));
+  return d && typeof d.text === 'string' ? headingAnchors(d.text) : null;
+}
+
+/** Shows (or updates, or closes) the suggestions for the caret, as it is in a link being typed or not. */
+function refreshSuggest() {
+  const ta = src();
+  if (!isMdDoc() || ta.selectionStart !== ta.selectionEnd || document.activeElement !== ta) {
+    closeSuggest();
+    return;
+  }
+  const loc = state.loc;
+  const tree = loc && state.tree && state.tree.ref === loc.ref ? state.tree.entries : null;
+  // the debounced check's headings of this document are fresh enough, and spare a render per keystroke
+  const headings = linkCheck.doc === docId() ? linkCheck.headings : null;
+  const s = suggest(ta.value, ta.selectionStart, { docPath: loc?.path ?? null, entries: tree, headingsOf, headings });
+  if (!s) {
+    closeSuggest();
+    return;
+  }
+  const keep = sugg.open && sugg.items[sugg.cur]?.value;
+  Object.assign(sugg, { open: true, start: s.start, end: s.end, items: s.items.slice(0, 60) });
+  sugg.cur = Math.max(0, sugg.items.findIndex((it) => it.value === keep));
+  const list = $('suggest');
+  list.replaceChildren(...sugg.items.map((it, i) => {
+    const li = document.createElement('li');
+    li.id = `suggest-${i}`;
+    li.setAttribute('role', 'option');
+    if (it.dir) li.className = 'dir';
+    const nm = document.createElement('span');
+    nm.className = 'nm';
+    nm.textContent = it.label;
+    li.append(nm);
+    if (it.detail) {
+      const d = document.createElement('span');
+      d.className = 'detail';
+      d.textContent = it.detail;
+      li.append(d);
+    }
+    return li;
+  }));
+  list.hidden = false;
+  ta.setAttribute('aria-expanded', 'true');
+  markSuggest();
+  placeSuggest();
+}
+
+function closeSuggest() {
+  if (!sugg.open) return;
+  sugg.open = false;
+  sugg.items = [];
+  $('suggest').hidden = true;
+  $('suggest').replaceChildren();
+  const ta = src();
+  ta.setAttribute('aria-expanded', 'false');
+  ta.removeAttribute('aria-activedescendant');
+}
+
+function markSuggest() {
+  const list = $('suggest');
+  for (const li of list.children) li.setAttribute('aria-selected', String(li.id === `suggest-${sugg.cur}`));
+  const li = list.children[sugg.cur];
+  if (!li) return;
+  src().setAttribute('aria-activedescendant', li.id);
+  if (li.offsetTop < list.scrollTop) list.scrollTop = li.offsetTop;
+  else if (li.offsetTop + li.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = li.offsetTop + li.offsetHeight - list.clientHeight;
+}
+
+/**
+ * Puts the list under the caret, or above it if there is no room below. The caret's line is
+ * where the highlighted copy drew it (or the hidden mirror's measure, with highlighting off);
+ * where in that line, the mirror tells from the line's text up to the caret.
+ */
+function placeSuggest() {
+  if (!sugg.open) return;
+  const ta = src();
+  const list = $('suggest');
+  const text = ta.value;
+  const pos = ta.selectionStart;
+  const ls = text.lastIndexOf('\n', pos - 1) + 1;
+  let line = 0;
+  for (let i = text.indexOf('\n'); i >= 0 && i < ls; i = text.indexOf('\n', i + 1)) line++;
+  const pad = prepareMirror();
+  const el = hl.mode && hl.els[line];
+  const lineTop = el ? el.offsetTop : measureLines()[line] ?? pad;
+  const row = document.createElement('div');
+  const mark = document.createElement('span');
+  mark.textContent = '​';
+  row.append(document.createTextNode(text.slice(ls, pos)), mark);
+  mirror.replaceChildren(row);
+  const x = mark.offsetLeft - ta.scrollLeft;
+  const y = lineTop + (mark.offsetTop - row.offsetTop) - ta.scrollTop;
+  const lh = mark.offsetHeight || parseFloat(getComputedStyle(ta).lineHeight) || 20;
+  mirror.replaceChildren();
+  const box = $('srcWrap');
+  const w = list.offsetWidth;
+  const h = list.offsetHeight;
+  list.style.left = `${Math.max(4, Math.min(x, box.clientWidth - w - 4))}px`;
+  const below = y + lh + 2;
+  list.style.top = `${below + h > box.clientHeight && y - h - 2 > 0 ? y - h - 2 : below}px`;
+}
+
+/** Takes the suggestion `i`: an edit through applyEdit, so that Ctrl+Z undoes it. */
+function acceptSuggest(i = sugg.cur) {
+  const it = sugg.items[i];
+  if (!it) return;
+  const t = src().value;
+  const caret = sugg.start + it.value.length;
+  sugg.busy = true;
+  try {
+    applyEdit({ text: t.slice(0, sugg.start) + it.value + t.slice(sugg.end), start: caret, end: caret });
+  } finally {
+    sugg.busy = false;
+  }
+  if (it.dir) refreshSuggest();
+  else closeSuggest();
+}
+
+/** The keys of an open list; true if the key was its. */
+function suggestKey(e) {
+  if (e.key === ' ' && e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && isMdDoc()) {
+    e.preventDefault();
+    refreshSuggest();
+    return true;
+  }
+  if (!sugg.open || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return false;
+  const n = sugg.items.length;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    sugg.cur = (sugg.cur + (e.key === 'ArrowDown' ? 1 : -1) + n) % n;
+    markSuggest();
+  } else if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) {
+    acceptSuggest();
+  } else if (e.key === 'Escape') {
+    closeSuggest();
+  } else {
+    return false;
+  }
+  e.preventDefault();
+  return true;
+}
+
+function initSuggest() {
+  const ta = src();
+  const list = $('suggest');
+  ta.addEventListener('input', () => {
+    if (!sugg.busy) refreshSuggest();
+  });
+  ta.addEventListener('blur', closeSuggest);
+  // the caret moved away (or along) without typing
+  ta.addEventListener('click', () => { if (sugg.open) refreshSuggest(); });
+  ta.addEventListener('keyup', (e) => {
+    if (sugg.open && /^(ArrowLeft|ArrowRight|Home|End|PageUp|PageDown)$/.test(e.key)) refreshSuggest();
+  });
+  ta.addEventListener('scroll', placeSuggest, { passive: true });
+  // a press on the list must not take the focus from the text (which would close it)
+  list.addEventListener('mousedown', (e) => e.preventDefault());
+  list.addEventListener('click', (e) => {
+    const li = e.target.closest('li[role="option"]');
+    if (li) acceptSuggest(+li.id.slice('suggest-'.length));
+  });
+}
+
+// ---------------------------------------------------------------- broken links
+//
+// The relative links and images of a Markdown document that lead to no file of the branch,
+// and the '#anchors' to no heading of it, are counted in the status bar (linkassist.js); a
+// click there goes to the next one. Checked a moment after typing stops, not at every key.
+
+const linkCheck = { timer: 0, doc: null, headings: null, broken: [] };
+const docId = () => (state.loc ? draftKey(state.loc) : K.scratch);
+
+function scheduleLinkCheck() {
+  clearTimeout(linkCheck.timer);
+  if (!isMdDoc()) {
+    linkCheck.doc = null;
+    linkCheck.broken = [];
+    showBrokenLinks();
+    return;
+  }
+  linkCheck.timer = setTimeout(runLinkCheck, src().value.length > 200000 ? 2500 : 700);
+}
+
+function runLinkCheck() {
+  clearTimeout(linkCheck.timer);
+  if (!isMdDoc()) return;
+  const text = src().value;
+  const loc = state.loc;
+  // only a whole tree tells that a file is not there
+  const entries = loc && state.tree && state.tree.ref === loc.ref && !state.tree.truncated ? state.tree.entries : null;
+  try {
+    linkCheck.broken = brokenLinks(text, loc?.path ?? null, entries, { known: new Set(state.pending.keys()) });
+    linkCheck.headings = headingAnchors(text);
+    linkCheck.doc = docId();
+  } catch {
+    linkCheck.broken = [];
+    linkCheck.doc = null;
+  }
+  showBrokenLinks();
+  // the tree may still be on its way
+  if (loc && !state.tree) linkCheck.timer = setTimeout(runLinkCheck, 3000);
+}
+
+function showBrokenLinks() {
+  const b = $('brokenLinks');
+  const list = linkCheck.broken;
+  b.hidden = !list.length;
+  if (!list.length) return;
+  const n = list.length;
+  b.textContent = `${n} broken link${n > 1 ? 's' : ''}`;
+  const shown = list.slice(0, 8).map((l) => `line ${l.line + 1}: ${l.url}`).join('\n');
+  b.title = `Links and images that lead to no file of this branch, or to no heading of this file; click to go to the next.\n${shown}${n > 8 ? '\n…' : ''}`;
+}
+
+/** Selects the next broken link after the caret (from the top after the last one). */
+function nextBrokenLink() {
+  const list = linkCheck.broken;
+  if (!list.length) return;
+  const ta = src();
+  const text = ta.value;
+  const starts = [0];
+  for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) starts.push(i + 1);
+  // the URL on its line (the line's start if it is written otherwise there)
+  const where = (l) => {
+    const from = starts[l.line] ?? 0;
+    const end = l.line + 1 < starts.length ? starts[l.line + 1] - 1 : text.length;
+    const p = text.slice(from, end).indexOf(l.url);
+    return p < 0 ? { start: from, end: from } : { start: from + p, end: from + p + l.url.length };
+  };
+  const at = list.map((l) => ({ l, ...where(l) })).sort((x, y) => x.start - y.start);
+  const c = ta.selectionStart;
+  // after the caret, or at it unless it is the one already selected
+  const hit = at.find((x) => x.start > c || (x.start === c && ta.selectionEnd === c)) || at[0];
+  const pick = hit.l;
+  if (state.view === 'preview') setView(phone.matches ? 'edit' : 'split');
+  ta.focus();
+  ta.setSelectionRange(hit.start, hit.end);
+  const top = measureLines()[pick.line] ?? 0;
+  if (top < ta.scrollTop + 4 || top > ta.scrollTop + ta.clientHeight - 30) ta.scrollTop = Math.max(0, top - ta.clientHeight / 3);
+  updateStats();
+  const k = at.indexOf(hit) + 1;
+  status(`Broken link ${k} of ${list.length}, line ${pick.line + 1}: ${pick.why === 'anchor' ? `no heading here has the anchor of “${pick.url}”` : `no file “${pick.url}” in this branch`}.`, 'warn');
 }
 
 // ---------------------------------------------------------------- find and replace
@@ -1426,7 +1687,9 @@ function prepareMirror() {
     document.body.append(mirror);
   }
   const cs = getComputedStyle(ta);
-  for (const p of ['font', 'letterSpacing', 'paddingLeft', 'paddingRight', 'tabSize', 'whiteSpace', 'overflowWrap', 'wordBreak', 'lineHeight']) {
+  // the font property by property: with font-variant-ligatures set, the `font` shorthand
+  // reads as '' and the copy fell back to the page's size
+  for (const p of ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontVariantLigatures', 'letterSpacing', 'paddingLeft', 'paddingRight', 'tabSize', 'whiteSpace', 'overflowWrap', 'wordBreak', 'lineHeight']) {
     mirror.style[p] = cs[p];
   }
   mirror.style.width = `${ta.clientWidth}px`;
@@ -2965,6 +3228,8 @@ export async function boot() {
     drawSource();
   });
   initFind();
+  initSuggest();
+  $('brokenLinks').addEventListener('click', nextBrokenLink);
   $('previewScroll').addEventListener('scroll', () => syncFrom('preview'), { passive: true });
   $('preview').addEventListener('click', onPreviewClick);
   // an image that loads (or is swapped in) or a <details> that opens moves the blocks below

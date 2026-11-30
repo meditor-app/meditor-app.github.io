@@ -44,6 +44,13 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
     (`images/<document>-1.png`, or the dropped file's own name), its link goes in at the
     cursor, and it is committed with the document, in the same commit. Until then it is
     kept with the draft in this browser; delete the link and it is left out.
+  - **Links complete themselves**: after `](` (or `![…](`, `[name]: `, `<img src="`) the
+    repository's files are listed, relative to the document, directories first (images
+    first for an image); after `#` the anchors of the document's headings, or of another
+    document's if this browser has a draft of it. `↑` / `↓` choose, `Enter` or `Tab` (or a
+    click) takes one, `Esc` closes the list, `Ctrl+Space` opens it. The status bar counts
+    the links and images that lead to no file of the branch, or to no heading: click the
+    count to go to the next one.
   - `Ctrl+B` bold, `Ctrl+I` italic, `Ctrl+E` code, `Ctrl+K` link, `Ctrl+1/2/3` headings
   - `Enter` continues a list or a quote (on an empty item it ends the list);
     `Tab` / `Shift+Tab` indent and outdent

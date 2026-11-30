@@ -29,6 +29,7 @@ const SHELL = [
   'src/images.js',
   'src/drafts.js',
   'src/nav.js',
+  'src/linkassist.js',
   'icons/icon.svg',
   'icons/icon-192.png',
 ];
