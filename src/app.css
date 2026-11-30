@@ -476,6 +476,17 @@ a.minor:hover { color: var(--accent); }
 .diff .file { color: var(--ink-soft); display: block; font-weight: 600; border-bottom: 1px solid var(--rule-soft); margin-bottom: 2px; }
 .commitfiles { list-style: none; margin: -4px 0 0; padding: 0; font-size: 12px; color: var(--good); }
 .commitfiles li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the files a commit can take: the open one and the other drafts of the branch */
+.commitlist { border: 1px solid var(--rule-soft); border-radius: 8px; padding: 6px 10px 8px; margin: 0; min-width: 0; }
+.commitlist legend { padding: 0 4px; font-size: 12px; color: var(--ink-soft); }
+.commitlist ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.commitlist li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.commitlist label { display: flex; align-items: center; gap: 6px; flex: 1 1 12em; min-width: 0; overflow-wrap: anywhere; }
+.commitlist label .mono { font-size: 12px; }
+.commitlist .note { flex: 1 1 100%; padding-left: 22px; font-size: 12px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.commitlist .note:empty { display: none; }
+.commitlist .note.bad { color: var(--bad); }
+.commitlist .diff { flex: 1 1 100%; min-width: 0; }
 
 .toast {
   position: fixed;
@@ -617,7 +628,8 @@ a.minor:hover { color: var(--accent); }
   .recent .open { padding: 7px 8px; }
   .recent .forget { opacity: 1; min-width: 40px; justify-content: center; }
   .repolist li button { padding: 11px 12px; }
-  .toggle input[type="checkbox"], .choice input[type="radio"] { width: 20px; height: 20px; }
+  .toggle input[type="checkbox"], .choice input[type="radio"], .commitlist input[type="checkbox"] { width: 20px; height: 20px; }
+  .commitlist .note { padding-left: 26px; }
   #src, #srcHlText, input[type="text"], input[type="search"], input[type="password"], select, textarea,
   .dlg .field input, .dlg .field textarea, .choice input[type="text"], .branch select, .panehead select { font-size: 16px; }
 }
