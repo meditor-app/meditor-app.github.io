@@ -40,6 +40,7 @@
     <div class="group nav">
       <button id="openRepo" type="button" title="open a repository (Ctrl+O)">open…</button>
       <button id="toggleFiles" type="button" title="show / hide the file list" aria-pressed="true">files</button>
+      <button id="quickOpen" type="button" title="go to a file, or to a heading of this document (Ctrl+P)" aria-label="go to…" aria-keyshortcuts="Control+P"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.25" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M9.8 9.8 14 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span class="lbl">go to…</span></button>
     </div>
     <div class="fmtbar">
     <div class="group fmt" id="fmt">
@@ -321,6 +322,23 @@
       <button id="fileGo" class="primary">rename</button>
     </div>
   </form>
+</dialog>
+
+<!-- the quick switcher (Ctrl+P): the branch's files, or after # the document's headings -->
+<dialog id="quickDlg" class="dlg quick" aria-labelledby="quickTitle">
+  <div class="quickhead">
+    <h2 id="quickTitle" class="sr-only">Go to a file or a heading</h2>
+    <input id="quickInput" type="text" role="combobox" aria-labelledby="quickTitle" aria-controls="quickList"
+      aria-expanded="true" aria-autocomplete="list" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go"
+      placeholder="file name, or # heading">
+    <div class="group seg" role="group" aria-label="what to look for">
+      <button type="button" data-quick="file" aria-pressed="true" title="the files of the branch">files</button>
+      <button type="button" data-quick="heading" aria-pressed="false" title="the headings of this document (type # first)">headings</button>
+    </div>
+  </div>
+  <ul id="quickList" class="quicklist" role="listbox" aria-label="files"></ul>
+  <p id="quickNote" class="help quicknote" aria-live="polite"></p>
+  <p class="help quickkeys" aria-hidden="true"><kbd>↑</kbd> <kbd>↓</kbd> choose · <kbd>Enter</kbd> go · <kbd>Esc</kbd> close · <kbd>#</kbd> headings</p>
 </dialog>
 
 <div id="toast" class="toast" role="alert" hidden></div>

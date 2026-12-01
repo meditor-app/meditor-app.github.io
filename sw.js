@@ -31,6 +31,7 @@ const SHELL = [
   'src/nav.js',
   'src/linkassist.js',
   'src/jimbeamer.js',
+  'src/quickopen.js',
   'icons/icon.svg',
   'icons/icon-192.png',
 ];

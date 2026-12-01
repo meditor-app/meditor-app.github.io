@@ -54,6 +54,13 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   - `Ctrl+B` bold, `Ctrl+I` italic, `Ctrl+E` code, `Ctrl+K` link, `Ctrl+1/2/3` headings
   - `Enter` continues a list or a quote (on an empty item it ends the list);
     `Tab` / `Shift+Tab` indent and outdent
+  - **Go to a file or a heading** with *go to…* (`Ctrl+P`, `⌘P` on macOS): type some
+    letters of a file's name, in order but not necessarily together (`dset` finds
+    `docs/setup.md`), and `Enter` (or a click) opens it; the recent files come first. Start
+    with `#` (or `@`, or choose *headings*) to go to a heading of the open document instead:
+    the cursor goes to it, and both panels scroll there. `↑` / `↓` choose, `Esc` closes.
+    Files that are not text are left out; with no repository open, the recent files are
+    listed.
   - `Ctrl+F` finds in the source, `Ctrl+H` also replaces: `Enter` / `Shift+Enter` (or `F3`)
     for the next / previous match, toggles for matching case, whole words and regular
     expressions (`Alt+C`, `Alt+W`, `Alt+R`; the replacement may use `$1`); *replace all*
@@ -224,6 +231,7 @@ same files are what GitHub Pages serves.
 | `worker/relay.js` | the sign-in relay (Cloudflare Worker) |
 | `src/links.js` | the address fragment, GitHub URLs, relative links inside a document |
 | `src/edit.js` | the formatting commands, as pure functions on text + selection |
+| `src/quickopen.js` | the quick switcher (`Ctrl+P`): fuzzy matching of file names, and the outline |
 | `src/diff.js` | the line diff shown before committing, and the three-way merge |
 | `src/fork.js` | proposing a change through a fork: fork, branch, commit, pull request |
 | `src/ui.js` | everything on the page; the only module that touches the DOM |
