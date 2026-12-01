@@ -39,7 +39,8 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
 - **Edit** on the left, read on the right. The two panels scroll together (*sync scroll*);
   links between documents of the repository open in the editor, and images from the
   repository show, private ones included. Tick a task box in the rendered page and the
-  `[ ]` in the source ticks with it.
+  `[ ]` in the source ticks with it. Double-click a word in the rendered page and the cursor
+  goes to it in the source (on a phone, the source is shown).
   - **Paste or drop an image** into the source: it goes next to the document
     (`images/<document>-1.png`, or the dropped file's own name), its link goes in at the
     cursor, and it is committed with the document, in the same commit. Until then it is
@@ -231,6 +232,7 @@ same files are what GitHub Pages serves.
 | `worker/relay.js` | the sign-in relay (Cloudflare Worker) |
 | `src/links.js` | the address fragment, GitHub URLs, relative links inside a document |
 | `src/edit.js` | the formatting commands, as pure functions on text + selection |
+| `src/find.js` | find and replace, the keyboard shortcuts, and finding a word of the page in the source |
 | `src/quickopen.js` | the quick switcher (`Ctrl+P`): fuzzy matching of file names, and the outline |
 | `src/diff.js` | the line diff shown before committing, and the three-way merge |
 | `src/fork.js` | proposing a change through a fork: fork, branch, commit, pull request |

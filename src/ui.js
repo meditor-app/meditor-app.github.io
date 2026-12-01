@@ -17,6 +17,7 @@ import { lineDiff, merge3, findConflicts, theirsLabel } from './diff.js';
 import {
   findAll, matchFrom, matchBefore, replaceOne, replaceAll, escapeRegExp, MAX_MATCHES,
   anchorAfter, findShortcut, findOptionKey, shortcutText, commandHeld, quickOpenShortcut,
+  findWordInLines, wordOrdinal,
 } from './find.js';
 import { retokenize, rangesByLine, lineHtml, syntaxFor } from './mdsyntax.js';
 import { isMarkdown, isDeck, notTextKind, fileLanguage, newFilePath, MAX_TEXT_BYTES } from './filetypes.js';
@@ -1717,6 +1718,70 @@ function onPreviewClick(e) {
     const t = $('preview').querySelector(`[id="${CSS.escape(ID_PREFIX + bare)}"]`);
     if (t) t.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }
+}
+
+// A double-click in the rendered page puts the caret on the same place in the source: in
+// the block clicked (its data-line, up to the next block's), on the word clicked if it is
+// found there (find.js, findWordInLines), else at the block's start; the word is selected
+// there instead of on the page. A single click still follows links and ticks task boxes, and
+// a double-click on a link, a box or a button is theirs.
+function onPreviewDblClick(e) {
+  if (!(e.target instanceof Element) || e.target.closest('a[href], button, input, select, textarea, summary, label')) return;
+  const root = $('preview');
+  const block = e.target.closest('[data-line]:not(input)');
+  if (!block || !root.contains(block)) return;
+  const a = +block.dataset.line;
+  // the lines up to the next block that is not inside this one (a list item holds its sub-items)
+  let b = Infinity;
+  for (const el of root.querySelectorAll('[data-line]:not(input)')) {
+    const l = +el.dataset.line;
+    if (l > a && l < b && !block.contains(el)) b = l;
+  }
+  // the word double-clicked, and which of its occurrences in the block it is
+  const s = getSelection();
+  let word = '';
+  let ordinal = 0;
+  let wordTop = null;
+  if (s.rangeCount && block.contains(s.anchorNode)) {
+    const raw = s.toString();
+    const w = raw.trim();
+    if (w && !/\s/.test(w) && w.length <= 100) {
+      word = w;
+      const r = s.getRangeAt(0);
+      const before = document.createRange();
+      before.selectNodeContents(block);
+      before.setEnd(r.startContainer, r.startOffset);
+      ordinal = wordOrdinal(block.textContent, word, before.toString().length + raw.length - raw.trimStart().length);
+      const rect = r.getBoundingClientRect();
+      if (rect.height) wordTop = rect.top;
+    }
+  }
+  const ta = src();
+  const text = ta.value;
+  const hit = word ? findWordInLines(text, a, b, word, ordinal) : null;
+  let start = hit ? hit.start : 0;
+  if (!hit) for (let k = 0; k < a && start >= 0; k++) start = text.indexOf('\n', start) + 1 || -1;
+  if (start < 0) return;
+  const end = hit ? hit.end : start;
+  // where the place is on screen now, to bring the source level with it
+  const pv = $('previewScroll');
+  const y = (wordTop ?? block.getBoundingClientRect().top) - pv.getBoundingClientRect().top;
+  // only the page is shown (a phone shows one panel at a time): the source instead
+  if (state.view === 'preview') setView(phone.matches ? 'edit' : 'split');
+  s.removeAllRanges();
+  ta.focus({ preventScroll: true });
+  ta.setSelectionRange(start, end);
+  if (state.view === 'split') {
+    // the rendered page stays where it is: sync scroll is held off while the source moves
+    syncSource = 'preview';
+    syncLock = performance.now() + 200;
+    const { top, bottom } = caretBox(start);
+    const off = Math.min(Math.max(0, y), Math.max(0, ta.clientHeight - (bottom - top) - 8));
+    ta.scrollTop = Math.max(0, top - off);
+  } else {
+    keepCaretInView();
+  }
+  updateStats();
 }
 
 // ---------------------------------------------------------------- scroll sync
@@ -3511,6 +3576,7 @@ export async function boot() {
   $('brokenLinks').addEventListener('click', nextBrokenLink);
   $('previewScroll').addEventListener('scroll', () => syncFrom('preview'), { passive: true });
   $('preview').addEventListener('click', onPreviewClick);
+  $('preview').addEventListener('dblclick', onPreviewDblClick);
   // an image that loads (or is swapped in) or a <details> that opens moves the blocks below
   // it; neither event bubbles, so they are caught on the way down (#31)
   const moved = () => { previewBlocks = null; };

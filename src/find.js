@@ -5,6 +5,8 @@
 // and only whole words. Replacements in regular-expression mode may use $1, $<name>, $&
 // and \n, \t as in most editors.
 
+import { decodeEntities } from './markdown.js';
+
 /** @typedef {{caseSensitive?: boolean, wholeWord?: boolean, regex?: boolean}} FindOptions */
 /** @typedef {{start: number, end: number}} Match */
 
@@ -176,6 +178,118 @@ export function replaceAll(text, query, template, opts = {}) {
  */
 export function anchorAfter(r, match) {
   return match.end > match.start ? r.end : advance(r.text, r.end);
+}
+
+// ---------------------------------------------------------------- a word of the page in the source
+//
+// A double-click in the rendered page puts the caret on the same word in the source: the
+// block clicked says which lines (its data-line, and the next block's), and the word, which
+// of its occurrences there. The source has markup the page does not show — `**word**`,
+// `[word](word.md)`, `&eacute;` — so the word is looked for in what the lines show, roughly
+// (see shown), and its place mapped back to the source.
+
+const ENTITY_AT = /&(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});/y;
+const TAG_AT = /<\/?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?\/?>/y;
+const AUTOLINK_AT = /<(?:[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]*|[^\s<>@]+@[^\s<>]+)>/y;
+const IMAGE_AT = /!\[[^\]\n]*\]\([^)\n]*\)/y;
+const DEST_AT = /\]\([^)\n]*\)|\]\[[^\]\n]*\]/y; // a link's destination, or its reference label
+const ESCAPED = /[!-/:-@[-`{-~]/;
+
+const sticky = (re, s, i) => {
+  re.lastIndex = i;
+  const m = re.exec(s);
+  return m ? m[0] : null;
+};
+
+/**
+ * Roughly the text `src` shows when rendered: entities decoded, backslash escapes undone,
+ * HTML tags, images and links' destinations left out (the markup characters stay: words are
+ * matched whole, so `**word**` still holds `word`). `from[i]` and `to[i]` are where the
+ * source of shown character i starts and ends.
+ */
+export function shown(src) {
+  let text = '';
+  const from = [];
+  const to = [];
+  const put = (s, a, b) => {
+    for (const c of s) {
+      text += c;
+      for (let k = 0; k < c.length; k++) {
+        from.push(a);
+        to.push(b);
+      }
+    }
+  };
+  for (let i = 0; i < src.length;) {
+    const c = src[i];
+    let m;
+    if (c === '\\' && ESCAPED.test(src[i + 1] ?? '')) {
+      put(src[i + 1], i + 1, i + 2);
+      i += 2;
+    } else if (c === '&' && (m = sticky(ENTITY_AT, src, i))) {
+      put(decodeEntities(m), i, i + m.length);
+      i += m.length;
+    } else if (c === '<' && (m = sticky(AUTOLINK_AT, src, i))) {
+      // shown as its URL
+      for (let k = 1; k < m.length - 1; k++) put(m[k], i + k, i + k + 1);
+      i += m.length;
+    } else if (c === '<' && (m = sticky(TAG_AT, src, i))) {
+      i += m.length;
+    } else if (c === '!' && (m = sticky(IMAGE_AT, src, i))) {
+      i += m.length;
+    } else if (c === ']' && (m = sticky(DEST_AT, src, i))) {
+      i += m.length;
+    } else {
+      put(c, i, i + 1);
+      i++;
+    }
+  }
+  return { text, from, to };
+}
+
+/** Where `word` occurs in `text`, as a whole word if it starts (ends) with a letter or digit. */
+export function wordStarts(text, word, caseSensitive = true) {
+  if (!word) return [];
+  const edge = /^[\p{L}\p{N}]/u;
+  const before = edge.test(word) ? '(?<![\\p{L}\\p{N}\\p{M}])' : '';
+  const after = edge.test([...word].pop()) ? '(?![\\p{L}\\p{N}\\p{M}])' : '';
+  const re = new RegExp(before + escapeRegExp(word) + after, caseSensitive ? 'gu' : 'giu');
+  return [...text.matchAll(re)].map((m) => m.index);
+}
+
+/**
+ * Which occurrence of `word` in `text` (0 for the first) is the one at `offset` (where a
+ * double-click selected it): the number of occurrences that end at or before it.
+ */
+export function wordOrdinal(text, word, offset) {
+  return wordStarts(text, word).filter((p) => p + word.length <= offset).length;
+}
+
+/**
+ * The place of `word` in lines `a` up to (not including) `b` of `text` (0-based; `b` past the
+ * last line means to the end), as offsets in `text`: its `ordinal`th occurrence among those
+ * the lines show, else the first. Looked for in what the lines show (see shown), then in the
+ * lines as written (in code, `&amp;` is shown as is), then ignoring case. Null when it is
+ * not there, or `word` is empty.
+ * @returns {{start: number, end: number} | null}
+ */
+export function findWordInLines(text, a, b, word, ordinal = 0) {
+  if (!word) return null;
+  const starts = [0];
+  for (let i = text.indexOf('\n'); i >= 0 && starts.length <= b; i = text.indexOf('\n', i + 1)) starts.push(i + 1);
+  if (a >= starts.length) return null;
+  const lo = starts[a];
+  const hi = b < starts.length ? starts[b] : text.length;
+  const part = text.slice(lo, hi);
+  const vis = shown(part);
+  const pick = (hits) => hits[ordinal] ?? hits[0];
+  for (const cs of [true, false]) {
+    const v = pick(wordStarts(vis.text, word, cs));
+    if (v !== undefined) return { start: lo + vis.from[v], end: lo + vis.to[v + word.length - 1] };
+    const r = pick(wordStarts(part, word, cs));
+    if (r !== undefined) return { start: lo + r, end: lo + r + word.length };
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------- keyboard shortcuts

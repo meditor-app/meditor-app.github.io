@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   compile, findAll, matchFrom, matchBefore, expand, replaceOne, replaceAll, MAX_MATCHES,
   anchorAfter, findShortcut, findOptionKey, shortcutText, commandHeld, quickOpenShortcut,
+  shown, wordStarts, wordOrdinal, findWordInLines,
 } from '../src/find.js';
 
 const spans = (text, r) => r.matches.map((m) => text.slice(m.start, m.end));
@@ -245,4 +246,76 @@ test('Ctrl+P (⌘P) opens the quick switcher; AltGr, Shift and Alt do not', () =
   assert.equal(quickOpenShortcut(k('з', 'KeyP', { ctrlKey: true }), false), true);
   assert.equal(quickOpenShortcut(k('p', 'KeyR', { ctrlKey: true }), false), true);
   assert.equal(quickOpenShortcut(k('l', 'KeyP', { ctrlKey: true }), false), false);
+});
+
+test('what a line shows: entities, escapes, tags, images and destinations', () => {
+  const s = 'caf&eacute; \\*x\\* <b>bold</b> ![alt](a.png) [link](word.md) <https://x.y>';
+  const v = shown(s);
+  assert.equal(v.text, 'café *x* bold  [link https://x.y');
+  // each shown character maps back to its source
+  const i = v.text.indexOf('é');
+  assert.equal(s.slice(v.from[i], v.to[i]), '&eacute;');
+  const j = v.text.indexOf('*');
+  assert.equal(s.slice(v.from[j], v.to[j]), '*');
+  assert.equal(s[v.from[j] - 1], '\\');
+  const u = v.text.indexOf('https');
+  assert.equal(s.slice(v.from[u], v.from[u] + 5), 'https');
+});
+
+test('whole words, and which occurrence was clicked', () => {
+  assert.deepEqual(wordStarts('cat concat cat_ **cat** cats', 'cat'), [0, 11, 18]);
+  assert.deepEqual(wordStarts('Čas čas', 'čas'), [4]);
+  assert.deepEqual(wordStarts('Čas čas', 'čas', false), [0, 4]);
+  assert.deepEqual(wordStarts('a (b) (b)', '(b)'), [2, 6]); // no word edges to check
+  assert.deepEqual(wordStarts('x', ''), []);
+  const t = 'the cat saw the other cat';
+  assert.equal(wordOrdinal(t, 'cat', 4), 0);
+  assert.equal(wordOrdinal(t, 'cat', 22), 1);
+  assert.equal(wordOrdinal(t, 'cat', 23), 1); // inside it
+  assert.equal(wordOrdinal(t, 'the', 12), 1);
+});
+
+test('a double-clicked word is found in its block’s lines, through the markup', () => {
+  const text = [
+    '# Title', // 0
+    '',
+    'Some **bold** text and a [link](link.md) to the link.', // 2
+    'A second line with café, &eacute;t&eacute; and bold.', // 3
+    '',
+    'Another paragraph with bold.', // 5
+  ].join('\n');
+  const at = (r) => (r ? text.slice(r.start, r.end) : null);
+  const line = (r) => text.slice(0, r.start).split('\n').length - 1;
+  // inside **…**
+  let r = findWordInLines(text, 2, 5, 'bold');
+  assert.equal(at(r), 'bold');
+  assert.equal(line(r), 2);
+  // the second rendered 'bold' of the block is on its second line, not the next block's
+  r = findWordInLines(text, 2, 5, 'bold', 1);
+  assert.equal(at(r), 'bold');
+  assert.equal(line(r), 3);
+  // an ordinal past the end: the first one
+  assert.equal(line(findWordInLines(text, 2, 5, 'bold', 7)), 2);
+  // the link's text, not its destination: 'link' is shown twice (text, and 'the link')
+  r = findWordInLines(text, 2, 5, 'link', 1);
+  assert.equal(text.slice(r.start - 4, r.end), 'the link');
+  // an entity: the word as shown, the selection over its source
+  assert.equal(at(findWordInLines(text, 2, 5, 'été')), '&eacute;t&eacute;');
+  assert.equal(at(findWordInLines(text, 2, 5, 'café')), 'café');
+  // not in the block
+  assert.equal(findWordInLines(text, 2, 5, 'paragraph'), null);
+  assert.equal(line(findWordInLines(text, 5, 99, 'paragraph')), 5);
+  assert.equal(findWordInLines(text, 2, 5, ''), null);
+  assert.equal(findWordInLines(text, 40, 50, 'x'), null);
+  // case differs (a CSS text-transform, say): still found
+  assert.equal(at(findWordInLines(text, 0, 1, 'TITLE')), 'Title');
+});
+
+test('in code, the word is found as written', () => {
+  const text = '```html\n<p>a &amp; b</p>\n```\n';
+  // shown would decode &amp; and drop <p>; the code block shows them as they are
+  const r = findWordInLines(text, 0, 3, 'amp');
+  assert.equal(text.slice(r.start, r.end), 'amp');
+  const p = findWordInLines(text, 0, 3, 'p');
+  assert.equal(text.slice(p.start - 1, p.end + 1), '<p>');
 });
