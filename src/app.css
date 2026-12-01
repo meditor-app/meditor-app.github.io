@@ -185,6 +185,8 @@ a { color: var(--link); }
 .seg button:last-child { border-radius: 0 6px 6px 0; }
 .seg button[aria-checked="true"] { background: var(--ink); color: var(--plate); border-color: var(--ink); position: relative; }
 #toggleFiles[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.toolbar button { white-space: nowrap; }
+#quickOpen .ico { width: 13px; height: 13px; flex: none; }
 
 /* ---- workspace ----------------------------------------------------------- */
 
@@ -508,6 +510,48 @@ a.minor:hover { color: var(--accent); }
 .diff .del { color: var(--bad); display: block; }
 .diff .gap { color: var(--ink-faint); display: block; }
 .diff .file { color: var(--ink-soft); display: block; font-weight: 600; border-bottom: 1px solid var(--rule-soft); margin-bottom: 2px; }
+
+/* the quick switcher (Ctrl+P): near the top, like a command palette, the list below the field */
+.dlg.quick { width: min(620px, calc(100vw - 24px)); margin: 12vh auto auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; max-height: min(70vh, calc(var(--vvh, 100dvh) - 24px)); overflow: hidden; }
+.dlg.quick:not([open]) { display: none; }
+.quickhead { display: flex; gap: 6px; align-items: center; }
+.quickhead input { flex: 1 1 auto; font-size: 14px; min-height: 32px; }
+.quick .seg button { min-height: 32px; padding: 2px 9px; font-size: 12px; }
+.quick .seg button[aria-pressed="true"] { background: var(--ink); color: var(--plate); border-color: var(--ink); position: relative; }
+.quicklist { list-style: none; margin: 0; padding: 3px; overflow: auto; flex: 1 1 auto; min-height: 0; background: var(--plate); border: 1px solid var(--rule-soft); border-radius: 8px; }
+.quicklist:empty { display: none; }
+.quicklist li { display: flex; align-items: baseline; gap: 10px; padding: 4px 8px; border-radius: 5px; cursor: pointer; white-space: nowrap; min-width: 0; }
+.quicklist li:hover { background: var(--panel); }
+.quicklist li[aria-selected="true"] { background: var(--accent-soft); }
+.quicklist .nm { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
+.quicklist .file .nm { font-weight: 600; }
+.quicklist .file.txt .nm { font-weight: 400; }
+.quicklist .detail { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink-faint); font-size: 12px; }
+.quicklist .heading .detail { flex: 0 0 auto; margin-left: auto; font-variant-numeric: tabular-nums; }
+.quicklist .tag { flex: none; font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-faint); }
+.quicklist .current .nm::after { content: " (open)"; font-weight: 400; color: var(--ink-faint); }
+.quicklist mark { background: none; color: var(--accent); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+.quicklist .heading.lv1 .nm { font-weight: 600; }
+.quicklist .heading.lv2 { padding-left: 22px; }
+.quicklist .heading.lv3 { padding-left: 36px; }
+.quicklist .heading.lv4 { padding-left: 50px; }
+.quicklist .heading.lv5 { padding-left: 64px; }
+.quicklist .heading.lv6 { padding-left: 78px; }
+.quicknote { margin: 0 !important; padding: 0 4px; }
+.quickkeys { margin: 0 !important; padding: 0 4px; }
+.quickkeys kbd { font: 11px var(--mono); border: 1px solid var(--rule); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: var(--plate); color: var(--ink-soft); }
+@media (max-width: 640px) {
+  /* a phone: at the top, above the keyboard; rows a finger can hit */
+  .dlg.quick { margin-top: 8px; max-height: calc(var(--vvh, 100dvh) - 16px); }
+  .quicklist li { padding: 9px 10px; flex-wrap: wrap; row-gap: 0; }
+  .quicklist .heading.lv2 { padding-left: 20px; }
+  .quicklist .heading.lv3, .quicklist .heading.lv4, .quicklist .heading.lv5, .quicklist .heading.lv6 { padding-left: 32px; }
+  .quickkeys { display: none; }
+}
+@media (pointer: coarse) {
+  .quickhead input { font-size: 16px; }
+  .quickkeys { display: none; }
+}
 .commitfiles { list-style: none; margin: -4px 0 0; padding: 0; font-size: 12px; color: var(--good); }
 .commitfiles li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* the files a commit can take: the open one and the other drafts of the branch */
@@ -959,6 +1003,12 @@ a.minor:hover { color: var(--accent); }
 }
 
 @media (max-width: 640px) {
+  /* go to…: its magnifier alone, so that the first toolbar row still fits a phone */
+  #quickOpen .lbl { display: none; }
+  #quickOpen { min-width: 40px; justify-content: center; }
+}
+@media (max-width: 400px) {
+  .toolbar .nav button, .toolbar .acts button { padding-left: 8px; padding-right: 8px; }
   .seg button[data-view="split"] { display: none; }
   .ghlink { display: none; } /* meditor's own source: room for the account instead */
   .previewpane .panehead .toggle { display: none; } /* sync scroll: one panel has nothing to keep in step */

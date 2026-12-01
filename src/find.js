@@ -184,7 +184,7 @@ export function anchorAfter(r, match) {
 //   find: Ctrl+F (⌘F on macOS); replace: Ctrl+H or Ctrl+Alt+F (⌥⌘F; Ctrl+H deletes backward
 //   on macOS, and ⌘H hides the browser); options: Alt+C, Alt+W, Alt+R (⌃⌥C, ⌃⌥W, ⌃⌥R on
 //   macOS, where browsers take ⌥⌘C, ⌥⌘W, ⌥⌘R for themselves: Safari's ⌥⌘W closes the other
-//   tabs; they are still taken when the page gets them).
+//   tabs; they are still taken when the page gets them); the quick switcher: Ctrl+P (⌘P).
 // AltGr types characters, and Windows reports it as Ctrl+Alt: Czech AltGr+F is '['. Option
 // on macOS types characters too (Polish Option+C is 'ć'). So off macOS a shortcut is the
 // letter the key types, or on a layout without Latin letters (Russian 'а' on KeyF) the
@@ -228,6 +228,15 @@ export function findShortcut(e, mac) {
   const l = keyLetter(e, mac);
   if (!e.altKey) return l === 'f' ? 'find' : !mac && l === 'h' ? 'replace' : null;
   return l === 'f' ? 'replace' : null;
+}
+
+/**
+ * Whether a key opens the quick switcher: Ctrl+P (⌘P on macOS), which would else print.
+ * Not with Shift or Alt (nor AltGr, which Windows reports as Ctrl+Alt).
+ */
+export function quickOpenShortcut(e, mac) {
+  if (e.altGraph || e.shiftKey || e.altKey || !commandHeld(e, mac)) return false;
+  return keyLetter(e, mac) === 'p';
 }
 
 const OPTION_KEYS = { c: 'caseSensitive', w: 'wholeWord', r: 'regex' };

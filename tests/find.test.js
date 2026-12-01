@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   compile, findAll, matchFrom, matchBefore, expand, replaceOne, replaceAll, MAX_MATCHES,
-  anchorAfter, findShortcut, findOptionKey, shortcutText, commandHeld,
+  anchorAfter, findShortcut, findOptionKey, shortcutText, commandHeld, quickOpenShortcut,
 } from '../src/find.js';
 
 const spans = (text, r) => r.matches.map((m) => text.slice(m.start, m.end));
@@ -223,4 +223,26 @@ test('tooltips name the shortcuts of the platform', () => {
   assert.equal(shortcutText('replace (Ctrl+H, Ctrl+Alt+F)', true), 'replace (⌥⌘F)');
   assert.equal(shortcutText('match case (Alt+C)', true), 'match case (⌃⌥C)');
   assert.equal(shortcutText('every match; Ctrl+Z undoes it (Ctrl+Enter)', true), 'every match; ⌘Z undoes it (⌘Enter)');
+  assert.equal(shortcutText('go to a file or a heading (Ctrl+P)', true), 'go to a file or a heading (⌘P)');
+});
+
+test('Ctrl+P (⌘P) opens the quick switcher; AltGr, Shift and Alt do not', () => {
+  const k = (key, code, mods = {}) => ({
+    key, code, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...mods,
+  });
+  assert.equal(quickOpenShortcut(k('p', 'KeyP', { ctrlKey: true }), false), true);
+  assert.equal(quickOpenShortcut(k('P', 'KeyP', { ctrlKey: true }), false), true); // Caps Lock
+  assert.equal(quickOpenShortcut(k('p', 'KeyP', { metaKey: true }), true), true);
+  assert.equal(quickOpenShortcut(k('p', 'KeyP', { ctrlKey: true }), true), false); // ⌃P moves up on macOS
+  assert.equal(quickOpenShortcut(k('p', 'KeyP', { metaKey: true }), false), false);
+  assert.equal(quickOpenShortcut(k('P', 'KeyP', { ctrlKey: true, shiftKey: true }), false), false);
+  assert.equal(quickOpenShortcut(k('p', 'KeyP'), false), false);
+  // AltGr types characters (Windows says Ctrl+Alt): never taken, nor with AltGraph known
+  assert.equal(quickOpenShortcut(k('§', 'KeyP', { ctrlKey: true, altKey: true }), false), false);
+  assert.equal(quickOpenShortcut(k('p', 'KeyP', { ctrlKey: true, altKey: true }), false), false);
+  assert.equal(quickOpenShortcut(k('p', 'KeyP', { ctrlKey: true, altGraph: true }), false), false);
+  // a Russian layout: 'з' on KeyP is Ctrl+P; Dvorak's 'p' is where KeyR is
+  assert.equal(quickOpenShortcut(k('з', 'KeyP', { ctrlKey: true }), false), true);
+  assert.equal(quickOpenShortcut(k('p', 'KeyR', { ctrlKey: true }), false), true);
+  assert.equal(quickOpenShortcut(k('l', 'KeyP', { ctrlKey: true }), false), false);
 });
