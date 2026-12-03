@@ -85,6 +85,9 @@ export const MINE = 'mine';
 /** The label of GitHub's side of a conflict: its version (blob sha), shortened. */
 export const theirsLabel = (sha) => (sha ? `GitHub (${String(sha).slice(0, 7)})` : 'GitHub');
 
+/** The label of another device's draft in a conflict ("draft from Firefox on Android"). */
+export const draftLabel = (device) => `draft from ${String(device || 'another device').replace(/[^\p{L}\p{N} ._()-]/gu, '').trim().slice(0, 60) || 'another device'}`;
+
 /** Lines with their '\n' (the last one may have none); '' has none. */
 function splitLines(t) {
   const out = [];
@@ -235,13 +238,14 @@ const sameLines = (x, y) => x.length === y.length && x.every((l, k) => l === y[k
 /**
  * Merges the changes `mine` and `theirs` each made to `base`.
  * @param {string} base @param {string} mine @param {string} theirs
- * @param {{theirsSha?: string|null}} [opts] GitHub's version, for its conflict label
+ * @param {{theirsSha?: string|null, theirsLabel?: string}} [opts] GitHub's version, for its
+ *   conflict label; or the label itself (another device's draft: `draftLabel`)
  * @returns {{text: string, conflicts: {line: number, base: string, mine: string, theirs: string}[]}}
  *   the merged text, and the conflicts written into it (`line`: its `<<<<<<<` line, from 0).
  *   The text has the line endings of `mine` (CRLF if most of its lines end so).
  */
 export function merge3(base, mine, theirs, opts = {}) {
-  const label = theirsLabel(opts.theirsSha);
+  const label = opts.theirsLabel || theirsLabel(opts.theirsSha);
   const crlf = (mine.match(/\r\n/g) || []).length * 2 > (mine.match(/\n/g) || []).length;
   const lf = (t) => t.replace(/\r\n?/g, '\n');
   const O = splitLines(lf(base));
@@ -312,12 +316,12 @@ export function merge3(base, mine, theirs, opts = {}) {
 
 /**
  * The conflicts merge3 wrote into `text` that are still there, as [start, end) offsets: from
- * a `<<<<<<< mine` line to the end of the `>>>>>>> GitHub …` line that closes it (or a marker
+ * a `<<<<<<< mine` line to the end of the `>>>>>>> GitHub …` (or `>>>>>>> draft from …`) line that closes it (or a marker
  * line alone, when the rest of its block is gone).
  */
 export function findConflicts(text) {
   const out = [];
-  const re = /^(?:<<<<<<< mine|>>>>>>> GitHub(?: \([0-9a-f]{1,40}\))?)\r?$/gm;
+  const re = /^(?:<<<<<<< mine|>>>>>>> (?:GitHub(?: \([0-9a-f]{1,40}\))?|draft from [^\r\n]{1,60}))\r?$/gm;
   const lineEnd = (i) => { const e = text.indexOf('\n', i); return e < 0 ? text.length : e; };
   let open = -1;
   for (let m; (m = re.exec(text));) {

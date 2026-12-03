@@ -130,6 +130,12 @@ export const isSafePath = (s) => typeof s === 'string' && s !== '' && !s.split('
 /** A branch, tag or commit; branch names hold '/', so the same rule as paths. */
 export const isSafeRef = isSafePath;
 
+/**
+ * A ref that a draft backup may write: refs/meditor/drafts/<device>, or the branch
+ * meditor-drafts/<device> (see backup.js). No other ref, so never one of the real branches.
+ */
+export const isBackupRef = (s) => typeof s === 'string' && /^refs\/(?:meditor\/drafts|heads\/meditor-drafts)\/[a-z0-9]{8,40}$/.test(s);
+
 const refuse = (what, s) => new GitHubError(400, `${JSON.stringify(String(s))} is not a valid ${what}.`);
 
 /** The API's address of a repository, refusing names that are not GitHub's. */
@@ -485,6 +491,82 @@ export class GitHub {
     return { number: pr.number, html_url: pr.html_url };
   }
 
+  // ------------------------------------------------------------ draft backups (backup.js)
+  //
+  // A backup is a commit of its own history on a ref of the device's: outside refs/heads/
+  // (refs/meditor/drafts/<device>), or on the branch meditor-drafts/<device> where GitHub
+  // refuses that. These methods write to no other ref (isBackupRef), so a backup can never
+  // move one of the repository's real branches.
+
+  /** The refs whose names start with `prefix` (without 'refs/'), as {ref, sha}. */
+  async matchingRefs(owner, name, prefix) {
+    const list = await this.request('GET', `${repoUrl(owner, name)}/git/matching-refs/${enc(prefix, 'ref')}`);
+    return (Array.isArray(list) ? list : [])
+      .filter((r) => typeof r?.ref === 'string' && typeof r.object?.sha === 'string')
+      .map((r) => ({ ref: r.ref, sha: r.object.sha }));
+  }
+
+  /** The commit the ref `ref` ('refs/…') points at, or null. */
+  async refSha(owner, name, ref) {
+    if (!isBackupRef(ref)) throw refuse('backup ref', ref);
+    const list = await this.matchingRefs(owner, name, ref.slice(5));
+    return list.find((r) => r.ref === ref)?.sha ?? null;
+  }
+
+  /**
+   * A commit with exactly the files `files` ({path, sha, content?}: `content`, base64, is
+   * uploaded first; without it the blob `sha` must be in the repository already), on top of
+   * `parent` (null: the first, with no parent), and the backup ref `ref` moved to it: created
+   * when `parent` is null, else moved only if it is still at `parent` (no force). A ref that
+   * moved meanwhile (or was created meanwhile) is refused with `body.moved`.
+   * @returns {Promise<{sha: string, blobs: Record<string, string>}>} the commit, and the blob at each path
+   */
+  async writeSnapshot(owner, name, ref, { message, files, parent }) {
+    const R = `${repoUrl(owner, name)}/git`;
+    if (!isBackupRef(ref)) throw refuse('backup ref', ref);
+    if (!files?.length) throw new Error('Nothing to back up.');
+    const tree = [];
+    const blobs = {};
+    for (const f of files) {
+      if (!isSafePath(f.path)) throw refuse('path in the repository', f.path);
+      let sha = f.sha;
+      if (f.content !== undefined) sha = (await this.request('POST', `${R}/blobs`, { body: { content: f.content, encoding: 'base64' } })).sha;
+      blobs[f.path] = sha;
+      tree.push({ path: f.path, mode: '100644', type: 'blob', sha });
+    }
+    const t = await this.request('POST', `${R}/trees`, { body: { tree } });
+    const commit = await this.request('POST', `${R}/commits`, { body: { message, tree: t.sha, parents: parent ? [parent] : [] } });
+    try {
+      if (parent) await this.request('PATCH', `${R}/refs/${enc(ref.slice(5), 'ref')}`, { body: { sha: commit.sha, force: false } });
+      else await this.request('POST', `${R}/refs`, { body: { ref, sha: commit.sha } });
+    } catch (e) {
+      const msg = e.body?.message || '';
+      if ((e.status === 422 || e.status === 409) && /fast.forward|already exists/i.test(msg)) {
+        throw new GitHubError(409, 'The backup was written from somewhere else meanwhile.', { moved: true });
+      }
+      // GitHub would not create a ref by that name (e.g. outside refs/heads/)
+      if (e.status === 422 && !parent) e.body = { ...(e.body || {}), refRefused: true };
+      throw e;
+    }
+    return { sha: commit.sha, blobs };
+  }
+
+  /** Deletes a backup ref; one that is not there (any more) is no error. */
+  async deleteBackupRef(owner, name, ref) {
+    if (!isBackupRef(ref)) throw refuse('backup ref', ref);
+    try {
+      await this.request('DELETE', `${repoUrl(owner, name)}/git/refs/${enc(ref.slice(5), 'ref')}`);
+    } catch (e) {
+      if (e.status !== 404 && !(e.status === 422 && /does not exist/i.test(e.body?.message || ''))) throw e;
+    }
+  }
+
+  /** A blob's bytes, by its sha (a pasted image kept in a backup). */
+  async blobBytes(owner, name, sha) {
+    if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(sha || '')) throw new GitHubError(400, `${sha} is not a blob sha`);
+    return base64ToBytes((await this.request('GET', `${repoUrl(owner, name)}/git/blobs/${sha}`)).content || '');
+  }
+
   /** Markdown rendered by GitHub itself: exact, but one request per render. */
   renderMarkdown(text, context) {
     return this.request('POST', '/markdown', { body: { text, mode: 'gfm', context }, accept: 'text/html', raw: 'text' });
@@ -530,6 +612,8 @@ function slimRepo(r) {
     name: r.name,
     full: r.full_name,
     private: !!r.private,
+    // 'public', 'private' or 'internal' (an enterprise's: private, but everyone in it can read it)
+    visibility: ['public', 'private', 'internal'].includes(r.visibility) ? r.visibility : r.private ? 'private' : 'public',
     defaultBranch: r.default_branch,
     canPush: !!r.permissions?.push,
     // for a fork, the repository it was forked from ("owner/name")
