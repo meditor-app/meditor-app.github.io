@@ -86,6 +86,9 @@
         <div class="repoline">
           <a id="repoName" class="reponame" target="_blank" rel="noopener"></a>
           <span id="repoBadge" class="badge" hidden></span>
+          <span class="spacer"></span>
+          <!-- drafts kept in this browser only, or backed up to GitHub (ui.js, "backups") -->
+          <button id="backupBtn" type="button" class="backupstate" hidden>drafts</button>
         </div>
         <label class="branch" id="branchBox" hidden>branch
           <select id="branch" title="branch"></select>
@@ -320,6 +323,32 @@
       <span class="spacer"></span>
       <button type="button" data-close>cancel</button>
       <button id="fileGo" class="primary">rename</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="backupDlg" class="dlg">
+  <form method="dialog" id="backupForm">
+    <h2>Back up drafts to GitHub</h2>
+    <label class="toggle backupon"><input type="checkbox" id="backupOn"> <span>back up the drafts of <b id="backupRepo" class="mono"></b> in this browser to GitHub</span></label>
+    <p id="backupWhat" class="help"></p>
+    <div id="backupOff" class="backupoff" hidden>
+      <p>Backups are off. Delete this browser’s backup of the drafts from GitHub too?</p>
+      <p class="actions"><button type="button" id="backupKeep">keep it on GitHub</button><button type="button" id="backupDelete" class="danger">delete it from GitHub</button></p>
+    </div>
+    <label class="field">this browser’s name, as other devices show it
+      <input id="deviceName" type="text" autocomplete="off" spellcheck="false" maxlength="60">
+    </label>
+    <p id="backupState" class="help"></p>
+    <section id="backupOthers" class="backupothers" hidden>
+      <h3>drafts on other devices</h3>
+      <p id="backupOthersNote" class="help"></p>
+      <ul id="backupDevices" class="devices"></ul>
+    </section>
+    <p id="backupError" class="error" hidden></p>
+    <div class="actions">
+      <span class="spacer"></span>
+      <button type="button" data-close>close</button>
     </div>
   </form>
 </dialog>

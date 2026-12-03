@@ -118,6 +118,35 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   lines the text gets a conflict, `<<<<<<< mine` … `=======` … `>>>>>>> GitHub (1a2b3c4)`.
   The banner counts the conflicts and *next conflict* selects one; meditor commits only once
   none is left. (*Ctrl+Z* undoes the merge.)
+- **Backups on GitHub** (optional, per repository, off until you turn it on): drafts live in
+  this browser only, so a lost or wiped computer loses them. *back up drafts…* at the top of
+  the file list (offered for repositories you can push to; the first draft of a repository
+  suggests it once) turns on backups of that repository's drafts in this browser. What is
+  written, and where:
+  - one ref per browser and repository, `refs/meditor/drafts/<id>` — not a branch, so
+    github.com lists it nowhere and nothing runs on it. `<id>` is a random name of this
+    browser (not of your account); the dialog shows it, and lets you name the browser
+    ("Chrome on Linux" by default). Should GitHub refuse such a ref, the branch
+    `meditor-drafts/<id>` is used instead, and the dialog says so. Your branches are never
+    touched.
+  - each backup is a commit on that ref, on top of the previous one, holding
+    `manifest.json` (the browser's id and name, and per draft its branch, path, the version of
+    the file it was made on and when), the text of each draft of the repository (all
+    branches) as `drafts/<blob sha>`, and the images pasted into them as `images/<blob
+    sha>`. With no draft left, the manifest alone.
+  - a backup follows about 10 s after a change (at most every 30 s, and when the page is
+    hidden), only when signed in and online, and only when something changed. The line at
+    the top of the file list says when the last one was made, or why it failed (it is tried
+    again, later and later).
+
+  The backups are **as private as the repository**: whoever can read it can read them. On
+  another computer with backups of the repository turned on, opening a file that has a newer
+  draft there offers it: *use it*, *merge it with mine* (as git would, with conflicts marked
+  `>>>>>>> draft from <name>`) or *ignore*; the dialog also lists the other devices' drafts,
+  to open them. **Deleting backups**: turning backups off asks whether to delete this
+  browser's ref from GitHub too; the dialog deletes another (a lost) device's backup; or
+  delete the ref yourself (`git push origin --delete refs/meditor/drafts/<id>`). GitHub may
+  keep the commits until it collects them.
 - **Without a repository** the editor is a scratchpad kept in the browser; open a local file
   into it and download the result.
 - The address names the open file (`#repo=owner/name&ref=main&path=README.md`), so it can be
@@ -234,6 +263,7 @@ same files are what GitHub Pages serves.
 | `src/edit.js` | the formatting commands, as pure functions on text + selection |
 | `src/find.js` | find and replace, the keyboard shortcuts, and finding a word of the page in the source |
 | `src/quickopen.js` | the quick switcher (`Ctrl+P`): fuzzy matching of file names, and the outline |
+| `src/backup.js` | backing up drafts to GitHub (optional): the manifest, checking other devices' manifests, when to back up, what to offer |
 | `src/diff.js` | the line diff shown before committing, and the three-way merge |
 | `src/fork.js` | proposing a change through a fork: fork, branch, commit, pull request |
 | `src/ui.js` | everything on the page; the only module that touches the DOM |
