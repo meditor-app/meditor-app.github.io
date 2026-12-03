@@ -220,6 +220,9 @@
       <p id="keepState" class="help"></p>
       <div class="row wrap">
         <button type="button" id="historyOpen" class="tiny">draft history &amp; bin…</button>
+        <button type="button" id="exportDrafts" class="tiny" title="download every draft, the scratchpad and the pasted images as one JSON file (nothing of your sign-in)">export drafts</button>
+        <button type="button" id="importOpen" class="tiny" title="read drafts from a file exported here or in another browser">import drafts…</button>
+        <input type="file" id="importFile" accept=".json,application/json" aria-label="file of drafts to import" hidden>
         <button type="button" id="keepAsk" class="tiny" hidden>ask the browser to keep them</button>
       </div>
     </section>
@@ -351,6 +354,23 @@
     <div class="actions">
       <span class="spacer"></span>
       <button type="button" data-close>close</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- what a file of drafts holds, beside the drafts here (ui.js, "export and import") -->
+<dialog id="importDlg" class="dlg wide" aria-labelledby="importTitle">
+  <form method="dialog" id="importForm" class="kept">
+    <h2 id="importTitle">Import drafts from <span id="importFrom" class="mono"></span></h2>
+    <p id="importSummary"></p>
+    <ul id="importList" class="keptlist"></ul>
+    <p class="help">A draft that differs from yours comes in only if you tick it; yours then goes
+      to the bin (draft history…), so nothing is lost.</p>
+    <p id="importError" class="error" hidden></p>
+    <div class="actions">
+      <span class="spacer"></span>
+      <button type="button" data-close>cancel</button>
+      <button id="importGo" class="primary">import</button>
     </div>
   </form>
 </dialog>
