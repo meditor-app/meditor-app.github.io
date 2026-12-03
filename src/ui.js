@@ -3817,6 +3817,10 @@ export async function boot() {
   addEventListener('storage', (e) => { if (e.key === AUTH_KEY || e.key === null) auth.sync(); });
   addEventListener('hashchange', route);
   addEventListener('pagehide', saveDraftNow);
+  // a phone may kill a page in the background without pagehide (switching apps, the tab
+  // switcher), so the draft is stored the moment the page is hidden, not 400 ms later. (A
+  // pasted image is written to IndexedDB as soon as it is pasted: nothing waits for it.)
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveDraftNow(); });
   addEventListener('beforeunload', (e) => {
     saveDraftNow();
     // edits storage refused (or held back by a conflicting draft) would be lost: ask first
