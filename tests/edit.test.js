@@ -2,9 +2,48 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   wrap, togglePrefix, orderedList, taskList, heading, link, table, indent, continueList, toggleTask, countWords,
-  indentUnit, newlineIndent,
+  indentUnit, newlineIndent, pasteLink,
 } from '../src/edit.js';
 import { lineDiff } from '../src/diff.js';
+
+test('pasteLink onto an existing link replaces its URL', () => {
+  // "‸" the caret, "«…»" the selection; the result shows the caret
+  const S = (s) => {
+    const a = s.indexOf('«');
+    if (a < 0) {
+      const i = s.indexOf('‸');
+      return { text: s.replace('‸', ''), start: i, end: i };
+    }
+    const t = s.replace('«', '');
+    const b = t.indexOf('»');
+    return { text: t.replace('»', ''), start: a, end: b };
+  };
+  const show = (r) => r && r.text.slice(0, r.start) + '‸' + r.text.slice(r.start);
+  const U = 'https://new.example/x';
+  // the selection in its text, all of its text, the whole link; the caret in its text
+  assert.equal(show(pasteLink(S('see [the «docs»](https://old.y) now'), U)), `see [the docs](${U})‸ now`);
+  assert.equal(show(pasteLink(S('see [«the docs»](https://old.y) now'), U)), `see [the docs](${U})‸ now`);
+  assert.equal(show(pasteLink(S('see «[the docs](https://old.y)» now'), U)), `see [the docs](${U})‸ now`);
+  assert.equal(show(pasteLink(S('see [the d‸ocs](https://old.y) now'), U)), `see [the docs](${U})‸ now`);
+  assert.equal(show(pasteLink(S('[‸](old)'), U)), `[](${U})‸`);
+  // the title stays; <…> destinations, unbalanced parentheses, images, several links on a line
+  assert.equal(show(pasteLink(S('[a‸](old "T")'), U)), `[a](${U} "T")‸`);
+  assert.equal(show(pasteLink(S('[a‸](<old one>)'), 'https://n.y/a)b')), '[a](<https://n.y/a)b>)‸');
+  assert.equal(show(pasteLink(S('«![alt](img.png)»'), 'https://n.y/i.png')), '![alt](https://n.y/i.png)‸');
+  assert.equal(show(pasteLink(S('[a](x) and [b‸](y(1)) and [c](z)'), U)), `[a](x) and [b](${U})‸ and [c](z)`);
+  assert.equal(show(pasteLink(S('[a \\] b‸](x)'), U)), `[a \\] b](${U})‸`);
+  // autolinks
+  assert.equal(show(pasteLink(S('go <https://ol‸d.y> now'), U)), `go <${U}>‸ now`);
+  assert.equal(show(pasteLink(S('go «<https://old.y>» now'), U)), `go <${U}>‸ now`);
+  // not a link of its own: the caret in its URL, after it, or a reference link; a caret elsewhere; code
+  assert.equal(pasteLink(S('[a](ol‸d)'), U), null);
+  assert.equal(pasteLink(S('[a](old)‸'), U), null);
+  assert.equal(pasteLink(S('[a‸][ref]'), U), null);
+  assert.equal(pasteLink(S('plain‸ text'), U), null);
+  assert.equal(pasteLink(S('`[a‸](old)`'), U), null);
+  // a selection that runs past the link's text: a new link around it, as before
+  assert.equal(show(pasteLink(S('«see [a](old)»'), U)), `[see [a](old)](${U})‸`);
+});
 
 // "|" marks the cursor, "[...]" the selection.
 const S = (s) => {
