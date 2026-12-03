@@ -6,6 +6,6 @@
     <rect x="196" y="220" width="861" height="808" rx="136" fill="#ffffff" stroke="#21232b" stroke-width="48"/>
     <path d="M322 452H418L556 612L686 452H778V810H685V600L550 750L413 600V810H322Z"
           fill="#21232b" stroke="#21232b" stroke-width="12" stroke-linejoin="round"/>
-    <rect x="866" y="396" width="70" height="460" rx="33" fill="#106afd"/>
+    <rect x="866" y="396" width="70" height="460" rx="33" fill="#a1155b"/>
   </svg>
 </svg>
