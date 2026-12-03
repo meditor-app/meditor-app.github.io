@@ -31,7 +31,7 @@ import {
 } from './drafts.js';
 import { loadLocation, latest, NotTextError } from './nav.js';
 import {
-  shouldKeepVersion, pruneVersions, pruneBin, newestFirst, describeKey, textSize, KEEP_VERSIONS,
+  shouldKeepVersion, pruneVersions, moveVersions, pruneBin, newestFirst, describeKey, textSize, KEEP_VERSIONS,
 } from './history.js';
 import {
   exportData, exportName, parseImport, planImport, planSummary, applyImport, MAX_FILE, IMAGE_TYPES,
@@ -1688,6 +1688,17 @@ function queueVersion(fn) {
 async function newestVersion(key) {
   if (!lastVersion.has(key)) lastVersion.set(key, (await versionsOf(key))[0] || null);
   return lastVersion.get(key);
+}
+
+/** A file moved: the versions of its draft go with it (history.js moveVersions; the bin stays). */
+function moveFileVersions(from, to) {
+  return queueVersion(async () => {
+    const all = [...await versionsOf(from), ...await versionsOf(to)];
+    const { put, del } = moveVersions(all, from, to);
+    if (put.length) await idbDo('readwrite', (s) => { for (const e of put) s.put(e); for (const id of del) s.delete(id); }, IDB.versions);
+    lastVersion.delete(from);
+    lastVersion.delete(to);
+  });
 }
 
 async function addVersion(key, text, at, why = '') {
@@ -4033,6 +4044,7 @@ async function doFileAction() {
   if (act === 'move') {
     if (draft) store.set(draftKey({ ...loc, path: to }), draft);
     movePending(loc, { ...loc, path: to });
+    moveFileVersions(draftKey(loc), draftKey({ ...loc, path: to }));
     store.set(K.recent, renameRecent(store.get(K.recent, []), loc, to));
     if (entry) {
       entry.path = to;

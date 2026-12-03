@@ -135,7 +135,9 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
     it in the editor, and `Ctrl+Z` takes it out again — and the bin, across files: open the
     file, restore its draft (a draft there now takes its place in the bin), or delete it for
     good. A committed draft does not go into the bin (it is on GitHub); its versions go 30
-    days later. All of it stays in this browser (IndexedDB).
+    days later. Renaming or moving a file takes its versions along, as it does its draft;
+    what is in the bin stays under the old path, where it was discarded. All of it stays in
+    this browser (IndexedDB).
   - **Export and import**: *export drafts* in the account dialog downloads every draft, the
     scratchpad and the pasted images as one file, `meditor-drafts-YYYY-MM-DD.json` (nothing
     of your sign-in), to keep aside or to carry to another browser; *import drafts…* there
