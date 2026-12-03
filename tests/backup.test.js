@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   Backups, KEYS, MANIFEST, DEBOUNCE, MIN_GAP, parseDraftKey, gitBlobSha, defaultDeviceName, cleanName, newDeviceId,
-  buildManifest, parseManifest, fingerprint, backupRef, deviceRefs, backupDelay, backoff, offerFor, ignoreKey, isDeviceId,
+  buildManifest, parseManifest, exposure, backupPolicy, warningText, fingerprint, backupRef, deviceRefs, backupDelay, backoff, offerFor, ignoreKey, isDeviceId,
 } from '../src/backup.js';
 import { GitHub, GitHubError, isBackupRef } from '../src/github.js';
 import { merge3, findConflicts, draftLabel } from '../src/diff.js';
@@ -474,4 +474,25 @@ test('at start, a backup deleted (or moved) on GitHub is written again in full, 
   off.b.kick();
   await off.advance(0);
   assert.ok(git.refs.get(REF));
+});
+
+test('repositories others can read: no suggestion, a warning, and a second step to turn backups on', async () => {
+  assert.deepEqual(backupPolicy({ private: true, visibility: 'private' }), { suggest: true, confirm: false, warning: null });
+  assert.deepEqual(backupPolicy({ private: false, visibility: 'public' }), { suggest: false, confirm: true, warning: 'public' });
+  // an enterprise's internal repository is "private" to GitHub, but everyone in it can read it
+  assert.deepEqual(backupPolicy({ private: true, visibility: 'internal' }), { suggest: false, confirm: true, warning: 'internal' });
+  // nothing said: only private: true counts as private
+  assert.equal(exposure({}), 'public');
+  assert.equal(exposure(null), 'public');
+  assert.equal(exposure({ private: 'yes' }), 'public');
+  assert.equal(warningText(null), '');
+  assert.match(warningText('public'), /anyone can read/);
+  assert.match(warningText('internal'), /everyone in the enterprise/);
+  // what the API says becomes the repository's visibility
+  const gh = new GitHub('T', async (url) => ({
+    ok: true, status: 200, headers: new Map(),
+    json: async () => ({ owner: { login: 'o' }, name: url.endsWith('/i') ? 'i' : 'p', full_name: 'o/x', private: url.endsWith('/i'), visibility: url.endsWith('/i') ? 'internal' : undefined, default_branch: 'main', permissions: { push: true } }),
+  }));
+  assert.equal((await gh.repo('o', 'i')).visibility, 'internal');
+  assert.equal((await gh.repo('o', 'p')).visibility, 'public');
 });

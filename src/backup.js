@@ -238,6 +238,42 @@ export function offerFor(devices, { selfId, ref, path, localBlob, localAt = 0, i
   return best;
 }
 
+// ---------------------------------------------------------------- who can read the backups
+
+/**
+ * Who can read a repository's backups, from its slimRepo: 'private' (those who can read the
+ * repository), 'internal' (everyone in the enterprise; GitHub calls such a repository private
+ * too) or 'public' (anyone).
+ */
+export function exposure(repo) {
+  if (repo?.visibility === 'internal') return 'internal';
+  return repo?.private === true ? 'private' : 'public';
+}
+
+/**
+ * How backups are offered for a repository: `suggest` (the banner on its first draft may
+ * suggest them), `confirm` (turning them on takes a second, explicit step) and `warning`
+ * (what the dialog, and the line in the file list once they are on, must warn about: null,
+ * 'public' or 'internal'). A repository that is not private still may be backed up, but never
+ * by a single click: the drafts would be there for anyone (or the enterprise) to read.
+ */
+export function backupPolicy(repo) {
+  const who = exposure(repo);
+  const open = who !== 'private';
+  return { suggest: !open, confirm: open, warning: open ? who : null };
+}
+
+/** The warning of backupPolicy, in words. */
+export function warningText(kind) {
+  if (kind === 'internal') {
+    return 'This repository is internal: everyone in the enterprise can read the backups — the text of your drafts — and GitHub may keep them even after they are deleted.';
+  }
+  if (kind === 'public') {
+    return 'This repository is public: anyone can read the backups — the text of your drafts — and GitHub may keep them even after they are deleted.';
+  }
+  return '';
+}
+
 // ---------------------------------------------------------------- the backups of one browser
 
 /**

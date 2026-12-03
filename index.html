@@ -343,7 +343,11 @@
 <dialog id="backupDlg" class="dlg">
   <form method="dialog" id="backupForm">
     <h2>Back up drafts to GitHub</h2>
+    <p id="backupWarn" class="error backupwarn" role="alert" hidden></p>
     <label class="toggle backupon"><input type="checkbox" id="backupOn"> <span>back up the drafts of <b id="backupRepo" class="mono"></b> in this browser to GitHub</span></label>
+    <div id="backupConfirm" class="backupconfirm" hidden>
+      <p class="actions"><button type="button" id="backupConfirmGo" class="primary danger">yes, back up to this public repository</button></p>
+    </div>
     <p id="backupWhat" class="help"></p>
     <div id="backupOff" class="backupoff" hidden>
       <p>Backups are off. Delete this browser’s backup of the drafts from GitHub too?</p>

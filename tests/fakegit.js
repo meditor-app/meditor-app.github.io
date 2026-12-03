@@ -1,6 +1,6 @@
 // A fake of the parts of GitHub's Git Data API that draft backups use (blobs, trees, commits,
 // refs, matching refs, a file of a commit through the contents API), for one repository
-// `o/r`, with state, so that several clients (tabs, devices) can share it. Used by
+// (`o/r`, or opts.repo), with state, so that several clients (tabs, devices) can share it. Used by
 // tests/backup.test.js and tests/github.test.js.
 
 import { createHash } from 'node:crypto';
@@ -9,7 +9,7 @@ const sha1 = (s) => createHash('sha1').update(s).digest('hex');
 const gitSha = (bytes) => sha1(Buffer.concat([Buffer.from(`blob ${bytes.length}\0`), bytes]));
 
 /**
- * @param {{rejectCustomRefs?: boolean}} [opts] GitHub refusing refs outside refs/heads/ and
+ * @param {{rejectCustomRefs?: boolean, repo?: string}} [opts] GitHub refusing refs outside refs/heads/ and
  *   refs/tags/ (to test the fallback to a branch)
  */
 export function fakeGit(opts = {}) {
@@ -39,8 +39,8 @@ export function fakeGit(opts = {}) {
   };
 
   function handle(method, path, body) {
-    const R = '/repos/o/r';
-    if (!path.startsWith(R)) return null;
+    const R = `/repos/${opts.repo || 'o/r'}`;
+    if (path !== R && !path.startsWith(`${R}/`)) return null;
     const p = path.slice(R.length);
     let m;
     if (method === 'POST' && p === '/git/blobs') {
