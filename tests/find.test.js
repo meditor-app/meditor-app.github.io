@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   compile, findAll, matchFrom, matchBefore, expand, replaceOne, replaceAll, MAX_MATCHES,
   anchorAfter, findShortcut, findOptionKey, shortcutText, commandHeld, quickOpenShortcut,
-  shown, wordStarts, wordOrdinal, findWordInLines,
+  shown, wordStarts, wordOrdinal, findWordInLines, findWordInText,
 } from '../src/find.js';
 
 const spans = (text, r) => r.matches.map((m) => text.slice(m.start, m.end));
@@ -318,4 +318,31 @@ test('in code, the word is found as written', () => {
   assert.equal(text.slice(r.start, r.end), 'amp');
   const p = findWordInLines(text, 0, 3, 'p');
   assert.equal(text.slice(p.start - 1, p.end + 1), '<p>');
+});
+
+test('comments and reference definitions are not shown; footnotes are', () => {
+  const s = 'a <!-- hidden\nword --> b\n[ref]: https://x.y/word "word"\n[^1]: a footnote word\n';
+  assert.equal(shown(s).text, 'a  b\n\n[^1]: a footnote word\n');
+});
+
+test('without source lines (GitHub’s rendering): the word’s occurrence in the whole document', () => {
+  const text = [
+    '# Care', // 0
+    '',
+    '<!-- care in a comment -->',
+    'Take [care](care.md) of **care**.', // 3
+    '',
+    '[care]: https://example.com/care',
+    '',
+    'Final care.', // 7
+  ].join('\n');
+  const line = (r) => text.slice(0, r.start).split('\n').length - 1;
+  const before = (r, n) => text.slice(r.start - n, r.end);
+  // shown: Care (0), care, care (3), care (7); the comment, destinations, definition left out
+  assert.equal(before(findWordInText(text, 'care', 0), 1), '[care');
+  assert.equal(before(findWordInText(text, 'care', 1), 2), '**care');
+  assert.equal(line(findWordInText(text, 'care', 2)), 7);
+  assert.equal(line(findWordInText(text, 'care', 9)), 3); // past the last: the first
+  assert.equal(line(findWordInText(text, 'Care', 0)), 0);
+  assert.equal(findWordInText(text, 'absent'), null);
 });
