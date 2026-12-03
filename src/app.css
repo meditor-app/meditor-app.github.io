@@ -186,7 +186,8 @@ a { color: var(--link); }
 .seg button[aria-checked="true"] { background: var(--ink); color: var(--plate); border-color: var(--ink); position: relative; }
 #toggleFiles[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
 .toolbar button { white-space: nowrap; }
-#quickOpen .ico { width: 13px; height: 13px; flex: none; }
+#quickOpen .ico, #download .ico { width: 13px; height: 13px; flex: none; }
+#download .ico { display: none; }
 
 /* ---- workspace ----------------------------------------------------------- */
 
@@ -1003,18 +1004,21 @@ a.minor:hover { color: var(--accent); }
 }
 
 @media (max-width: 640px) {
-  /* go to…: its magnifier alone, so that the first toolbar row still fits a phone */
-  #quickOpen .lbl { display: none; }
-  #quickOpen { min-width: 40px; justify-content: center; }
-}
-@media (max-width: 400px) {
-  .toolbar .nav button, .toolbar .acts button { padding-left: 8px; padding-right: 8px; }
   .seg button[data-view="split"] { display: none; }
   .ghlink { display: none; } /* meditor's own source: room for the account instead */
   .previewpane .panehead .toggle { display: none; } /* sync scroll: one panel has nothing to keep in step */
   .choice label { display: grid; grid-template-columns: auto minmax(0, 1fr); }
   .choice input[type="text"] { grid-column: 2; }
   .wordmark { font-size: 20px; }
+  /* go to… and download: their icons alone, so that the first toolbar row fits a phone */
+  #quickOpen .lbl, #download .lbl { display: none; }
+  #quickOpen, #download { min-width: 40px; justify-content: center; }
+  #download .ico { display: block; }
+}
+@media (max-width: 400px) {
+  .toolbar { column-gap: 4px; }
+  .toolbar .nav button, .toolbar .acts button { padding-left: 8px; padding-right: 8px; }
+  .toolbar .seg button { padding-left: 7px; padding-right: 7px; }
 }
 
 /* while the on-screen keyboard is up (ui.js), the masthead and the status line give their
