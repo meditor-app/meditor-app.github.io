@@ -1,18 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="158 155.5 937 937">
   <title>meditor</title>
-  <!-- the tile: ink, like quedit's primary buttons -->
-  <rect width="512" height="512" rx="112" fill="#14202a"/>
-  <!-- left: the Markdown source -->
-  <rect x="64" y="104" width="176" height="304" rx="22" fill="#2b3a44"/>
-  <g stroke="#adbfca" stroke-width="20" stroke-linecap="round">
-    <path d="M100 164h40"/>
-    <path d="M100 216h104"/>
-    <path d="M100 264h76"/>
-    <path d="M100 312h104"/>
-    <path d="M100 360h56"/>
-  </g>
-  <!-- right: the page it becomes, an "m" in the accent -->
-  <rect x="272" y="104" width="176" height="304" rx="22" fill="#ffffff"/>
-  <path d="M308 336V244M308 270c0-30 50-30 50 0v66M358 270c0-30 50-30 50 0v66"
-        fill="none" stroke="#a1155b" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- the tile: a white page in a dark frame -->
+  <rect x="196" y="220" width="861" height="808" rx="136" fill="#ffffff" stroke="#21232b" stroke-width="48"/>
+  <!-- an M, and the text cursor beside it -->
+  <path d="M322 452H418L556 612L686 452H778V810H685V600L550 750L413 600V810H322Z"
+        fill="#21232b" stroke="#21232b" stroke-width="12" stroke-linejoin="round"/>
+  <rect x="866" y="396" width="70" height="460" rx="33" fill="#106afd"/>
 </svg>
