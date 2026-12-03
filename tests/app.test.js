@@ -154,10 +154,10 @@ test('the contrast formula gives the known ratios', () => {
   assert.equal(contrast('#767676', '#ffffff').toFixed(2), '4.54'); // the classic lightest AA grey
 });
 
-test('jimbeamer slides are drawn in the light theme, in the dark one too (white, like the PDF)', () => {
+test('jimbeamer slides and documents are drawn in the light theme, in the dark one too (white, like the PDF)', () => {
   const css = read('src/app.css').replace(/\/\*[\s\S]*?\*\//g, '');
   assert.deepEqual(tokens(css, '.markdown-body .jb-deck .jb-frame'), tokens(css, ':root'));
-  assert.match(css, /\.markdown-body \.jb-deck \.jb-frame \{\s*color-scheme: light;/);
+  assert.match(css, /\.markdown-body \.jb-doc \.jb-paper,\s*\.markdown-body \.jb-deck \.jb-frame \{\s*color-scheme: light;/);
 });
 
 test('every text colour reaches WCAG AA (4.5:1) on the grounds it is used on, in both themes', () => {

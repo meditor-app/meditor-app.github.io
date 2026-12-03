@@ -1,23 +1,38 @@
 // A jimbeamer deck shown as slides: jimbeamer (https://github.com/ondrik/jimbeamer) turns
 // Markdown into LaTeX Beamer slides, and this approximates what comes out, frame by frame,
 // as HTML. Pure (no DOM), like markdown.js, whose renderer it uses for the Markdown in a frame.
+// Written against jimbeamer 0.5.0.
+//
+// A document (`documentclass: article`, or any class but beamer: jimbeamer 0.5's other
+// output) is the same Markdown as one long page instead (renderDocument, below): headings
+// are numbered sections, `@abstract` is lifted out to under the title, footnotes go to the
+// end, and a `===` slide block, which jimbeamer refuses there, is shown as the error it is.
 //
 // What it reads, after jimbeamer's README (the converter, jimbeamer.py, is the ground truth):
 //
 // - the deck's metadata block (`---` … `---` on line 1): title, subtitle, author(s),
 //   institute, date make the title slide (unless `titlepage: false`), `toc: true` an outline
-//   slide, `aspectratio` (169, 1610, 149, 141, 54, 43, 32) and `fontsize` the slides' shape and
-//   type, `theme` whether frame titles sit in a bar (and, for Madrid and its kind, a footline),
-//   `highlight` the macro `==x==` stands for, `smart` the quotes, `section-titles` the
-//   separator slides; any key is a variable for `@if` / `@ifnot`;
+//   slide, `aspectratio` (169 or 16:9, 1610, 149, 141, 54, 43, 32, 2013) and `fontsize` the
+//   slides' shape and type, `theme` whether frame titles sit in a bar (and, for Madrid and its
+//   kind, a footline), `highlight`, `highlight-plus` and `highlight-minus` the macros
+//   `==x==`, `=+=x==` and `=-=x==` stand for, level by level (`===x==`, `=++=x==`: the second,
+//   bold), `smart` the quotes, `section-titles` the separator slides, `lang` the language
+//   (hyphenation, and babel's words: "Figure", "Part"); any key is a variable for `@if` /
+//   `@ifnot` (`!` in front turns it round);
+// - footnotes, `text[^label]` with `[^label]: …` anywhere: at the foot of the slide (set again
+//   on a later slide, as jimbeamer does), at the end of a document;
+// - comments: `%` lines, and an HTML comment that opens a line, through its `-->` line, are
+//   taken out before anything reads the deck (so a list with one in it stays whole);
 // - frames: a heading at the slide level (1), a thematic break (untitled), a `===` … `---`
 //   block (title, label, options, part/section/subsection, if/ifnot), content before the first
 //   heading; a heading's `{.fragile #label key=val}` (`.plain` drops the title bar and footline,
 //   `.t` / `.b` / `.c` align the body, `.section` / `.subsection` / `.part` give a separator
 //   slide); headings below the slide level stay inside the frame, as bold lines;
-// - `@directives` up to `@end [name]`, a sibling `@column` or the frame's end: columns,
+// - `@directives` up to `@end [name]`, a sibling `@column` or the frame's end (a heading, or a
+//   `---` break at the margin): columns,
 //   blocks and theorem-likes as titled boxes, `@center`, `@note` (a speaker's note, set
-//   apart), `@alert`, overlays (`@only<2>`, `@uncover`, …: shown, with their overlay as a tag),
+//   apart), `@alert`, overlays (`@only<2>`, `@uncover`, …: shown, with their overlay as a tag;
+//   for these, text on the directive's line is where their content begins),
 //   `@if` / `@ifnot` / `@else` (the branch the metadata selects; the other one dimmed, marked
 //   "not in this build"), and any other name as a labelled box; `@preamble` is not shown;
 // - `\pausex` (and `\pause`, `\xpause`): everything is shown, with a marker where the next
@@ -73,8 +88,48 @@ const THEOREMS = new Set('theorem lemma corollary definition example proof remar
 const BLOCKS = new Set(['block', 'alertblock', 'exampleblock']);
 const OVERLAYS = new Set(['only', 'uncover', 'visible', 'invisible', 'onlyenv', 'uncoverenv', 'visibleenv', 'invisibleenv', 'actionenv', 'overprint']);
 
-// The slide's width and height in mm (beamer's), by `aspectratio`.
-const ASPECT = { 1610: [160, 100], 169: [160, 90], 149: [140, 90], 141: [148.5, 105], 54: [125, 100], 43: [128, 96], 32: [135, 90] };
+// The slide's width and height in mm (beamer's), by `aspectratio`, as beamer spells it.
+const ASPECT = { 2013: [130, 84.5], 1610: [160, 100], 169: [160, 90], 149: [140, 90], 141: [148.5, 105], 54: [125, 100], 43: [128, 96], 32: [135, 90] };
+const COMMAND_DIRECTIVES = new Set(['note', 'alert', 'only', 'uncover', 'visible', 'invisible']);
+const HTML_COMMENT_OPEN = /^[ \t]*<!--/;
+const ABSTRACT_OPEN = /^[ \t]*@abstract[ \t]*$/;
+const FOOT_DEF = /^ {0,3}\[\^([^\]\s]+)\]:[ \t]*(.*)$/;
+const FOOT_REF = /\[\^([^\]\s]+)\]/y;
+
+// Documents (jimbeamer's DocumentRenderer): the sectioning commands from the top, the classes
+// whose '#' is a \chapter, those with no abstract environment (a quotation stands in), and
+// the theorem-likes beamer numbers (sharing one counter) once on paper.
+const DOC_LEVELS = ['part', 'chapter', 'section', 'subsection', 'subsubsection', 'paragraph', 'subparagraph'];
+const DOC_TAGS = { part: 'h1', chapter: 'h1', section: 'h2', subsection: 'h3', subsubsection: 'h4', paragraph: 'h5', subparagraph: 'h6' };
+const CHAPTER_CLASSES = new Set(['book', 'report', 'scrbook', 'scrreprt', 'memoir']);
+const NO_ABSTRACT = new Set(['book', 'scrbook']);
+const NUMBERED_THEOREMS = new Set(['theorem', 'corollary', 'fact', 'lemma', 'definition', 'example', 'problem', 'solution']);
+
+// `lang:` (a BCP 47 tag, or babel's own name) as babel's name, as jimbeamer's BABEL_LANGUAGES.
+const BABEL = {
+  en: 'english', 'en-us': 'american', 'en-gb': 'british', 'en-au': 'australian', 'en-ca': 'canadian', 'en-nz': 'newzealand',
+  cs: 'czech', sk: 'slovak', pl: 'polish', sl: 'slovene', hr: 'croatian', sr: 'serbian', hu: 'magyar', ro: 'romanian',
+  de: 'ngerman', 'de-at': 'naustrian', 'de-ch': 'nswissgerman', nl: 'dutch', fr: 'french', it: 'italian', es: 'spanish',
+  ca: 'catalan', gl: 'galician', eu: 'basque', pt: 'portuguese', 'pt-br': 'brazilian', sv: 'swedish', da: 'danish', nb: 'norsk',
+  no: 'norsk', nn: 'nynorsk', fi: 'finnish', is: 'icelandic', et: 'estonian', lt: 'lithuanian', lv: 'latvian', ga: 'irish',
+  tr: 'turkish', el: 'greek', ru: 'russian', uk: 'ukrainian',
+};
+// The words babel puts on the page, in the languages it is most likely asked for (English otherwise).
+const W = (abstract, contents, part, chapter, figure, proof) => ({ abstract, contents, part, chapter, figure, proof });
+const WORDS = {
+  english: W('Abstract', 'Contents', 'Part', 'Chapter', 'Figure', 'Proof'),
+  czech: W('Abstrakt', 'Obsah', 'Část', 'Kapitola', 'Obrázek', 'Důkaz'),
+  slovak: W('Abstrakt', 'Obsah', 'Časť', 'Kapitola', 'Obrázok', 'Dôkaz'),
+  ngerman: W('Zusammenfassung', 'Inhaltsverzeichnis', 'Teil', 'Kapitel', 'Abbildung', 'Beweis'),
+  french: W('Résumé', 'Table des matières', 'Partie', 'Chapitre', 'Figure', 'Démonstration'),
+  spanish: W('Resumen', 'Índice', 'Parte', 'Capítulo', 'Figura', 'Demostración'),
+  italian: W('Sommario', 'Indice', 'Parte', 'Capitolo', 'Figura', 'Dimostrazione'),
+  polish: W('Streszczenie', 'Spis treści', 'Część', 'Rozdział', 'Rysunek', 'Dowód'),
+  portuguese: W('Resumo', 'Conteúdo', 'Parte', 'Capítulo', 'Figura', 'Demonstração'),
+};
+for (const [k, v] of [['ngerman', ['naustrian', 'nswissgerman', 'german']], ['english', ['american', 'british', 'australian', 'canadian', 'newzealand']], ['portuguese', ['brazilian']]]) {
+  for (const n of v) WORDS[n] = WORDS[k];
+}
 const FONT_SIZES = new Set([8, 9, 10, 11, 12, 14, 17, 20]);
 // Themes whose frame title sits in a coloured bar, and those with an author | title | date footline.
 const BAR_THEMES = new Set('madrid annarbor cambridgeus berlin warsaw copenhagen frankfurt darmstadt singapore boadilla berkeley antibes paloalto goettingen marburg hannover ilmenau dresden szeged luebeck malmoe montpellier rochester bergen pittsburgh metropolis'.split(' '));
@@ -95,6 +150,138 @@ export function asBool(value, dflt = false) {
 }
 
 const scalar = (v) => (Array.isArray(v) ? v.join(', ') : v == null ? '' : String(v));
+
+/** The class the metadata asks for: 'beamer' (a deck) unless it names another (a document). */
+export function documentClass(meta) {
+  return scalar(meta?.documentclass).trim() || 'beamer';
+}
+
+/**
+ * `aspectratio` as beamer spells it ('169'), however it was written — 169, 16:9, '16/9',
+ * 1.41:1, or 969, which is what YAML makes of an unquoted 16:9 (base 60) — or null for none
+ * or one beamer does not have (jimbeamer leaves it out: beamer's 4:3).
+ */
+export function aspectRatio(value) {
+  if (value == null || typeof value === 'boolean' || value === '') return null;
+  const written = String(value).trim().toLowerCase().replace(/:1$/, '');
+  const candidates = [written.replace(/[\s:/.x]/g, '')];
+  if (/^\d+$/.test(written) && +written >= 60) candidates.push(`${Math.floor(+written / 60)}${+written % 60}`);
+  return candidates.find((c) => Object.hasOwn(ASPECT, c)) ?? null;
+}
+
+/** babel's name for `lang:` (a tag, or babel's own name), or null. */
+export function babelLanguage(value) {
+  const tag = scalar(value).trim().toLowerCase().replace(/_/g, '-');
+  if (!tag) return null;
+  for (const k of [tag, tag.split('-')[0]]) if (Object.hasOwn(BABEL, k)) return BABEL[k];
+  return /^[a-z]{4,}$/.test(tag) ? tag : null;
+}
+
+/** `lang:` as an HTML lang attribute's tag (for hyphenation), or ''. */
+function langTag(value) {
+  const v = scalar(value).trim().replace(/_/g, '-');
+  if (/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/.test(v)) return v;
+  const name = babelLanguage(v);
+  return Object.keys(BABEL).find((k) => BABEL[k] === name) ?? '';
+}
+
+/**
+ * The levels a highlight key names, each a list of macros, outermost first (jimbeamer's
+ * highlight_levels): commas (or a list's items) separate levels, spaces nest macros within
+ * one; `dflt`, read the same way, when it names none.
+ * @returns {string[][]}
+ */
+export function highlightLevels(value, dflt = 'hlbl') {
+  const items = Array.isArray(value) ? value : [value];
+  const levels = items.filter((x) => x != null).flatMap((x) => String(x).split(','))
+    .map((l) => l.trim().split(/\s+/).filter(Boolean)).filter((l) => l.length);
+  return levels.length ? levels : highlightLevels(dflt, 'hlbl');
+}
+
+/**
+ * Whether `@if` / `@ifnot` (`kind`) naming `variable` holds: set or not, read as a flag; each
+ * '!' in front turns the question round. Naming nothing never holds.
+ */
+function holds(ctx, kind, variable) {
+  let v = scalar(variable).trim();
+  let want = kind === 'if';
+  while (v.startsWith('!')) {
+    v = v.slice(1).trimStart();
+    want = !want;
+  }
+  v = v.split(/\s+/)[0];
+  return v ? asBool(ctx.meta[v]) === want : false;
+}
+
+/**
+ * What jimbeamer takes out of the text before anything reads it, and the footnotes: the lines
+ * to skip — an HTML comment that opens a line, through its `-->` line (strip_comments), and
+ * footnote definitions — and the definitions by label (`[^a]: text`, going on over indented
+ * lines, further paragraphs indented, and lazy lines). Fenced code, verbatim environments and
+ * `@preamble` blocks are content, as for jimbeamer's LiteralScanner.
+ * @returns {{skip: Set<number>, notes: Map<string, {label: string, n: number, lines: {t: string, n: number}[]}>}}
+ */
+function scanSource(lines, start) {
+  const skip = new Set();
+  const notes = new Map();
+  let fence = '';
+  let verb = '';
+  let pre = false;
+  let comment = false;
+  let def = null;
+  for (let i = start; i < lines.length; i++) {
+    const t = lines[i];
+    if (comment) {
+      skip.add(i);
+      comment = !t.includes('-->');
+      continue;
+    }
+    if (pre) {
+      if (PREAMBLE_END.test(t)) { pre = false; continue; }
+      if (!/^ {0,3}#{1,6}(?:[ \t]|$)/.test(t)) continue;
+      pre = false;
+    }
+    if (fence) {
+      const c = t.match(/^[ \t]*(`{3,}|~{3,})[ \t]*$/);
+      if (c && c[1][0] === fence[0] && c[1].length >= fence.length) fence = '';
+      continue;
+    }
+    if (verb) {
+      if (new RegExp(`^[ \\t]*\\\\end\\{${verb.replace(/\*/g, '\\*')}\\}`).test(t)) verb = '';
+      continue;
+    }
+    if (def) {
+      if (!t.trim()) { def.blanks++; continue; }
+      if (/^(?: {2,}|\t)/.test(t) || (!def.blanks && !/^\s*(?:[-*+>#@%]|\d{1,9}[.)]|`{3}|~{3}|\\begin|\\\[|\$\$|===|\[\^[^\]\s]+\]:)/.test(t))) {
+        for (; def.blanks; def.blanks--) def.note.lines.push({ t: '', n: i });
+        def.note.lines.push({ t: t.replace(/^(?: {1,4}|\t)/, ''), n: i });
+        skip.add(i);
+        continue;
+      }
+      def = null;
+    }
+    if (COMMENT.test(t)) continue;
+    if (PREAMBLE.test(t)) { pre = true; continue; }
+    if (HTML_COMMENT_OPEN.test(t)) {
+      skip.add(i);
+      comment = !t.slice(t.indexOf('<!--') + 4).includes('-->');
+      continue;
+    }
+    const f = t.match(FENCE);
+    if (f && !(f[2][0] === '`' && f[3].includes('`'))) { fence = f[2]; continue; }
+    const b = t.match(BEGIN);
+    if (b && VERBATIM_ENVS.has(b[2]) && t.indexOf(`\\end{${b[2]}}`, b[0].length) < 0) { verb = b[2]; continue; }
+    const d = t.match(FOOT_DEF);
+    if (d) {
+      const key = d[1].toLowerCase();
+      const note = { label: d[1], n: i, lines: [{ t: d[2], n: i }] };
+      if (!notes.has(key)) notes.set(key, note);
+      def = { note, blanks: 0 };
+      skip.add(i);
+    }
+  }
+  return { skip, notes };
+}
 
 // ---------------------------------------------------------------- metadata (YAML, the usual part)
 
@@ -177,6 +364,45 @@ function frontMatter(lines) {
 }
 
 /**
+ * The headings of a jimbeamer deck or document, as jimbeamer reads them (the outline, Ctrl+P
+ * then '#'): a deck's parts, sections and frame titles (a slide's own block's too), a
+ * document's sections by their level; without attribute lists, never a heading in a comment,
+ * a `@preamble` or a slide's block.
+ * @returns {{text: string, level: number, line: number, slug: string}[]}
+ */
+export function jimbeamerOutline(source) {
+  const lines = String(source).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n');
+  const fm = frontMatter(lines);
+  const meta = fm ? fm.meta : {};
+  const start = fm ? fm.end : 0;
+  const scan = scanSource(lines, start);
+  const plain = (t) => String(t ?? '').replace(/\[\^[^\]\s]+\]/g, '').replace(/\s+/g, ' ').trim();
+  const out = [];
+  if (documentClass(meta) !== 'beamer') {
+    const chapters = CHAPTER_CLASSES.has(documentClass(meta));
+    let top = scalar(meta['top-level']).trim().replace(/^\\/, '');
+    if (!DOC_LEVELS.includes(top)) top = chapters ? 'chapter' : 'section';
+    for (const it of splitDocument(lines, start, scan.skip).items) {
+      if (it.kind !== 'heading') continue;
+      const h = documentHeading(it.text);
+      const level = h.command ? DOC_LEVELS.indexOf(h.command) - DOC_LEVELS.indexOf(top) + 1 : it.level;
+      out.push({ text: plain(h.title), level: Math.min(6, Math.max(1, level)), line: it.n, slug: h.label });
+    }
+    return out;
+  }
+  let base = 0;
+  for (const s of splitDeck(lines, start, 1, scan.skip)) {
+    if (s.kind === 'frame') {
+      if (s.title) out.push({ text: plain(s.title), level: base + 1, line: s.n, slug: s.label || '' });
+    } else {
+      base = s.kind === 'subsection' ? 2 : 1;
+      out.push({ text: plain(s.title), level: base, line: s.n, slug: '' });
+    }
+  }
+  return out;
+}
+
+/**
  * The labels a deck's frames carry (`# Title {#label}`, `label:` in a slide's block), which
  * `[text](#label)` links to.
  */
@@ -201,7 +427,7 @@ export function deckLabels(text) {
  * first line), title (source text, or null), options, label, meta (a slide's block), lines
  * ({t, n}: the body) }.
  */
-function splitDeck(lines, start, slideLevel) {
+function splitDeck(lines, start, slideLevel, skip) {
   const slides = [];
   let cur = null;
   let fence = '';
@@ -243,7 +469,7 @@ function splitDeck(lines, start, slideLevel) {
       if (new RegExp(`^[ \\t]*\\\\end\\{${verb.replace(/\*/g, '\\*')}\\}`).test(t)) verb = '';
       continue;
     }
-    if (COMMENT.test(t)) continue; // taken out before anything reads the deck
+    if (COMMENT.test(t) || skip.has(i)) continue; // taken out before anything reads the deck
     if (PREAMBLE.test(t)) { pre = true; continue; }
     const f = t.match(FENCE);
     if (f && !(f[2][0] === '`' && f[3].includes('`'))) {
@@ -318,11 +544,13 @@ function splitDeck(lines, start, slideLevel) {
         prevText = false;
         continue;
       }
-      if (HR.test(t) && !prevText) {
-        cur = null;
-        breakAt = i;
-        continue;
-      }
+    }
+    // a break starts a slide, closing what is open (but in a list item it is a rule there)
+    if (HR.test(t) && !prevText && (!stack.length || !/^[ \t]/.test(t))) {
+      stack = [];
+      cur = null;
+      breakAt = i;
+      continue;
     }
     let d;
     if ((d = t.match(DIRECTIVE_END))) {
@@ -479,7 +707,8 @@ function bodyTree(lines) {
 // ---------------------------------------------------------------- rendering
 
 /**
- * The deck as HTML: a column of slides (see the top of this file).
+ * The deck as HTML: a column of slides (see the top of this file); a document (`documentclass:`
+ * anything but beamer) as one page instead (renderDocument).
  * @param {string} source the deck
  * @param {{resolveLink?: (url: string) => string,
  *          resolveImage?: (url: string) => {src: string, path?: string},
@@ -490,18 +719,19 @@ export function renderDeck(source, opts = {}) {
   let lines = String(source).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/[\uE000\uE001\u0000]/g, '').split('\n');
   const fm = frontMatter(lines);
   const meta = fm ? fm.meta : {};
+  const start = fm ? fm.end : 0;
+  const scan = scanSource(lines, start);
+  if (documentClass(meta) !== 'beamer') return renderDocument(lines, start, meta, scan, opts);
   const slideLevel = opts.slideLevel || 1;
-  const [w, h] = ASPECT[String(meta.aspectratio ?? '').trim()] || ASPECT[43];
-  const opt = `${scalar(meta.classoption)} ${scalar(meta.fontsize)}`;
-  const pt = Number((opt.match(/(\d+)pt/) || [])[1]);
+  const ratio = aspectRatio(meta.aspectratio) || '43';
+  const [w, h] = ASPECT[ratio];
+  const pt = fontSize(meta);
   const theme = scalar(meta.theme).trim().toLowerCase();
-  const ctx = {
-    opts, meta, tokens: [], width: w, height: h,
-    highlight: scalar(meta.highlight).trim() || 'hlbl',
-    smart: asBool(meta.smart, true),
-    depth: 0,
-  };
-  const slides = splitDeck(lines, fm ? fm.end : 0, slideLevel);
+  // the text area: the slide less its margins (and, upright, a frame title and footline)
+  const ctx = makeContext(meta, opts, scan, {
+    width: w, paperW: w, paperH: h, textW: 100 * (w - 20) / w, textH: 100 * (h - 26) / w,
+  });
+  const slides = splitDeck(lines, start, slideLevel, scan.skip);
   lines = null;
 
   const parts = [];
@@ -529,8 +759,8 @@ export function renderDeck(source, opts = {}) {
     num++;
     const items = [];
     for (const s of slides) {
-      if (s.kind === 'section') items.push(`<li>${inlineMd(s.title, ctx)}</li>`);
-      else if (s.kind === 'subsection') items.push(`<li class="jb-sub">${inlineMd(s.title, ctx)}</li>`);
+      if (s.kind === 'section') items.push(`<li>${titleMd(s.title, ctx)}</li>`);
+      else if (s.kind === 'subsection') items.push(`<li class="jb-sub">${titleMd(s.title, ctx)}</li>`);
     }
     parts.push(`<section class="jb-frame" data-line="0"><div class="jb-frametitle">${inlineMd(scalar(meta['toc-title']) || 'Outline', ctx)}</div>`
       + `<div class="jb-framebody"><ol class="jb-toc">${items.join('')}</ol></div>${footline(num)}</section>`);
@@ -540,42 +770,378 @@ export function renderDeck(source, opts = {}) {
   for (const s of slides) {
     if (s.kind !== 'frame') {
       if (s.kind === 'part') partNo++;
-      const label = s.kind === 'part' ? `<div class="jb-partname">Part ${roman(partNo).toUpperCase()}</div>` : '';
+      const label = s.kind === 'part' ? `<div class="jb-partname">${escapeHtml(ctx.words.part)} ${roman(partNo).toUpperCase()}</div>` : '';
       if (!sectionPages) {
-        parts.push(`<div class="jb-sectionmark" data-line="${s.n}">${escapeHtml(s.kind)}: ${inlineMd(s.title, ctx)}</div>`);
+        parts.push(`<div class="jb-sectionmark" data-line="${s.n}">${escapeHtml(s.kind)}: ${titleMd(s.title, ctx)}</div>`);
         continue;
       }
       num++;
       parts.push(`<section class="jb-frame jb-sectionpage${s.kind === 'section' ? '' : ` jb-${s.kind}page`}" data-line="${s.n}"><div class="jb-framebody">`
-        + `${label}<div class="jb-sectiontitle">${inlineMd(s.title, ctx)}</div></div>${footline(num)}</section>`);
+        + `${label}<div class="jb-sectiontitle">${titleMd(s.title, ctx)}</div></div>${footline(num)}</section>`);
       continue;
     }
     parts.push(renderFrame(s, ctx, () => ++num, footline));
   }
-  const cls = `jb-deck jb-ar-${Object.keys(ASPECT).find((k) => ASPECT[k][0] === w && ASPECT[k][1] === h)}`
-    + ` jb-fs-${FONT_SIZES.has(pt) ? pt : 11}${BAR_THEMES.has(theme) ? ' jb-bar' : ''}`;
-  return `<div class="${cls}" data-jb-ratio="${(w / h).toFixed(4)}">\n${parts.join('\n')}\n</div>`;
+  const cls = `jb-deck jb-ar-${ratio} jb-fs-${FONT_SIZES.has(pt) ? pt : 11}${BAR_THEMES.has(theme) ? ' jb-bar' : ''}`;
+  return `<div class="${cls}"${langAttr(meta)} data-jb-ratio="${(w / h).toFixed(4)}">\n${parts.join('\n')}\n</div>`;
+}
+
+/** The type's size in pt that `fontsize` or `classoption` asks for (NaN: none). */
+function fontSize(meta) {
+  const opt = `${scalar(meta.classoption)} ${scalar(meta.fontsize)}`;
+  return Number((opt.match(/(\d+)pt/) || [])[1]);
+}
+
+const langAttr = (meta) => {
+  const tag = langTag(meta.lang);
+  return tag ? ` lang="${escapeHtml(tag)}"` : '';
+};
+
+/** What rendering a deck or a document carries along: its metadata, tokens, counters. */
+function makeContext(meta, opts, scan, more) {
+  return {
+    opts, meta, tokens: [], depth: 0, doc: false,
+    highlights: {
+      '': highlightLevels(meta.highlight, 'hlbl, hlbl textbf'),
+      '+': highlightLevels(meta['highlight-plus'], 'hlgr, hlgr textbf'),
+      '-': highlightLevels(meta['highlight-minus'], 'hlrd, hlrd textbf'),
+    },
+    smart: asBool(meta.smart, true),
+    words: WORDS[babelLanguage(meta.lang)] || WORDS.english,
+    // footnotes: the definitions; those referenced so far, by label, and in order (a slide's,
+    // or the document's); how many were set; whether a heading or a note is being rendered
+    notes: scan.notes, noteNums: new Map(), noteList: [], noteCount: 0, noteSeq: 0, inTitle: 0, inNote: 0, inToc: false,
+    figures: 0, theorems: 0,
+    ...more,
+  };
+}
+
+/** A heading's text (a frame's title, a section's) as inline HTML: no footnote can go there. */
+function titleMd(text, ctx) {
+  ctx.inTitle++;
+  try {
+    return inlineMd(text, ctx);
+  } finally {
+    ctx.inTitle--;
+  }
 }
 
 function renderFrame(s, ctx, next, footline) {
   const m = s.meta || {};
   let keep = true;
   let why = '';
-  if (m.if != null && !varSet(ctx, m.if)) { keep = false; why = `if: ${scalar(m.if)}`; }
-  if (m.ifnot != null && varSet(ctx, m.ifnot)) { keep = false; why = `ifnot: ${scalar(m.ifnot)}`; }
+  if (m.if != null && !holds(ctx, 'if', m.if)) { keep = false; why = `if: ${scalar(m.if)}`; }
+  if (m.ifnot != null && !holds(ctx, 'ifnot', m.ifnot)) { keep = false; why = `ifnot: ${scalar(m.ifnot)}`; }
   const opts = new Set(s.options.map((o) => String(o).trim()));
   const plain = opts.has('plain');
   const align = opts.has('t') ? ' jb-t' : opts.has('b') ? ' jb-b' : '';
   const id = s.label ? ` id="${escapeHtml(ID_PREFIX + s.label)}"` : '';
   const k = keep ? next() : 0;
   const tag = keep ? '' : `<div class="jb-tag jb-excluded-tag">not in this build (${escapeHtml(why)})</div>`;
-  const title = s.title != null && s.title !== '' ? `<div class="jb-frametitle">${inlineMd(s.title, ctx)}</div>` : '';
+  // a footnote is set again on a later slide; a slide left out sets none
+  ctx.noteNums = new Map();
+  const count = ctx.noteCount;
+  const title = s.title != null && s.title !== '' ? `<div class="jb-frametitle">${titleMd(s.title, ctx)}</div>` : '';
   const body = renderFlow(bodyTree(s.lines).children, ctx);
+  const notes = footnotes(ctx, 'div');
+  if (!keep) ctx.noteCount = count;
   return `<section class="jb-frame${plain ? ' jb-plain' : ''}${align}${keep ? '' : ' jb-excluded'}" data-line="${s.n}"${id}>`
-    + `${tag}${title}<div class="jb-framebody">${body}</div>${plain || !keep ? '' : footline(k)}</section>`;
+    + `${tag}${title}<div class="jb-framebody">${body}</div>${notes}${plain || !keep ? '' : footline(k)}</section>`;
 }
 
-const varSet = (ctx, name) => asBool(ctx.meta[String(name).trim()]);
+/**
+ * A footnote reference, `[^label]`: its number, linking to the note (set at the foot of the
+ * slide, or the end of the document); a second one on the slide (in the document) is the
+ * first one's mark. One with no definition, or in a heading, is marked as jimbeamer reports it.
+ */
+function footnoteRef(label, ctx) {
+  const key = label.toLowerCase();
+  const note = ctx.notes.get(key);
+  const shown = escapeHtml(`[^${label}]`);
+  if (!note) return `<span class="jb-error" title="footnote [^${escapeHtml(label)}] has no definition: LaTeX will read its ^ as maths">${shown}</span>`;
+  if (ctx.inTitle && ctx.inToc) return '';
+  if (ctx.inTitle) return `<span class="jb-error jb-leftout" title="left out: jimbeamer sets no footnote in a heading (its note is set at the next reference)">${shown}</span>`;
+  let ref = ctx.noteNums.get(key);
+  if (!ref) {
+    ref = { num: ++ctx.noteCount, id: `${ID_PREFIX}jbfn-${++ctx.noteSeq}`, note };
+    ctx.noteNums.set(key, ref);
+    ctx.noteList.push(ref);
+  }
+  return `<sup class="jb-fnref"><a href="#${ref.id}">${ref.num}</a></sup>`;
+}
+
+/** The notes referenced since the last call, set (no data-line: they are not in source order). */
+function footnotes(ctx, tagName) {
+  const list = ctx.noteList;
+  ctx.noteList = [];
+  if (!list.length) return '';
+  ctx.inNote++;
+  try {
+    const items = list.map(({ num, id, note }) => {
+      let body = renderFlow(bodyTree(note.lines).children, ctx).replace(/ data-line="\d+"/g, '').trim();
+      // one paragraph: run on after the number
+      if ((body.match(/<p>/g) || []).length === 1 && /^<p>[\s\S]*<\/p>$/.test(body)) body = body.slice(3, -4);
+      return `<div class="jb-fn" id="${escapeHtml(id)}"><sup class="jb-fnmark">${num}</sup> ${body}</div>`;
+    });
+    return `<${tagName} class="jb-footnotes">${items.join('')}</${tagName}>`;
+  } finally {
+    ctx.inNote--;
+  }
+}
+
+// ---------------------------------------------------------------- documents
+
+/**
+ * A document's parts, in order: { kind: 'heading', n, level, text } (any heading: ATX, or
+ * setext over === or ---), { kind: 'lines', lines: [{t, n}] } (what is between them), and
+ * { kind: 'error', n, text } where jimbeamer refuses something (a '===' slide block, a second
+ * '@abstract'); and the abstract, `@abstract` … `@end`, lifted out wherever it stands.
+ */
+function splitDocument(lines, start, skip) {
+  const items = [];
+  let abstract = null;
+  let run = null;
+  let fence = '';
+  let verb = '';
+  let env = '';
+  let pre = false;
+  let abs = null;
+  let stack = [];
+  let prevText = false;
+  const add = (t, n) => {
+    if (!run) {
+      run = { kind: 'lines', lines: [] };
+      items.push(run);
+    }
+    run.lines.push({ t, n });
+  };
+  const heading = (n, level, text) => {
+    items.push({ kind: 'heading', n, level, text });
+    run = null;
+    stack = [];
+    env = '';
+    prevText = false;
+  };
+  const endAbstract = () => {
+    if (!abstract) abstract = abs;
+    else items.push({ kind: 'error', n: abs.n, text: "a document has one '@abstract': jimbeamer leaves this one out" });
+    abs = null;
+  };
+
+  for (let i = start; i < lines.length; i++) {
+    const t = lines[i];
+    if (abs) {
+      // Markdown, so a fence in it is a fence (and its '@end' no closer)
+      if (abs.fence) {
+        abs.lines.push({ t, n: i });
+        const c = t.match(/^[ \t]*(`{3,}|~{3,})[ \t]*$/);
+        if (c && c[1][0] === abs.fence[0] && c[1].length >= abs.fence.length) abs.fence = '';
+        continue;
+      }
+      const e = t.match(DIRECTIVE_END);
+      if (e && (!e[1] || e[1] === 'abstract')) { endAbstract(); continue; }
+      if (!/^ {0,3}#{1,6}(?:[ \t]|$)/.test(t)) {
+        const f = t.match(FENCE);
+        if (f && !(f[2][0] === '`' && f[3].includes('`'))) abs.fence = f[2];
+        if (!skip.has(i) && !COMMENT.test(t)) abs.lines.push({ t, n: i });
+        continue;
+      }
+      endAbstract(); // never closed: a heading ends it
+    }
+    if (pre) {
+      if (PREAMBLE_END.test(t)) { pre = false; continue; }
+      if (!/^ {0,3}#{1,6}(?:[ \t]|$)/.test(t)) continue;
+      pre = false;
+    }
+    if (fence) {
+      add(t, i);
+      const c = t.match(/^[ \t]*(`{3,}|~{3,})[ \t]*$/);
+      if (c && c[1][0] === fence[0] && c[1].length >= fence.length) fence = '';
+      continue;
+    }
+    if (verb) {
+      add(t, i);
+      if (new RegExp(`^[ \\t]*\\\\end\\{${verb.replace(/\*/g, '\\*')}\\}`).test(t)) verb = '';
+      continue;
+    }
+    if (COMMENT.test(t) || skip.has(i)) continue;
+    if (PREAMBLE.test(t)) { pre = true; continue; }
+    if (ABSTRACT_OPEN.test(t)) {
+      abs = { n: i, lines: [], fence: '' };
+      continue;
+    }
+    const f = t.match(FENCE);
+    if (f && !(f[2][0] === '`' && f[3].includes('`'))) {
+      fence = f[2];
+      add(t, i);
+      prevText = false;
+      continue;
+    }
+    const h = t.match(ATX);
+    if (h) { heading(i, h[1].length, h[2] || ''); continue; }
+    if (env) {
+      add(t, i);
+      if (new RegExp(`^[ \\t]*\\\\end\\{${env.replace(/\*/g, '\\*')}\\}`).test(t)) env = '';
+      continue;
+    }
+    const b = t.match(BEGIN);
+    if (b && t.indexOf(`\\end{${b[2]}}`, b[0].length) < 0) {
+      if (VERBATIM_ENVS.has(b[2])) verb = b[2]; else env = b[2];
+      add(t, i);
+      prevText = false;
+      continue;
+    }
+    if (!stack.length && META_OPEN.test(t) && !prevText) {
+      // a slide's own block: jimbeamer stops there, since a document has no slides
+      let j = i + 1;
+      while (j < lines.length && lines[j].trim() && !META_CLOSE.test(lines[j]) && !FENCE.test(lines[j])) j++;
+      if (j > i + 1 && j < lines.length && META_CLOSE.test(lines[j])) {
+        const meta = parseMeta(lines.slice(i + 1, j));
+        if (Object.keys(meta).some((k) => SLIDE_KEYS.has(k))) {
+          const which = meta.title != null ? ` titled '${scalar(meta.title)}'` : meta.label != null ? ` labelled '${scalar(meta.label)}'` : '';
+          items.push({ kind: 'error', n: i, text: `a '===' slide block${which} in a document: a document has no slides, and jimbeamer stops here and writes nothing. Write a heading instead.` });
+          run = null;
+          i = j;
+          prevText = false;
+          continue;
+        }
+      }
+    }
+    const u = t.match(/^ {0,3}(=+|-+)[ \t]*$/);
+    if (u && prevText && run) {
+      // a setext heading: the paragraph above is its text
+      let k = run.lines.length;
+      while (k > 0 && run.lines[k - 1].t.trim()) k--;
+      const para = run.lines.splice(k);
+      heading(para[0].n, u[1][0] === '=' ? 1 : 2, para.map((l) => l.t.trim()).join(' '));
+      continue;
+    }
+    let d;
+    if ((d = t.match(DIRECTIVE_END))) {
+      const at = d[1] ? stack.lastIndexOf(d[1]) : stack.length - 1;
+      if (at >= 0) stack = stack.slice(0, at);
+    } else if (!ELSE.test(t) && (d = t.match(DIRECTIVE))) {
+      if (d[1] === 'column' && stack.includes('column')) stack = stack.slice(0, stack.lastIndexOf('column'));
+      stack.push(d[1]);
+    }
+    add(t, i);
+    prevText = !!t.trim() && !/^[ \t]/.test(t) && !/^([-*+]|\d{1,9}[.)])([ \t]|$)/.test(t) && !d && !MACRO_LINE.test(t);
+  }
+  if (abs) endAbstract();
+  return { items, abstract };
+}
+
+/** A document's heading: its text, and what its attribute list says (jimbeamer's document_heading_attributes). */
+function documentHeading(text) {
+  const m = text.match(HEADING_ATTRS);
+  const out = { title: text.trim(), command: '', label: '', starred: false };
+  if (!m) return out;
+  out.title = text.slice(0, m.index).trim();
+  for (const tok of m[1].trim().split(/\s+/)) {
+    if (tok.startsWith('.') && DOC_LEVELS.includes(tok.slice(1))) out.command = tok.slice(1);
+    else if (tok === '.unnumbered') out.starred = true;
+    else if (tok.startsWith('#')) out.label = tok.slice(1);
+    else if (tok.startsWith('label=')) out.label = tok.slice(6);
+  }
+  return out;
+}
+
+/**
+ * A document (`documentclass:` anything but beamer) as one long page, the way the class sets
+ * it: \maketitle's title block, the abstract, the table of contents, numbered headings (by
+ * their level, counted down from \section, or \chapter in book and its kind, or `top-level`),
+ * the body as a deck's (columns one after another, as beamerarticle sets them; theorems and
+ * figures numbered; no pauses), and the footnotes at the end.
+ */
+function renderDocument(lines, start, meta, scan, opts) {
+  const cls = documentClass(meta);
+  const chapters = CHAPTER_CLASSES.has(cls);
+  let top = scalar(meta['top-level']).trim().replace(/^\\/, '');
+  if (!DOC_LEVELS.includes(top)) top = chapters ? 'chapter' : 'section';
+  const asked = fontSize(meta);
+  const pt = [10, 11, 12].includes(asked) ? asked : 10;
+  // the text's width and height in mm: LaTeX's for the type size, or what `geometry` leaves
+  let textW = { 10: 345, 11: 360, 12: 390 }[pt] * 0.3515;
+  const textH = { 10: 550, 11: 592, 12: 608 }[pt] * 0.3515;
+  const geometry = scalar(meta.geometry);
+  const a4 = /a4paper/.test(`${geometry} ${scalar(meta.classoption)}`);
+  const paperW = a4 ? 210 : 215.9;
+  const mm = (v, u) => +v * { mm: 1, cm: 10, in: 25.4, pt: 0.3515 }[u];
+  const tw = geometry.match(/(?:^|[,\s])textwidth=(\d*\.?\d+)(mm|cm|in|pt)/);
+  const margin = geometry.match(/(?:^|[,\s])(?:margin|hmargin)=(\d*\.?\d+)(mm|cm|in|pt)/);
+  if (tw) textW = mm(tw[1], tw[2]);
+  else if (margin) textW = paperW - 2 * mm(margin[1], margin[2]);
+  textW = Math.min(Math.max(textW, 60), 400);
+  const ctx = makeContext(meta, opts, scan, {
+    doc: true, width: textW, paperW, paperH: a4 ? 297 : 279.4, textW: 100, textH: 100 * textH / textW,
+  });
+  const { items, abstract } = splitDocument(lines, start, scan.skip);
+  lines = null;
+
+  // the headings' commands and numbers first: the table of contents needs them
+  const LEVEL = { part: -1, chapter: 0, section: 1, subsection: 2, subsubsection: 3, paragraph: 4, subparagraph: 5 };
+  const depth = chapters ? 2 : 3; // secnumdepth, and tocdepth
+  const count = {};
+  let anchors = 0;
+  for (const it of items) {
+    if (it.kind !== 'heading') continue;
+    const h = documentHeading(it.text);
+    const cmd = h.command || DOC_LEVELS[Math.min(DOC_LEVELS.indexOf(top) + it.level - 1, DOC_LEVELS.length - 1)];
+    Object.assign(it, { cmd, title: h.title, id: ID_PREFIX + (h.label || `jb-sec-${++anchors}`), number: '', toc: false });
+    if (h.starred || LEVEL[cmd] > depth) continue;
+    count[cmd] = (count[cmd] || 0) + 1;
+    if (cmd !== 'part') for (const c of DOC_LEVELS.slice(DOC_LEVELS.indexOf(cmd) + 1)) count[c] = 0;
+    it.number = cmd === 'part' ? roman(count.part).toUpperCase()
+      : DOC_LEVELS.slice(chapters ? 1 : 2, DOC_LEVELS.indexOf(cmd) + 1).map((c) => count[c] || 0).join('.');
+    it.toc = true;
+  }
+
+  const parts = [];
+  const words = ctx.words;
+  if (meta.abstract != null) {
+    parts.push(`<div class="jb-error jb-errorblock" data-line="0">'abstract:' in the metadata is not read: write the abstract in the body, as '@abstract' … '@end abstract'</div>`);
+  }
+  if (asBool(meta.titlepage, !!meta.title)) {
+    // \maketitle: the subtitle under the title, each institute a line above the date
+    const list = (v) => (Array.isArray(v) ? v : v == null ? [] : [v]);
+    const row = (c, html) => (html ? `<div class="${c}">${html}</div>` : '');
+    parts.push(`<div class="jb-maketitle" data-line="0">${row('jb-title', metaInline(meta.title, ctx))}${row('jb-subtitle', metaInline(meta.subtitle, ctx))}`
+      + row('jb-author', list(meta.author).map((a) => `<span>${metaInline(a, ctx)}</span>`).join(''))
+      + row('jb-institute', list(meta.institute).map((a) => `<span>${metaInline(a, ctx)}</span>`).join(''))
+      + `${row('jb-date', metaInline(meta.date, ctx))}</div>`);
+  }
+  if (abstract) {
+    const quote = NO_ABSTRACT.has(cls);
+    parts.push(`<div class="jb-abstract${quote ? ' jb-abstract-quote' : ''}" data-line="${abstract.n}">`
+      + `<div class="jb-abstract-title">${escapeHtml(words.abstract)}${quote ? '.' : ''}</div>${renderFlow(bodyTree(abstract.lines).children, ctx)}</div>`);
+  }
+  if (asBool(meta.toc)) {
+    ctx.inToc = true;
+    const entries = items.filter((it) => it.kind === 'heading' && it.toc).map((it) => `<li class="jb-toc-${it.cmd}"><a href="#${escapeHtml(it.id)}">`
+      + `${it.number ? `<span class="jb-secnum">${escapeHtml(it.number)}</span>` : ''}${titleMd(it.title, ctx)}</a></li>`);
+    ctx.inToc = false;
+    parts.push(`<div class="jb-doctoc"><div class="jb-doctoc-title">${escapeHtml(words.contents)}</div><ul>${entries.join('')}</ul></div>`);
+  }
+  for (const it of items) {
+    if (it.kind === 'lines') parts.push(renderFlow(bodyTree(it.lines).children, ctx));
+    else if (it.kind === 'error') parts.push(`<div class="jb-error jb-errorblock" data-line="${it.n}">${escapeHtml(it.text)}</div>`);
+    else {
+      const at = ` data-line="${it.n}" id="${escapeHtml(it.id)}"`;
+      const title = titleMd(it.title, ctx);
+      const num = escapeHtml(it.number);
+      const tagName = DOC_TAGS[it.cmd];
+      if (it.cmd === 'part' || it.cmd === 'chapter') {
+        const name = it.number ? `<span class="jb-${it.cmd}name">${escapeHtml(it.cmd === 'part' ? words.part : words.chapter)} ${num}</span>` : '';
+        parts.push(`<${tagName} class="jb-h jb-${it.cmd}"${at}>${name}<span>${title}</span></${tagName}>`);
+      } else {
+        parts.push(`<${tagName} class="jb-h jb-${it.cmd}"${at}>${num ? `<span class="jb-secnum">${num}</span>` : ''}${title}</${tagName}>`);
+      }
+    }
+  }
+  parts.push(footnotes(ctx, 'section'));
+  const measure = `${round(textW / 0.3515 / pt)}em`;
+  return `<div class="jb-doc jb-fs-${pt}"${langAttr(meta)}><div class="jb-paper" data-jb-measure="${measure}">\n${parts.filter(Boolean).join('\n')}\n</div></div>`;
+}
 
 function roman(n) {
   const r = [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']];
@@ -613,6 +1179,7 @@ function renderFlow(children, ctx) {
     } else {
       const name = (c.macro.match(/^\\([A-Za-z@]+)/) || [])[1];
       if (PAUSE_NAMES.has(name) && /^\\[A-Za-z@]+$/.test(c.macro)) {
+        if (ctx.doc) continue; // nothing on paper
         block = '<div class="jb-pause" title="the next overlay starts here (\\pausex)"><span>pause</span></div>';
         inl = '<span class="jb-pause-mark" title="the next overlay starts here (\\pausex)">pause</span>';
       } else {
@@ -669,8 +1236,10 @@ function renderSegment(seg, ctx) {
 function inlineMd(text, ctx) {
   if (text == null || text === '') return '';
   let t = String(text).replace(/\s*\n\s*/g, ' ').trim();
-  // block-shaped text is not a block here: '1. Introduction' is a title
-  if (/^(?:#{1,6}(?:\s|$)|[-*+>](?:\s|$)|\d{1,9}[.)](?:\s|$)|`{3,}|~{3,}|=+$|-+$|<)/.test(t)) t = `\\${t}`;
+  // block-shaped text is not a block here: '1. Introduction' is a title (Markdown's escape
+  // goes before punctuation: '1\. Introduction')
+  if (/^\d{1,9}[.)](?:\s|$)/.test(t)) t = t.replace(/^(\d+)/, '$1\\');
+  else if (/^(?:#{1,6}(?:\s|$)|[-*+>](?:\s|$)|`{3,}|~{3,}|=+$|-+$|<)/.test(t)) t = `\\${t}`;
   const html = fill(renderMarkdown(inlinePre(t, ctx), { ...ctx.opts, frontMatter: false }), ctx).trim();
   return html.replace(/^<p[^>]*>/, '').replace(/<\/p>$/, '');
 }
@@ -705,8 +1274,11 @@ function fill(html, ctx) {
     return b ? b.replace(/^<(\w+)/, `<$1${line || ''}`) : all;
   });
   // a lone image with alt text: a figure, captioned
-  html = html.replace(/<p( data-line="\d+")?>(<img\b[^>]*\balt="([^"]+)"[^>]*>)<\/p>/g,
-    (_, line, img, alt) => `<figure class="jb-figure"${line || ''}>${img}<figcaption>${alt}</figcaption></figure>`);
+  // (numbered in a document, as LaTeX numbers a figure; on a slide, beamer does not)
+  html = html.replace(/<p( data-line="\d+")?>(<img\b[^>]*\balt="([^"]+)"[^>]*>)<\/p>/g, (_, line, img, alt) => {
+    const label = ctx.doc ? `${ctx.words.figure} ${++ctx.figures}:` : `${ctx.words.figure}:`;
+    return `<figure class="jb-figure"${line || ''}>${img}<figcaption><span class="jb-figlabel">${escapeHtml(label)}</span> ${alt}</figcaption></figure>`;
+  });
   return html.replace(/<[^>]*>|[^<]+/g, (chunk) => (chunk[0] === '<'
     ? chunk.replace(TOKEN, (_, k) => escapeHtml(at(k).plain))
     : chunk.replace(TOKEN, (_, k) => at(k).html)));
@@ -718,7 +1290,10 @@ const OPENS_AFTER = new Set([...' \t\n([{<‘“–—-/']);
 const AUTOLINK = /<(?:[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]*|[^\s<>@]+@[^\s<>@]+)>/y;
 const TAG = /<\/?[A-Za-z][A-Za-z0-9-]*(?:\s+[^<>]*)?\/?>/y;
 const MATH = /\$(?!\$)((?:[^$\n\\]|\\.)+?)(?<!\\)\$/y;
-const HIGHLIGHT = /==(?![=\s])((?:[^=]|=(?!=))+?)(?<!\s)==(?!=)/y;
+// ==x==, =+=x==, =-=x==; a repeated sign raises the level (=++=x==), and the plain one's sign
+// is '=' itself (===x==); the closer is == whatever the opener
+// (read by hand below: its text holds no '==', so it closes at the next one, or not at all)
+const HIGHLIGHT_OPEN = /=(\++|-+|=*)=(?![=\s])/y;
 const STRIKE = /~~(?![~\s])((?:[^~]|~(?!~))+?)(?<!\s)~~(?!~)/y;
 const SPAN = /\[((?:[^[\]]|\\.)+)\]\{([^{}\n]*)\}/y;
 const IMAGE = /!\[([^\]]*)\]\([ \t]*(<?[^)\s>]*>?)((?:[ \t]+(["'])[^\n]*?\4)?)[ \t]*\)(?:[ \t]*\{([^{}]*)\})?/y;
@@ -810,6 +1385,9 @@ function inlinePre(text, ctx) {
   let closeParen = -2;
   let closeDollars = -2;
   let lineEnd = -1;
+  let dashLineEnd = -1;
+  let nextDouble = -2;
+  let dashLine = false;
   while (i < n) {
     STOPS.lastIndex = i;
     const hit = STOPS.exec(text);
@@ -834,7 +1412,7 @@ function inlinePre(text, ctx) {
         const src = text.slice(i, end);
         const name = src.match(/^\\([A-Za-z@]+)/)[1];
         if (PAUSE_NAMES.has(name) && src === `\\${name}`) {
-          put(token(ctx, '<span class="jb-pause-mark" title="the next overlay starts here">pause</span>', ''), end, src);
+          put(token(ctx, ctx.doc ? '' : '<span class="jb-pause-mark" title="the next overlay starts here">pause</span>', ''), end, src);
         } else put(token(ctx, latexInline(src, ctx), src), end, src);
         continue;
       }
@@ -929,6 +1507,14 @@ function inlinePre(text, ctx) {
       continue;
     }
     if (c === '[') {
+      if (text[i + 1] === '^' && !ctx.inNote) {
+        FOOT_REF.lastIndex = i;
+        const m = FOOT_REF.exec(text);
+        if (m) {
+          put(token(ctx, footnoteRef(m[1], ctx), m[0]), i + m[0].length, '');
+          continue;
+        }
+      }
       SPAN.lastIndex = i;
       const m = SPAN.exec(text);
       if (m && m[1].search(/\n[ \t]*\n/) < 0) {
@@ -952,13 +1538,26 @@ function inlinePre(text, ctx) {
       continue;
     }
     if (c === '=') {
-      HIGHLIGHT.lastIndex = i;
-      const m = prev !== '=' && prev !== '\\' && HIGHLIGHT.exec(text);
-      if (m) {
-        const [o, e] = macroTags(ctx.highlight, ctx);
+      HIGHLIGHT_OPEN.lastIndex = i;
+      const m = prev !== '=' && prev !== '\\' && HIGHLIGHT_OPEN.exec(text);
+      const from = i + (m ? m[0].length : 0);
+      // the next '==' (found again only once passed: linear however many openers fail)
+      if (m && nextDouble !== -1 && nextDouble < from) nextDouble = text.indexOf('==', from);
+      const to = nextDouble;
+      if (m && to > from && !/\s/.test(text[to - 1]) && text[to + 2] !== '=') {
+        const signs = m[1];
+        const plain = signs === '' || signs[0] === '=';
+        const levels = ctx.highlights[plain ? '' : signs[0]];
+        let o = '';
+        let e = '';
+        for (const name of levels[Math.min(plain ? signs.length + 1 : signs.length, levels.length) - 1]) {
+          const [a, b] = macroTags(name, ctx);
+          o += a;
+          e = b + e;
+        }
         copy(i);
-        out.push(token(ctx, o, ''), inlinePre(m[1], ctx), token(ctx, e, ''));
-        i = last = i + m[0].length;
+        out.push(token(ctx, o, ''), inlinePre(text.slice(from, to), ctx), token(ctx, e, ''));
+        i = last = to + 2;
         continue;
       }
       while (text[i] === '=') i++;
@@ -999,11 +1598,15 @@ function inlinePre(text, ctx) {
     if (c === '-') {
       let r = 1;
       while (text[i + r] === '-') r++;
-      // -- and --- in prose, not a line of dashes (a rule, a setext underline)
-      const ls = text.lastIndexOf('\n', i - 1) + 1;
-      let le = text.indexOf('\n', i);
-      if (le < 0) le = n;
-      if ((r === 2 || r === 3) && !/^[\s-]*$/.test(text.slice(ls, le)) && text[i + r] !== '>') {
+      // -- and --- in prose, not a line of dashes (a rule, a setext underline); whether the
+      // line is one is found once per line
+      if (dashLineEnd < i) {
+        const ls = text.lastIndexOf('\n', i - 1) + 1;
+        dashLineEnd = text.indexOf('\n', i);
+        if (dashLineEnd < 0) dashLineEnd = n;
+        dashLine = /^[\s-]*$/.test(text.slice(ls, dashLineEnd));
+      }
+      if ((r === 2 || r === 3) && !dashLine && text[i + r] !== '>') {
         copy(i);
         out.push(r === 2 ? '–' : '—');
         i = last = i + r;
@@ -1056,23 +1659,23 @@ function imageAttributes(attrs, ctx) {
 }
 
 /**
- * A LaTeX length as CSS, against the slide: a bare number is a fraction of the text width
- * (or height), \textwidth & co. likewise; mm, cm, in, pt in the slide's own scale (cqw: the
- * deck is as wide as a slide); em as it is. '' when it is none of these.
+ * A LaTeX length as CSS, against the slide (or the page): a bare number is a fraction of the
+ * text width (or height), \textwidth & co. likewise; mm, cm, in, pt in the slide's own scale
+ * (cqw: the deck is as wide as a slide, a document's page as its text); em as it is. '' when
+ * it is none of these. ctx.width is the container's width in mm, ctx.textW and ctx.textH the
+ * text area's in cqw.
  */
 function cssLength(v, ctx, axis = 'w') {
   const s = String(v).trim();
   let m = s.match(/^(\d*\.?\d+)$/);
-  // the text area: the slide less its margins (and, upright, a frame title and footline)
-  const textW = 100 * (ctx.width - 20) / ctx.width;
-  const textH = 100 * (ctx.height - 26) / ctx.width;
+  const { textW, textH } = ctx;
   if (m) return axis === 'w' ? `${round(+m[1] * 100)}%` : `${round(+m[1] * textH)}cqw`;
   m = s.match(/^(\d*\.?\d+)?\s*\\(textwidth|linewidth|columnwidth|paperwidth|textheight|paperheight)$/);
   if (m) {
     const f = m[1] === undefined ? 1 : +m[1];
     if (m[2] === 'textheight') return `${round(f * textH)}cqw`;
-    if (m[2] === 'paperheight') return `${round(f * 100 * ctx.height / ctx.width)}cqw`;
-    if (m[2] === 'paperwidth') return `${round(f * 100)}cqw`;
+    if (m[2] === 'paperheight') return `${round(f * 100 * ctx.paperH / ctx.width)}cqw`;
+    if (m[2] === 'paperwidth') return `${round(f * 100 * ctx.paperW / ctx.width)}cqw`;
     return axis === 'w' ? `${round(f * 100)}%` : `${round(f * textW)}cqw`;
   }
   m = s.match(/^(\d*\.?\d+)\s*(mm|cm|in|pt|bp|em|ex)$/);
@@ -1101,9 +1704,8 @@ function renderDirective(node, ctx) {
   const flow = (children) => renderFlow(children, ctx);
 
   if (name === 'if' || name === 'ifnot') {
-    const v = args.split(/\s+/)[0] || '';
-    const on = varSet(ctx, v);
-    const keepFirst = name === 'if' ? on : !on;
+    const v = args.match(/^(?:![ \t]*)*[^\s]*/)[0];
+    const keepFirst = holds(ctx, name, v);
     const first = node.elseAt >= 0 ? node.children.slice(0, node.elseAt) : node.children;
     const second = node.elseAt >= 0 ? node.children.slice(node.elseAt) : [];
     const skipped = (children, what) => (children.length
@@ -1128,21 +1730,30 @@ function renderDirective(node, ctx) {
       title = close > 0 ? latexInline(args.slice(1, close), ctx) : latexInline(args, ctx);
     } else if (args) title = inlineMd(args, ctx);
     if (THEOREMS.has(name)) {
-      const label = name === 'proof' ? 'Proof' : name[0].toUpperCase() + name.slice(1);
-      title = `${label}${title ? ` (${title})` : ''}${name === 'proof' ? '.' : ''}`;
+      // (numbered on paper, where beamerarticle sets them as LaTeX does)
+      let label = name === 'proof' ? ctx.words.proof : name[0].toUpperCase() + name.slice(1);
+      if (ctx.doc && NUMBERED_THEOREMS.has(name)) label += ` ${++ctx.theorems}`;
+      title = `${escapeHtml(label)}${title ? ` (${title})` : ''}${name === 'proof' ? '.' : ''}`;
     }
     const qed = name === 'proof' ? '<span class="jb-qed" aria-label="end of proof">∎</span>' : '';
     const kind = THEOREMS.has(name) ? `jb-theorem jb-thm-${name}` : name === 'block' ? 'jb-plainblock' : `jb-${name}`;
     return `<div class="jb-block ${kind}"${at}>${title ? `<div class="jb-blocktitle">${title}${ovTag}</div>` : ovTag}`
       + `<div class="jb-blockbody">${flow(node.children)}${qed}</div></div>`;
   }
-  if (name === 'note') return `<div class="jb-note"${at}>${tag(`note${overlay}`)}${flow(node.children)}</div>`;
-  if (name === 'alert') return `<div class="jb-alert"${at}>${ovTag}${flow(node.children)}</div>`;
+  // @note and its kin are macros, \note{…}: text on the line is where their argument begins,
+  // and [options] are LaTeX's
+  let children = node.children;
+  let options = '';
+  if (COMMAND_DIRECTIVES.has(name) && args) {
+    if (args.startsWith('[')) options = args;
+    else children = [{ md: args, n: node.n, code: false }, ...children];
+  }
+  if (name === 'note') return `<div class="jb-note"${at}>${tag(`note${overlay}${options}`)}${flow(children)}</div>`;
+  if (name === 'alert') return `<div class="jb-alert"${at}>${overlay || options ? tag(`${overlay}${options}`) : ''}${flow(children)}</div>`;
   if (OVERLAYS.has(name)) {
     const dim = name.startsWith('invisible') ? ' jb-invisible' : '';
-    // (@only and the like are \only{…}: what follows the overlay is dropped, as jimbeamer does)
-    const rest = name.endsWith('env') && args ? ` ${args}` : '';
-    return `<div class="jb-overlay${dim}"${at}>${tag(`${name}${overlay}${rest}`)}${flow(node.children)}</div>`;
+    const rest = name.endsWith('env') && args ? ` ${args}` : options;
+    return `<div class="jb-overlay${dim}"${at}>${tag(`${name}${overlay}${rest}`)}${flow(children)}</div>`;
   }
   if (name === 'center' || name === 'flushleft' || name === 'flushright') {
     return `<div class="jb-${name}"${at}>${flow(node.children)}</div>`;
@@ -1459,7 +2070,7 @@ function latexRun(s, from, to, ctx) {
       }
       if (PAUSE_NAMES.has(name)) {
         flush();
-        out += '<span class="jb-pause-mark" title="the next overlay starts here">pause</span>';
+        if (!ctx.doc) out += '<span class="jb-pause-mark" title="the next overlay starts here">pause</span>';
         i = j;
         continue;
       }
