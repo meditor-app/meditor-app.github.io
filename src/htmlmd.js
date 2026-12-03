@@ -14,6 +14,7 @@
 // Markdown renderer (which sanitises) renders it like any other.
 
 import { decodeEntities, safeUrl } from './markdown.js';
+import { formatRows } from './table.js';
 
 const VOID = new Set('area base br col embed hr img input keygen link meta param source track wbr'.split(' '));
 // elements whose content is not markup, and not text a reader should get
@@ -534,15 +535,9 @@ class Writer {
     this.formatted = true;
     // the cells hold placeholders: padded once they are restored
     const restored = grid.map((r) => Array.from({ length: cols }, (_, k) => this.restore(r[k]?.text || '')));
-    out.push({ kind: 'table', md: this.keep(simpleTable(restored, align)) });
+    out.push({ kind: 'table', md: this.keep(formatRows(restored, align)) });
     return out;
   }
-}
-
-function simpleTable(rows, align) {
-  const line = (cells) => `| ${cells.join(' | ')} |`;
-  const delim = align.map((a) => (a === 'center' ? ':---:' : a === 'right' ? '---:' : '---'));
-  return [line(rows[0]), line(delim), ...rows.slice(1).map(line)].join('\n');
 }
 
 /** A link or image destination GitHub reads in one piece. */

@@ -64,7 +64,7 @@
       <button type="button" data-cmd="link" title="link (Ctrl+K)">link</button>
       <button type="button" data-cmd="image" title="image" aria-label="image">img</button>
       <button type="button" data-cmd="codeblock" title="code block" aria-label="code block">```</button>
-      <button type="button" data-cmd="table" title="table">table</button>
+      <button type="button" data-cmd="table" title="table; in a table: format it, add or delete rows and columns">table</button>
       <button type="button" data-cmd="rule" title="horizontal rule" aria-label="horizontal rule">—</button>
     </div>
     </div>
@@ -187,6 +187,9 @@
     <span id="stats" class="stats"></span>
   </footer>
 </div>
+
+<!-- the menu a toolbar button opens (ui.js, "menus") -->
+<div id="menu" class="menu" role="menu" hidden></div>
 
 <dialog id="signinDlg" class="dlg">
   <form method="dialog" id="signinForm">

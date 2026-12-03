@@ -65,6 +65,15 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   - `Ctrl+B` bold, `Ctrl+I` italic, `Ctrl+E` code, `Ctrl+K` link, `Ctrl+1/2/3` headings
   - `Enter` continues a list or a quote (on an empty item it ends the list);
     `Tab` / `Shift+Tab` indent and outdent
+  - **Tables**: in a table, `Tab` / `Shift+Tab` go to the next / previous cell (selecting
+    its text) and pad the columns to line up; `Tab` in the last cell adds a row, as does
+    `Enter` at the end of the last row, and `Enter` on an empty last row leaves the table
+    (`Shift+Enter`, and `Enter` anywhere else, just break the line). The *table* button,
+    with the cursor in a table, offers *format table* (pad the columns, counting wide
+    characters such as 日本 as two, and keeping the `:--`, `:-:`, `--:` alignment), *add row
+    below*, *add column after*, *delete row* and *delete column*; elsewhere it inserts a new
+    table. A `|` inside a cell, code included, is written `\|`, as on GitHub. Pasted tables
+    come in padded too.
   - **Go to a file or a heading** with *go to…* (`Ctrl+P`, `⌘P` on macOS): type some
     letters of a file's name, in order but not necessarily together (`dset` finds
     `docs/setup.md`), and `Enter` (or a click) opens it; the recent files come first. Start
@@ -306,6 +315,7 @@ same files are what GitHub Pages serves.
 | `src/links.js` | the address fragment, GitHub URLs, relative links inside a document |
 | `src/edit.js` | the formatting commands, as pure functions on text + selection; what a paste of a URL does |
 | `src/htmlmd.js` | pasted HTML (a web page, Google Docs, Word) → Markdown, with its own small HTML parser |
+| `src/table.js` | GFM tables: finding the one at the cursor, padding its columns, moving between cells, rows and columns |
 | `src/find.js` | find and replace, the keyboard shortcuts, and finding a word of the page in the source |
 | `src/quickopen.js` | the quick switcher (`Ctrl+P`): fuzzy matching of file names, and the outline |
 | `src/backup.js` | backing up drafts to GitHub (optional): the manifest, checking other devices' manifests, when to back up, what to offer |

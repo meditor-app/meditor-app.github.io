@@ -187,6 +187,14 @@ a { color: var(--link); }
 #toggleFiles[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
 .toolbar button { white-space: nowrap; }
 #quickOpen .ico, #download .ico { width: 13px; height: 13px; flex: none; }
+
+/* the menu a toolbar button opens (ui.js, "menus"): the table button in a table, download */
+.menu {
+  position: fixed; z-index: 30; display: flex; flex-direction: column; gap: 1px; min-width: 170px; max-width: calc(100vw - 16px);
+  padding: 4px; background: var(--plate); border: 1px solid var(--rule); border-radius: 8px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+}
+.menu button { border-color: transparent; background: none; justify-content: flex-start; white-space: nowrap; }
+.menu button:hover:not(:disabled), .menu button:focus-visible { background: var(--panel); border-color: transparent; }
 #download .ico { display: none; }
 
 /* ---- workspace ----------------------------------------------------------- */

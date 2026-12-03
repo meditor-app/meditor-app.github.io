@@ -561,6 +561,22 @@ async function main() {
     assert(undone === 'Read [the guide](https://example.com/guide).\n', `one undo left ${JSON.stringify(undone)}`);
   }, ['scratchpad']);
 
+  // 3c ---------------------------------------------------------------
+  await check('table: Tab pads the columns and selects the next cell; Tab in the last cell adds a row', async () => {
+    await typeInEditor('| a | b |\n|-|-:|\n| one | 2 |\n', { replace: true });
+    await evaluate(`(() => { const t = document.getElementById('src'); const i = t.value.indexOf('one'); t.setSelectionRange(i, i); })()`);
+    const tab = async () => {
+      await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+      return evaluate(`(() => { const t = document.getElementById('src'); return [t.value, t.value.slice(t.selectionStart, t.selectionEnd), document.activeElement === t]; })()`);
+    };
+    let [text, selected, focused] = await tab();
+    assert(text === '| a   |   b |\n| --- | --: |\n| one |   2 |\n' && selected === '2' && focused, `after Tab: ${JSON.stringify([text, selected, focused])}`);
+    [text, selected] = await tab();
+    assert(text === '| a   |   b |\n| --- | --: |\n| one |   2 |\n|     |     |\n' && selected === '', `after the second Tab: ${JSON.stringify(text)}`);
+    await waitFor('the new row in the preview', `document.querySelectorAll('#preview tbody tr').length === 2`);
+  }, ['scratchpad']);
+
   // 4 ----------------------------------------------------------------
   await check('repository: open a file from the address, file list, preview, draft, Ctrl+P', async () => {
     // a fake sign-in, as auth.js stores a personal access token

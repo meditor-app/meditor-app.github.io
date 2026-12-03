@@ -36,6 +36,7 @@ const SHELL = [
   'src/quickopen.js',
   'src/backup.js',
   'src/htmlmd.js',
+  'src/table.js',
   'icons/icon.svg',
   'icons/icon-192.png',
 ];

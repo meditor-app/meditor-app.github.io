@@ -140,7 +140,7 @@ test('a copy from Google Docs: the font-weight:normal wrapper, styled spans, nes
     + '<li dir="ltr" style="list-style-type:disc;" aria-level="1"><p dir="ltr" role="presentation"><a href="https://example.com/" style="text-decoration:none;"><span style="color:#1155cc;font-weight:400;text-decoration:underline;">Two</span></a></p></li></ul>'
     + '<div dir="ltr" style="margin-left:0pt;" align="left"><table style="border:none;border-collapse:collapse;"><colgroup><col width="100"><col width="100"></colgroup><tbody><tr style="height:0pt"><td style="border-left:solid #000000 1pt;"><p dir="ltr" style="line-height:1.2;"><span style="font-weight:700;">K</span></p></td><td><p dir="ltr"><span style="font-weight:700;">V</span></p></td></tr><tr><td><p dir="ltr"><span style="font-weight:400;">a</span></p></td><td><p dir="ltr"><span style="font-weight:400;">b</span></p></td></tr></tbody></table></div>'
     + '</b><br class="Apple-interchange-newline">';
-  assert.equal(md(html), '# Plan\n\nPlain, **bold** *italic*~~struck~~`code()`\n\n- One\n  - One.one\n- [Two](https://example.com/)\n\n| **K** | **V** |\n| --- | --- |\n| a | b |');
+  assert.equal(md(html), '# Plan\n\nPlain, **bold** *italic*~~struck~~`code()`\n\n- One\n  - One.one\n- [Two](https://example.com/)\n\n| **K** | **V** |\n| ----- | ----- |\n| a     | b     |');
 });
 
 test('a copy from Word: Mso classes, list paragraphs, conditional comments', () => {

@@ -16,6 +16,7 @@ import {
   continueList, toggleTask, countWords, indentUnit, newlineIndent, inCode, pasteLink, insertMarkdown,
 } from './edit.js';
 import { markdownToPaste } from './htmlmd.js';
+import { formatTable, nextCell, tableEnter, addRow, removeRow, addColumn, removeColumn, inTable } from './table.js';
 import { lineDiff, merge3, findConflicts, theirsLabel, draftLabel } from './diff.js';
 import {
   findAll, matchFrom, matchBefore, replaceOne, replaceAll, escapeRegExp, MAX_MATCHES,
@@ -648,9 +649,94 @@ const COMMANDS = {
   rule: (s) => rule(s),
 };
 
-function command(name) {
+function command(name, button = null, viaKeyboard = false) {
   if (state.view === 'preview') setView(phone.matches ? 'edit' : 'split');
+  // the table button, in a table: what to do with it
+  if (name === 'table' && button && inTable(sel())) {
+    openTableMenu(button, viaKeyboard);
+    return;
+  }
   applyEdit(COMMANDS[name](sel()));
+}
+
+const TABLE_ACTIONS = [
+  ['format table', formatTable, 'pad the columns to their widest cell'],
+  ['add row below', addRow, 'a new row under this one (Tab in the last cell, or Enter at the end of the last row, add one too)'],
+  ['add column after', addColumn, 'a new column right of this one'],
+  ['delete row', removeRow, 'remove this row (not the header)'],
+  ['delete column', removeColumn, 'remove this column'],
+];
+
+function openTableMenu(button, viaKeyboard) {
+  const s = sel();
+  openMenu(button, TABLE_ACTIONS.map(([label, fn, title]) => ({
+    label, title, disabled: !fn(s), run: () => { const r = fn(sel()); if (r) applyEdit(r); },
+  })), viaKeyboard);
+}
+
+// ---------------------------------------------------------------- menus
+//
+// A small menu under a toolbar button (the table button in a table, download): its items are
+// buttons. Arrows move between them, Esc or a click elsewhere closes it.
+
+let menuFor = null;
+
+/** Opens the menu of `items` ({label, title, disabled, run}) under `button`, or closes it if open. */
+function openMenu(button, items, viaKeyboard = false) {
+  const m = $('menu');
+  if (menuFor === button && !m.hidden) {
+    closeMenu();
+    return;
+  }
+  closeMenu(false);
+  m.replaceChildren(...items.map((it) => {
+    const b = el('button', '', it.label);
+    b.type = 'button';
+    b.setAttribute('role', 'menuitem');
+    if (it.title) b.title = it.title;
+    b.disabled = !!it.disabled;
+    b.addEventListener('mousedown', (e) => e.preventDefault()); // keep the editor's selection
+    b.addEventListener('click', () => {
+      closeMenu(false);
+      it.run();
+    });
+    return b;
+  }));
+  m.hidden = false;
+  menuFor = button;
+  button.setAttribute('aria-expanded', 'true');
+  const r = button.getBoundingClientRect();
+  const w = m.offsetWidth;
+  m.style.left = `${Math.max(8, Math.min(r.right - w, innerWidth - w - 8))}px`;
+  m.style.top = `${Math.round(r.bottom + 4)}px`;
+  if (viaKeyboard) m.querySelector('button:not(:disabled)')?.focus();
+}
+
+function closeMenu(refocus = true) {
+  const m = $('menu');
+  if (m.hidden) return;
+  const had = m.contains(document.activeElement);
+  m.hidden = true;
+  m.replaceChildren();
+  menuFor?.setAttribute('aria-expanded', 'false');
+  if (refocus && had) menuFor?.focus();
+  menuFor = null;
+}
+
+function onMenuKey(e) {
+  const items = [...$('menu').querySelectorAll('button:not(:disabled)')];
+  const i = items.indexOf(document.activeElement);
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    const n = items.length;
+    items[(i + (e.key === 'ArrowDown' ? 1 : n - 1) + (i < 0 && e.key === 'ArrowUp' ? 1 : 0)) % n]?.focus();
+  } else if (e.key === 'Home' || e.key === 'End') {
+    e.preventDefault();
+    items[e.key === 'Home' ? 0 : items.length - 1]?.focus();
+  } else if (e.key === 'Escape') {
+    e.preventDefault();
+    closeMenu();
+  } else if (e.key === 'Tab') closeMenu(false);
 }
 
 let draftTimer;
@@ -843,11 +929,14 @@ function onKeyDown(e) {
   }
   if (e.key === 'Tab' && !mod && !e.altKey) {
     e.preventDefault();
-    applyEdit(indent(sel(), e.shiftKey, md ? null : indentUnit(ta.value, fileLanguage(state.loc.path) === 'make')));
+    // in a table: to the next (previous) cell, unless several lines are selected
+    const s = sel();
+    const cell = md && !s.text.slice(s.start, s.end).includes('\n') ? nextCell(s, e.shiftKey) : null;
+    applyEdit(cell || indent(s, e.shiftKey, md ? null : indentUnit(ta.value, fileLanguage(state.loc.path) === 'make')));
     return;
   }
   if (e.key === 'Enter' && !mod && !e.shiftKey && !e.altKey && !e.isComposing) {
-    const r = md ? continueList(sel()) : newlineIndent(sel());
+    const r = md ? tableEnter(sel()) || continueList(sel()) : newlineIndent(sel());
     if (r) {
       e.preventDefault();
       applyEdit(r);
@@ -4462,8 +4551,14 @@ export async function boot() {
   // toolbar
   for (const b of document.querySelectorAll('[data-cmd]')) {
     b.addEventListener('mousedown', (e) => e.preventDefault()); // keep the selection
-    b.addEventListener('click', () => command(b.dataset.cmd));
+    b.addEventListener('click', (e) => command(b.dataset.cmd, b, e.detail === 0));
   }
+  $('menu').addEventListener('keydown', onMenuKey);
+  document.addEventListener('pointerdown', (e) => {
+    if (!$('menu').hidden && !$('menu').contains(e.target) && !menuFor?.contains(e.target)) closeMenu(false);
+  }, true);
+  addEventListener('resize', () => closeMenu(false));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('menu').hidden) closeMenu(); });
   for (const b of document.querySelectorAll('button[data-view]')) b.addEventListener('click', () => setView(b.dataset.view));
   $('toggleFiles').addEventListener('click', () => setFilesVisible($('workspace').classList.contains('nofiles')));
   $('scrim').addEventListener('click', closeDrawer);
