@@ -28,6 +28,8 @@ const SHELL = [
   'src/fork.js',
   'src/images.js',
   'src/drafts.js',
+  'src/history.js',
+  'src/transfer.js',
   'src/nav.js',
   'src/linkassist.js',
   'src/jimbeamer.js',

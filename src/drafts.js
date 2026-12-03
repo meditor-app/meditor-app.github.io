@@ -345,3 +345,25 @@ export function commitList(files, images = []) {
   }
   return changes;
 }
+
+// ---------------------------------------------------------------- persistent storage
+//
+// A browser may clear a site's storage, drafts and all, when it runs short of room (Safari
+// also after weeks unused), unless the site asked for it to be kept (navigator.storage.persist).
+// meditor asks once there is something worth keeping, not on a bare visit: Firefox asks the
+// user, and a question nobody needed is a nag. A refusal is remembered, and asked again only
+// a week later, or once the page runs as an installed app (which browsers grant it readily).
+
+/** How long a refused request to keep the drafts is not repeated. */
+export const PERSIST_RETRY = 7 * 24 * 3600e3;
+
+/**
+ * Whether to ask the browser to keep this site's storage now: `last` is what was stored at
+ * the last request ({at, app}: its time, and whether it was asked as an installed app), or
+ * null; `installed`: the page runs as an installed app now.
+ */
+export function shouldAskPersist({ last, now, installed }) {
+  if (!last || typeof last.at !== 'number' || !(last.at <= now)) return true;
+  if (installed && !last.app) return true;
+  return now - last.at >= PERSIST_RETRY;
+}

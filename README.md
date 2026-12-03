@@ -118,6 +118,30 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   lines the text gets a conflict, `<<<<<<< mine` … `=======` … `>>>>>>> GitHub (1a2b3c4)`.
   The banner counts the conflicts and *next conflict* selects one; meditor commits only once
   none is left. (*Ctrl+Z* undoes the merge.)
+  - **Keeping them**: drafts are stored as you type, and at once when the page goes into the
+    background (a phone may close it there without warning). A browser may clear a site's
+    data when it runs short of space (Safari also after weeks unused), unless the site may
+    keep it. Once there is a draft, meditor asks the browser to keep its data (*persistent
+    storage*; Firefox asks you); if it says no, meditor asks again a week later, or when it
+    runs as an installed app. The account dialog (*sign in*, or your name, top right) says
+    which it is, and has a button to ask again.
+  - **History and the bin**: while you edit, meditor keeps the draft as it was every five
+    minutes (the last 12 versions), and before a merge, a restore or another tab's text
+    replaces it. *Discard* (and *discard it* for a draft made before the file changed on
+    GitHub, or deleting a file that has a draft) puts the draft into a bin, with its pasted
+    images, for 30 days; the message that says so has an *undo*. The clock button above the
+    source (or *draft history & bin…* in the account dialog) lists the open document's
+    versions — *changes* shows what restoring one would change, *restore this version* puts
+    it in the editor, and `Ctrl+Z` takes it out again — and the bin, across files: open the
+    file, restore its draft (a draft there now takes its place in the bin), or delete it for
+    good. A committed draft does not go into the bin (it is on GitHub); its versions go 30
+    days later. All of it stays in this browser (IndexedDB).
+  - **Export and import**: *export drafts* in the account dialog downloads every draft, the
+    scratchpad and the pasted images as one file, `meditor-drafts-YYYY-MM-DD.json` (nothing
+    of your sign-in), to keep aside or to carry to another browser; *import drafts…* there
+    reads one, and shows what it holds beside what you have: new, identical, or different
+    from your draft (with the changes). New ones come in; a different one only if you tick
+    it, and yours then goes into the bin.
 - **Backups on GitHub** (optional, per repository, off until you turn it on): drafts live in
   this browser only, so a lost or wiped computer loses them. *back up drafts…* at the top of
   the file list (offered for repositories you can push to; the first draft of a repository
@@ -265,6 +289,9 @@ same files are what GitHub Pages serves.
 | `src/quickopen.js` | the quick switcher (`Ctrl+P`): fuzzy matching of file names, and the outline |
 | `src/backup.js` | backing up drafts to GitHub (optional): the manifest, checking other devices' manifests, when to back up, what to offer |
 | `src/diff.js` | the line diff shown before committing, and the three-way merge |
+| `src/drafts.js` | drafts in local storage, shared by the tabs; which drafts a commit takes |
+| `src/history.js` | when a draft's earlier version is kept, how long versions and the bin last; draft keys |
+| `src/transfer.js` | exporting the drafts to a file, and reading one back strictly |
 | `src/fork.js` | proposing a change through a fork: fork, branch, commit, pull request |
 | `src/ui.js` | everything on the page; the only module that touches the DOM |
 | `src/app.css` | the look, shared with [quedit](https://quantum.fit.vut.cz/quedit/) |
