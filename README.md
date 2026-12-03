@@ -118,11 +118,13 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   lines the text gets a conflict, `<<<<<<< mine` … `=======` … `>>>>>>> GitHub (1a2b3c4)`.
   The banner counts the conflicts and *next conflict* selects one; meditor commits only once
   none is left. (*Ctrl+Z* undoes the merge.)
-  - **Keeping them**: a browser may clear a site's data when it runs short of space (Safari
-    also after weeks unused), unless the site may keep it. Once there is a draft, meditor asks
-    the browser to keep its data (*persistent storage*; Firefox asks you); if it says no,
-    meditor asks again a week later, or when it runs as an installed app. The account dialog
-    (*sign in*, or your name, top right) says which it is, and has a button to ask again.
+  - **Keeping them**: drafts are stored as you type, and at once when the page goes into the
+    background (a phone may close it there without warning). A browser may clear a site's
+    data when it runs short of space (Safari also after weeks unused), unless the site may
+    keep it. Once there is a draft, meditor asks the browser to keep its data (*persistent
+    storage*; Firefox asks you); if it says no, meditor asks again a week later, or when it
+    runs as an installed app. The account dialog (*sign in*, or your name, top right) says
+    which it is, and has a button to ask again.
 - **Without a repository** the editor is a scratchpad kept in the browser; open a local file
   into it and download the result.
 - The address names the open file (`#repo=owner/name&ref=main&path=README.md`), so it can be
