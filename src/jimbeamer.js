@@ -2413,10 +2413,23 @@ function mathRun(s, from, to, depth) {
     }
     if (c === '-') { out += '−'; i++; continue; }
     if (c === '*') { out += '∗'; i++; continue; }
-    if ('=<>+'.includes(c) || (c === ':' && s[i + 1] === '=')) {
-      const op = c === ':' ? '≔' : c === '<' ? '&lt;' : c === '>' ? '&gt;' : c;
-      out += `<span class="jb-op">${op}</span>`;
-      i += c === ':' ? 2 : 1;
+    // relations next to each other (`::=`, `:=`, `=:`, `<=`) are one operator, as TeX sets
+    // them: the characters as typed, with no space between them and relation spacing around
+    // (≔ for `:=` would be one glyph of another font beside a plain `:`). Colons alone stay
+    // plain (`f: A`).
+    if ('=<>:'.includes(c)) {
+      let j = i;
+      while (j < to && '=<>:'.includes(s[j])) j++;
+      const run = s.slice(i, j);
+      if (/[=<>]/.test(run)) {
+        out += `<span class="jb-op">${escapeHtml(run)}</span>`;
+        i = j;
+        continue;
+      }
+    }
+    if (c === '+') {
+      out += '<span class="jb-op">+</span>';
+      i++;
       continue;
     }
     out += escapeHtml(c);

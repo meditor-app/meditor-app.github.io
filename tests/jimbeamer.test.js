@@ -832,3 +832,15 @@ test('linear time: a long deck, and inputs built to make a careless scanner quad
   assert.equal((renderDeck(doc(1500)).match(/class="jb-h /g) || []).length, 1500);
   assertLinear('a long document', (n) => { const s = doc(n); return [() => renderDeck(s), s]; }, { n: 500, fast: 100 });
 });
+
+test('maths: relations side by side (::=, :=, <=) are one operator, as typed; a colon alone stays plain', () => {
+  const html = renderDeck(['# G', '$e ::= x \\mid y$, $a := b$, $a =: b$, $p <= q$, $f: A$, $x+y=z$, $a \\coloneqq b$'].join('\n'));
+  assert.match(html, /<i>e<\/i> <span class="jb-op">::=<\/span> <i>x<\/i>/);
+  assert.match(html, /<span class="jb-op">:=<\/span> <i>b<\/i>/);
+  assert.match(html, /<span class="jb-op">=:<\/span>/);
+  assert.match(html, /<span class="jb-op">&lt;=<\/span>/);
+  assert.match(html, /<i>f<\/i>: <i>A<\/i>/);
+  assert.match(html, /<i>x<\/i><span class="jb-op">\+<\/span><i>y<\/i><span class="jb-op">=<\/span><i>z<\/i>/);
+  assert.match(html, /<i>a<\/i> ≔ <i>b<\/i>/); // spelt out, it is the one glyph
+  assert.doesNotMatch(html.replace(/<i>a<\/i> ≔/, ''), /≔/);
+});
