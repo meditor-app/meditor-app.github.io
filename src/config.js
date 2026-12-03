@@ -9,3 +9,24 @@ export const GITHUB_APP = {
   // the deployed worker/relay.js, e.g. https://meditor-auth.<account>.workers.dev
   relay: 'https://meditor-auth.ondra-lengal.workers.dev',
 };
+
+// meditor's own repository: the status bar links the commit the site was deployed from there
+export const SOURCE_REPO = 'meditor-app/meditor-app.github.io';
+
+/**
+ * The status bar's label of the deployed version, from what pages.yml stamped into the page
+ * (`sha`: the commit, `date`: its day, YYYY-MM-DD). Unstamped (served from a checkout, or a
+ * placeholder left), it is a development build, linked nowhere.
+ * @returns {{text: string, title: string, href: string|null}}
+ */
+export function buildLabel(sha, date) {
+  if (!/^[0-9a-f]{40}$/.test(sha || '')) {
+    return { text: 'dev build', title: 'meditor served from a checkout, not deployed from a commit', href: null };
+  }
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(date || '') ? date : '';
+  return {
+    text: day ? `${sha.slice(0, 7)} · ${day}` : sha.slice(0, 7),
+    title: `meditor as deployed from commit ${sha}${day ? ` of ${day}` : ''}: open it on GitHub`,
+    href: `https://github.com/${SOURCE_REPO}/commit/${sha}`,
+  };
+}

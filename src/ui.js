@@ -6,7 +6,7 @@ import {
   GitHub, GitHubError, MARKDOWN_EXT, bytesToBase64, base64ToBytes, recordCommit, encodeFile, PLAIN_FORMAT,
 } from './github.js';
 import { Auth, AUTH_KEY, credentialStore, keepSignIn, signInReturn } from './auth.js';
-import { GITHUB_APP } from './config.js';
+import { GITHUB_APP, buildLabel } from './config.js';
 import {
   parseFragment, formatFragment, parseGitHubUrl, splitRefPath, resolveRef, githubUrl, rawUrl,
   dirname, basename, joinPath, addRecent, removeRecent, renameRecent, ago,
@@ -4407,7 +4407,18 @@ function initInstall() {
 
 // ---------------------------------------------------------------- boot
 
+/** The status bar's label of the commit the site was deployed from (pages.yml stamps it). */
+function showBuild() {
+  const a = $('build');
+  const b = buildLabel(a.dataset.sha, a.dataset.date);
+  a.textContent = b.text;
+  a.title = b.title;
+  if (b.href) a.href = b.href;
+  else a.removeAttribute('href');
+}
+
 export async function boot() {
+  showBuild();
   initTheme();
   initInstall();
   initSplits();
