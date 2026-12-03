@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { renderMarkdown, sanitizeHtml } from '../src/markdown.js';
 import { highlight } from '../src/highlight.js';
+import { assertLinear } from './timing.js';
 
 const md = (s, o) => renderMarkdown(s, o).replace(/ data-line="\d+"/g, '').trim();
 const lines = (out) => [...out.matchAll(/<(\w+) data-line="(\d+)"/g)].map((m) => `${m[1]}:${m[2]}`);
@@ -100,51 +101,41 @@ test('an unescaped pipe splits a table cell even inside a code span', () => {
 
 // ---------------------------------------------------------------- #29
 
-/** The best of three runs, in ms: CI machines are slow and noisy. */
-function time(f) {
-  f();
-  let ms = Infinity;
-  for (let i = 0; i < 3; i++) {
-    const t = performance.now();
-    f();
-    ms = Math.min(ms, performance.now() - t);
-  }
-  return ms;
-}
-
 test('no input makes rendering slow (each took seconds when quadratic)', () => {
-  const inputs = {
-    'unclosed link destinations': '[a]('.repeat(10000),
-    'emphasis openers, then closers': '*a '.repeat(10000) + ' b*'.repeat(10000),
-    'underscores, the same': '_a '.repeat(10000) + ' b_'.repeat(10000),
-    'tag-like runs': '<a\t'.repeat(10000),
-    'tildes that only close': 'a~ '.repeat(20000),
-    'unmatched brackets': '['.repeat(20000),
-    'brackets after a backtick in a tag': 'a <b title="`">' + '['.repeat(20000) + '`',
-    'unclosed <destinations': '[a](<'.repeat(10000),
-    'unclosed (titles': '[a](x ('.repeat(10000),
-    'reference-like links': '[a]['.repeat(10000),
-    'unclosed comments': 'x ' + '<!--'.repeat(10000),
-    'unclosed <script> in a block': '<p>' + '<script '.repeat(10000),
-    'autolink with trailing junk': 'http://a' + '.)'.repeat(20000),
-    'backtick runs of every length': Array.from({ length: 300 }, (_, k) => '`'.repeat(k + 1)).join(' a '),
-    'lazy quote lines': '> a\nb\n'.repeat(5000),
-    'deep nested lists': '- '.repeat(5000) + 'x',
-  };
-  for (const [name, s] of Object.entries(inputs)) {
-    const ms = time(() => renderMarkdown(s));
-    assert.ok(ms < 500, `${name}: ${ms.toFixed(1)} ms`);
+  // about n = 20,000 characters or more each
+  const inputs = (n) => ({
+    'unclosed link destinations': '[a]('.repeat(n / 2),
+    'emphasis openers, then closers': '*a '.repeat(n / 2) + ' b*'.repeat(n / 2),
+    'underscores, the same': '_a '.repeat(n / 2) + ' b_'.repeat(n / 2),
+    'tag-like runs': '<a\t'.repeat(n / 2),
+    'tildes that only close': 'a~ '.repeat(n),
+    'unmatched brackets': '['.repeat(n),
+    'brackets after a backtick in a tag': 'a <b title="`">' + '['.repeat(n) + '`',
+    'unclosed <destinations': '[a](<'.repeat(n / 2),
+    'unclosed (titles': '[a](x ('.repeat(n / 2),
+    'reference-like links': '[a]['.repeat(n / 2),
+    'unclosed comments': 'x ' + '<!--'.repeat(n / 2),
+    'unclosed <script> in a block': '<p>' + '<script '.repeat(n / 2),
+    'autolink with trailing junk': 'http://a' + '.)'.repeat(n),
+    'backtick runs of every length': Array.from({ length: Math.round(Math.sqrt(4.5 * n)) }, (_, k) => '`'.repeat(k + 1)).join(' a '),
+    'lazy quote lines': '> a\nb\n'.repeat(n / 4),
+    'deep nested lists': '- '.repeat(n / 4) + 'x',
+  });
+  for (const name of Object.keys(inputs(0))) {
+    assertLinear(name, (n) => { const s = inputs(n)[name]; return () => renderMarkdown(s); }, { n: 20000 });
   }
   // the faster bracket matching still sees a backtick inside a tag as the tag's
   assert.equal(md('a <b title="`">[x](/u)</b> `'), '<p>a <b title="`"><a href="/u">x</a></b> `</p>');
-  const ms = time(() => sanitizeHtml('<a\t'.repeat(10000) + '<script>'.repeat(10000)));
-  assert.ok(ms < 500, `sanitizeHtml: ${ms.toFixed(1)} ms`);
+  assertLinear('sanitizeHtml', (n) => {
+    const s = '<a\t'.repeat(n / 2) + '<script>'.repeat(n / 2);
+    return () => sanitizeHtml(s);
+  }, { n: 20000 });
 });
 
 test('unclosed ${ in shell code is highlighted in linear time', () => {
-  for (const s of ['${'.repeat(30000), '"' + '${'.repeat(30000) + '"']) {
-    const ms = time(() => highlight(s, 'shell'));
-    assert.ok(ms < 500, `${ms.toFixed(1)} ms`);
+  for (const quote of ['', '"']) {
+    assertLinear(`${quote}\${…${quote}`, (n) => { const s = quote + '${'.repeat(n / 2) + quote; return () => highlight(s, 'shell'); },
+      { n: 60000 });
   }
   assert.equal(highlight('a ${b} "${c}" ${d', 'sh'),
     'a <span class="pl-smi">${b}</span> <span class="pl-s">&quot;<span class="pl-smi">${c}</span>&quot;</span> ${d');

@@ -6,6 +6,7 @@ import { tokenizeCode, codeLineHtml, highlight, CODE_START } from '../src/highli
 import {
   tokenizeAll, retokenize, syntaxFor, MARKDOWN, tokenizeLine, START, stateKey, LONG_LINE,
 } from '../src/mdsyntax.js';
+import { assertLinear } from './timing.js';
 
 const LANGS = ['js', 'ts', 'python', 'shell', 'json', 'yaml', 'toml', 'ini', 'conf', 'c', 'cpp', 'csharp', 'java',
   'kotlin', 'swift', 'rust', 'go', 'ruby', 'lua', 'sql', 'html', 'css', 'scss', 'make', 'dockerfile', 'diff'];
@@ -249,11 +250,12 @@ test('a keystroke in a large code file tokenizes only a few lines again', () => 
   };
   for (const [lang, line] of Object.entries(files)) {
     const syntax = syntaxFor(lang);
+    assertLinear(lang, (n) => {
+      const ls = Array.from({ length: n }, (_, i) => line(i));
+      return [() => tokenizeAll(ls, syntax), ls.join('\n')];
+    }, { n: 10000, fast: 15 });
     const lines = Array.from({ length: 20000 }, (_, i) => line(i));
-    const t0 = performance.now();
     const { tokens, states } = tokenizeAll(lines, syntax);
-    const all = performance.now() - t0;
-    assert.ok(all < 1500, `${lang}: 20,000 lines took ${all.toFixed(0)} ms`);
     lines[10001] += 'x';
     assert.ok(retokenize(lines, tokens, states, 10001, 10002, 10002, 300, syntax) <= 10003, lang);
     // a typed character opening a string: only that line changes state (strings end with it)

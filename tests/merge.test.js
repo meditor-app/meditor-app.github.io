@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { merge3, findConflicts, theirsLabel } from '../src/diff.js';
+import { assertLinear } from './timing.js';
 
 const L = (...ls) => ls.map((l) => `${l}\n`).join('');
 const SHA = '1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d';
@@ -169,12 +170,13 @@ test('a large file with many edits on both sides merges quickly', () => {
   const base = Array.from({ length: n }, (_, i) => `line ${i}`);
   const mine = base.map((l, i) => (i % 10 === 0 ? `mine ${i}` : l));
   const theirs = base.map((l, i) => (i % 10 === 5 ? `theirs ${i}` : l)).filter((_, i) => i % 10 !== 7);
-  const t0 = performance.now();
   const r = m3(L(...base), L(...mine), L(...theirs));
-  const ms = performance.now() - t0;
   assert.equal(r.conflicts.length, 0);
   assert.equal(r.text, L(...base.map((l, i) => (i % 10 === 0 ? `mine ${i}` : i % 10 === 5 ? `theirs ${i}` : l)).filter((_, i) => i % 10 !== 7)));
-  assert.ok(ms < 2000, `took ${ms} ms`);
+  assertLinear('many edits', (n) => {
+    const [b, m, t] = [base, mine, theirs].map((ls) => L(...ls.slice(0, n)));
+    return [() => m3(b, m, t), b + m + t];
+  }, { n: n / 2, fast: 8 });
 });
 
 test('a large file of repeated lines with edits throughout merges quickly', () => {
@@ -184,25 +186,27 @@ test('a large file of repeated lines with edits throughout merges quickly', () =
   const theirs = [...base];
   for (let i = 0; i < n; i += 5000) mine[i] = `mine ${i}`;
   for (let i = 2500; i < n; i += 5000) theirs[i] = `theirs ${i}`;
-  const t0 = performance.now();
   const r = m3(L(...base), L(...mine), L(...theirs));
-  const ms = performance.now() - t0;
   assert.equal(r.conflicts.length, 0);
   const out = r.text.split('\n');
   assert.equal(out[0], 'mine 0');
   assert.equal(out[2500], 'theirs 2500');
   assert.equal(out.length, n + 1);
-  assert.ok(ms < 2000, `took ${ms} ms`);
+  assertLinear('repeated lines', (n) => {
+    const [b, m, t] = [base, mine, theirs].map((ls) => L(...ls.slice(0, n)));
+    return [() => m3(b, m, t), b + m + t];
+  }, { n: n / 4, fast: 4 });
 });
 
 test('two unrelated large texts are merged in bounded time', () => {
   const rand = rng(7);
-  const mk = () => Array.from({ length: 20000 }, () => `${Math.floor(rand() * 1e9)}`);
-  const t0 = performance.now();
-  const r = m3(L(...mk()), L(...mk()), L(...mk()));
-  const ms = performance.now() - t0;
-  assert.equal(r.conflicts.length, 1);
-  assert.ok(ms < 3000, `took ${ms} ms`);
+  const mk = (n) => L(...Array.from({ length: n }, () => `${Math.floor(rand() * 1e9)}`));
+  assert.equal(m3(mk(20000), mk(20000), mk(20000)).conflicts.length, 1);
+  // the diff gives up at a budget, so that the time does not grow with the square of the lines
+  assertLinear('unrelated texts', (n) => {
+    const [b, m, t] = [mk(n), mk(n), mk(n)];
+    return () => m3(b, m, t);
+  }, { n: 10000, k: 10, runs: 1 });
 });
 
 test('findConflicts finds what is left of the markers', () => {
