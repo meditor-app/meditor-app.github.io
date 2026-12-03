@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { highlight, languageOf } from '../src/highlight.js';
+import { assertLinear } from './timing.js';
 
 // The tokens a block was cut into, as [class, text] pairs (top-level spans only).
 const tokens = (code, lang) => [...highlight(code, lang).matchAll(/<span class="([\w-]+)">((?:(?!<\/?span)[\s\S])*)<\/span>/g)]
@@ -102,21 +103,13 @@ test('linear time, also on input made to make it backtrack', () => {
     dockerfile: 'RUN echo "$HOME" && make \\', ruby: 'def f(x) = @a + :b # c', sql: "SELECT a FROM t WHERE b = 'c' -- d",
     scss: '.a { $x: 1px; } // c', kotlin: 'fun f(s: String) = """t""" // c' };
   for (const [lang, l] of Object.entries(line)) {
-    const big = Array(5000).fill(l).join('\n');
-    highlight(l, lang);
-    // best of three, with room to spare: CI machines are slow and noisy, and something
-    // quadratic would take seconds anyway
-    let ms = Infinity;
-    for (let i = 0; i < 3; i++) {
-      const t = performance.now();
-      highlight(big, lang);
-      ms = Math.min(ms, performance.now() - t);
-    }
-    assert.ok(ms < 300, `${lang}: 5,000 lines took ${ms.toFixed(1)} ms`);
+    assertLinear(`${lang}: 1,500 lines`, (n) => {
+      const s = Array(n).fill(l).join('\n');
+      return [() => highlight(s, lang), s];
+    }, { n: 1500, fast: 30 });
   }
-  // 100,000 characters each: anything quadratic would take seconds
-  const n = 100000;
-  for (const [lang, s] of [['yaml', 'a' + ' '.repeat(n) + 'x'], ['yaml', 'a:b'.repeat(n / 3)], ['js', '"'.repeat(n)],
+  // n characters each: anything quadratic takes seconds at n = 30,000
+  const inputs = (n) => [['yaml', 'a' + ' '.repeat(n) + 'x'], ['yaml', 'a:b'.repeat(n / 3)], ['js', '"'.repeat(n)],
     ['js', '/*'.repeat(n / 2)], ['css', '{' + 'a:'.repeat(n / 2)], ['css', '{' + 'a'.repeat(n)], ['html', '<a '.repeat(n / 3)],
     ['html', '&'.repeat(n) + '<'], ['sh', '$'.repeat(n)], ['sh', '"$'.repeat(n / 2)], ['python', "'''".repeat(n / 3)],
     ['c', '#'.repeat(n)], ['rust', "'".repeat(n)], ['go', '`'.repeat(n)], ['yaml', '- '.repeat(n / 2)],
@@ -124,10 +117,9 @@ test('linear time, also on input made to make it backtrack', () => {
     ['js', '/['.repeat(n / 2)], ['js', '/'.repeat(n)], ['sh', '${'.repeat(n / 2)], ['sh', '<<'.repeat(n / 2)],
     ['make', 'a: ' + '$('.repeat(n / 2)], ['make', '\t' + '$('.repeat(n / 2)], ['ini', 'a' + ' '.repeat(n)],
     ['html', '<a b="' + 'x'.repeat(n)], ['html', '<script>' + '<'.repeat(n)], ['toml', '"""'.repeat(n / 3)],
-    ['dockerfile', 'RUN ' + '\\'.repeat(n)], ['ruby', ':'.repeat(n)], ['lua', '--[['.repeat(n / 4)], ['scss', '$'.repeat(n)]]) {
-    const t = performance.now();
-    highlight(s, lang);
-    const ms = performance.now() - t;
-    assert.ok(ms < 500, `${lang} on ${JSON.stringify(s.slice(0, 6))}…: ${ms.toFixed(1)} ms`);
-  }
+    ['dockerfile', 'RUN ' + '\\'.repeat(n)], ['ruby', ':'.repeat(n)], ['lua', '--[['.repeat(n / 4)], ['scss', '$'.repeat(n)]];
+  inputs(12).forEach(([lang, s], i) => {
+    assertLinear(`${lang} on ${JSON.stringify(s.slice(0, 6))}…`, (n) => { const big = inputs(n)[i][1]; return () => highlight(big, lang); },
+      { n: 30000 });
+  });
 });

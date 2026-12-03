@@ -7,6 +7,7 @@ import {
 } from '../src/linkassist.js';
 import { renderMarkdown, slugify } from '../src/markdown.js';
 import { resolveRef } from '../src/links.js';
+import { assertLinear } from './timing.js';
 
 const TREE = [
   { path: 'README.md', type: 'file' },
@@ -189,10 +190,8 @@ test('suggest: paths, this file’s anchors, and another file’s when known', (
 test('a large document is read in linear time', () => {
   const part = '## Section\n\nText with [a link](docs/setup.md) and ![an image](docs/images/shot.png).\n\n';
   const text = part.repeat(5000);
-  const t0 = performance.now();
-  const broken = brokenLinks(text, 'README.md', TREE);
-  const ms = performance.now() - t0;
-  assert.equal(broken.length, 0);
+  assert.equal(brokenLinks(text, 'README.md', TREE).length, 0);
   assert.equal(analyze(text).headings.at(-1).slug, 'section-4999');
-  assert.ok(ms < 3000, `${ms} ms`);
+  assertLinear('brokenLinks', (n) => { const s = part.repeat(n); return [() => brokenLinks(s, 'README.md', TREE), s]; },
+    { n: 5000, fast: 6 });
 });

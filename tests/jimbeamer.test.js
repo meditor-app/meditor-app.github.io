@@ -4,6 +4,7 @@ import { renderDeck, parseMeta, deckLabels, asBool, aspectRatio, babelLanguage, 
 import { isDeck, looksLikeDeck, isMarkdown, fileLanguage } from '../src/filetypes.js';
 import { brokenLinks } from '../src/linkassist.js';
 import { VECTORS } from './xss-vectors.js';
+import { assertLinear } from './timing.js';
 
 // Small decks, one construct (or a few) each; the shapes are those of jimbeamer's README and
 // of the example deck in its tests (tests/conftest.py, EXAMPLE).
@@ -811,29 +812,23 @@ test('a link or an image from LaTeX: no javascript:, relative ones resolved like
 
 test('linear time: a long deck, and inputs built to make a careless scanner quadratic', () => {
   const frame = (k) => `# Slide ${k} {.fragile #s${k}}\n* a $x_${k}$ ==b== [c]{.hlrd} \\textbf{d} "e" -- f\n\\pausex\n* \`g\` ~~h~~ i~j\n\n@columns\n@column 0.5\n\\begin{tabular}{ll}\na & b \\\\\n\\end{tabular}\n@column 0.5\n@block T\n$$\\sum_i i$$\n@end\n@end columns\n`;
-  const big = Array.from({ length: 1500 }, (_, k) => frame(k)).join('\n');
-  let t = performance.now();
-  const html = renderDeck(big);
-  const ms = performance.now() - t;
-  assert.equal(slides(html).length, 1500);
-  assert.ok(ms < 4000, `a 1,500-slide deck took ${ms} ms`);
-  const n = 30000;
-  for (const evil of [
+  const deck = (n) => Array.from({ length: n }, (_, k) => frame(k)).join('\n');
+  assert.equal(slides(renderDeck(deck(1500))).length, 1500);
+  assertLinear('a long deck', (n) => { const s = deck(n); return [() => renderDeck(s), s]; }, { n: 500, fast: 100 });
+  const inputs = (n) => [
     '==a '.repeat(n), '$a '.repeat(n), '[a]'.repeat(n), '[a'.repeat(n), '\\foo{'.repeat(n), '{'.repeat(n), '`a '.repeat(n),
     '~~a '.repeat(n), '"'.repeat(n), '-- '.repeat(n), '\\('.repeat(n), '@x\n'.repeat(n / 10), '\\begin{x}\n'.repeat(n / 10),
     '(a) x\n'.repeat(n / 10), '![a](b){'.repeat(n / 10), '\\textbf{\\emph{'.repeat(n / 10), '$\\frac{'.repeat(n / 10) + '$',
     '=+=a '.repeat(n), '===a '.repeat(n), '[^a] '.repeat(n), '[^a]: x\n'.repeat(n / 10), '<!-- a\n'.repeat(n / 10),
-  ]) {
-    t = performance.now();
-    renderDeck(`# F\n${evil}`);
-    renderDeck(`---\ndocumentclass: article\n---\n# F\n${evil}\n[^a]: x`);
-    const took = performance.now() - t;
-    assert.ok(took < 3000, `${JSON.stringify(evil.slice(0, 12))}… took ${took} ms`);
-  }
+  ];
+  inputs(10).forEach((evil, i) => {
+    assertLinear(`${JSON.stringify(evil.slice(0, 12))}…`, (n) => {
+      const [deck, document] = [`# F\n${inputs(n)[i]}`, `---\ndocumentclass: article\n---\n# F\n${inputs(n)[i]}\n[^a]: x`];
+      return () => { renderDeck(deck); renderDeck(document); };
+    }, { n: 6000 });
+  });
   // a long document
-  const doc = `---\ndocumentclass: article\ntoc: true\n---\n${Array.from({ length: 1500 }, (_, k) => frame(k).replace(/^# /, k % 3 ? '## ' : '# ')).join('\n')}`;
-  t = performance.now();
-  const out = renderDeck(doc);
-  assert.equal((out.match(/class="jb-h /g) || []).length, 1500);
-  assert.ok(performance.now() - t < 4000, `a 1,500-section document took ${performance.now() - t} ms`);
+  const doc = (n) => `---\ndocumentclass: article\ntoc: true\n---\n${Array.from({ length: n }, (_, k) => frame(k).replace(/^# /, k % 3 ? '## ' : '# ')).join('\n')}`;
+  assert.equal((renderDeck(doc(1500)).match(/class="jb-h /g) || []).length, 1500);
+  assertLinear('a long document', (n) => { const s = doc(n); return [() => renderDeck(s), s]; }, { n: 500, fast: 100 });
 });
