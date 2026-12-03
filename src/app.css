@@ -418,6 +418,7 @@ a.minor:hover { color: var(--accent); }
 .findcount.bad { color: var(--bad); }
 .panehead button.flat { border: none; background: none; min-height: 22px; padding: 0 4px; }
 .panehead button.flat:hover { color: var(--accent); }
+#historyBtn .ico { width: 14px; height: 14px; display: block; }
 
 .previewscroll { flex: 1 1 auto; overflow: auto; }
 
@@ -498,6 +499,20 @@ a.minor:hover { color: var(--accent); }
 .dlg .row.wrap { flex-wrap: wrap; }
 .dlg .row.wrap:not(:has(:not([hidden]))) { display: none; }
 .keepstate.kept::before { content: "✓ "; color: var(--good); }
+
+/* draft history and the bin */
+.dlg .kept h3 { margin: 4px 0 4px; font-size: 13px; font-weight: 600; color: var(--ink-soft); overflow-wrap: anywhere; }
+.dlg .kept section > p { margin: 0 0 6px; }
+.keptlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.keptlist:empty { display: none; }
+.keptlist li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 6px 8px; border: 1px solid var(--rule-soft); border-radius: 8px; background: var(--plate); }
+.keptlist .what { flex: 1 1 14em; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.keptlist .what b { font-weight: 600; font-size: 12.5px; }
+.keptlist .what .mono { font: 600 12.5px var(--mono); }
+.keptlist .note { font-size: 12px; color: var(--ink-soft); }
+.keptlist .diff { flex: 1 1 100%; min-width: 0; }
+
+.toast button { margin-left: 8px; min-height: 0; padding: 1px 10px; background: transparent; color: inherit; border-color: currentColor; }
 .choice { border: 1px solid var(--rule-soft); border-radius: 8px; padding: 8px 10px; margin: 0; display: flex; flex-direction: column; gap: 6px; }
 .choice label { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .choice input[type="text"] { flex: 1 1 160px; font-size: 12px; }

@@ -125,6 +125,17 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
     storage*; Firefox asks you); if it says no, meditor asks again a week later, or when it
     runs as an installed app. The account dialog (*sign in*, or your name, top right) says
     which it is, and has a button to ask again.
+  - **History and the bin**: while you edit, meditor keeps the draft as it was every five
+    minutes (the last 12 versions), and before a merge, a restore or another tab's text
+    replaces it. *Discard* (and *discard it* for a draft made before the file changed on
+    GitHub, or deleting a file that has a draft) puts the draft into a bin, with its pasted
+    images, for 30 days; the message that says so has an *undo*. The clock button above the
+    source (or *draft history & bin…* in the account dialog) lists the open document's
+    versions — *changes* shows what restoring one would change, *restore this version* puts
+    it in the editor, and `Ctrl+Z` takes it out again — and the bin, across files: open the
+    file, restore its draft (a draft there now takes its place in the bin), or delete it for
+    good. A committed draft does not go into the bin (it is on GitHub); its versions go 30
+    days later. All of it stays in this browser (IndexedDB).
 - **Without a repository** the editor is a scratchpad kept in the browser; open a local file
   into it and download the result.
 - The address names the open file (`#repo=owner/name&ref=main&path=README.md`), so it can be
@@ -242,6 +253,8 @@ same files are what GitHub Pages serves.
 | `src/find.js` | find and replace, the keyboard shortcuts, and finding a word of the page in the source |
 | `src/quickopen.js` | the quick switcher (`Ctrl+P`): fuzzy matching of file names, and the outline |
 | `src/diff.js` | the line diff shown before committing, and the three-way merge |
+| `src/drafts.js` | drafts in local storage, shared by the tabs; which drafts a commit takes |
+| `src/history.js` | when a draft's earlier version is kept, how long versions and the bin last; draft keys |
 | `src/fork.js` | proposing a change through a fork: fork, branch, commit, pull request |
 | `src/ui.js` | everything on the page; the only module that touches the DOM |
 | `src/app.css` | the look, shared with [quedit](https://quantum.fit.vut.cz/quedit/) |

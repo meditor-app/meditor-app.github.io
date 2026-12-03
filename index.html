@@ -122,6 +122,7 @@
         <span id="dirty" class="dirty" title="changed since it was opened or committed" role="img" aria-label="unsaved changes" hidden>●</span>
         <span class="spacer"></span>
         <a id="viewOnGh" class="minor" target="_blank" rel="noopener" hidden>on GitHub ↗</a>
+        <button id="historyBtn" type="button" class="minor flat" title="earlier versions of this draft, and the drafts you discarded" aria-label="draft history"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.6 8a5.4 5.4 0 1 0 1.6-3.8M2.5 2.2v2.6h2.6M8 5v3.2l2.2 1.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         <button id="findOpen" type="button" class="minor flat" title="find and replace in the source (Ctrl+F, Ctrl+H)">find</button>
         <label class="minor toggle" title="colour the Markdown markup, or the code, in the source"><input type="checkbox" id="highlight" checked> colours</label>
       </div>
@@ -218,6 +219,7 @@
       <h3 id="draftsTitle">Drafts in this browser</h3>
       <p id="keepState" class="help"></p>
       <div class="row wrap">
+        <button type="button" id="historyOpen" class="tiny">draft history &amp; bin…</button>
         <button type="button" id="keepAsk" class="tiny" hidden>ask the browser to keep them</button>
       </div>
     </section>
@@ -328,6 +330,27 @@
       <span class="spacer"></span>
       <button type="button" data-close>cancel</button>
       <button id="fileGo" class="primary">rename</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- earlier versions of the open document's draft, and the bin of discarded drafts (ui.js) -->
+<dialog id="historyDlg" class="dlg wide" aria-labelledby="historyTitle">
+  <form method="dialog" class="kept">
+    <h2 id="historyTitle">Draft history</h2>
+    <section aria-labelledby="versionsTitle">
+      <h3 id="versionsTitle">Earlier versions of <span id="historyDoc" class="mono"></span></h3>
+      <p id="versionsNote" class="help"></p>
+      <ul id="versionList" class="keptlist"></ul>
+    </section>
+    <section aria-labelledby="binTitle">
+      <h3 id="binTitle">Bin</h3>
+      <p id="binNote" class="help"></p>
+      <ul id="binList" class="keptlist"></ul>
+    </section>
+    <div class="actions">
+      <span class="spacer"></span>
+      <button type="button" data-close>close</button>
     </div>
   </form>
 </dialog>
