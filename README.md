@@ -46,8 +46,11 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
     cursor, and it is committed with the document, in the same commit. Until then it is
     kept with the draft in this browser; delete the link and it is left out.
   - **Paste a link onto text**: select some words and paste a URL (`http://` or
-    `https://`) and they become `[the words](url)`. Pasted over a URL, or inside code, it
-    just replaces the selection.
+    `https://`) and they become `[the words](url)`. Pasted onto a link that is there already
+    — some or all of its text selected, the whole `[text](url)`, or just the cursor in its
+    text — or into an `<https://…>` autolink, it replaces the link's URL (its title stays).
+    Pasted over a bare URL, or inside code, it just replaces the selection. (Reference
+    links, `[text][ref]`, are left as they are: their URL is elsewhere.)
   - **Paste formatted text as Markdown**: what you copy from a web page, Google Docs or Word
     goes in as Markdown — headings, bold, italic, struck, code and code blocks (with their
     language), links, images, lists (nested, numbered, tasks), quotes, tables, rules and line
@@ -122,8 +125,9 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   (and pasted images not yet committed) are put into the file itself. Mermaid diagrams are
   in it as their source, as in the live preview. *Print or PDF…* prints the rendered page
   alone, in light colours whatever the theme, without splitting code blocks, tables or
-  images across pages, and a jimbeamer deck one slide per page; the browser's print dialog
-  saves it as a PDF too.
+  images across pages. A jimbeamer deck (shown as its slides) prints on landscape pages,
+  one slide per page, each as large as fits the page and centred; the browser's print
+  dialog saves it as a PDF too.
 - **Commit** with *commit…* (`Ctrl+S`): see the changes, write a message, and commit straight
   to the branch, or to a new branch with a pull request opened for you. If the file changed on
   GitHub meanwhile, GitHub refuses the commit rather than lose that change; *merge with

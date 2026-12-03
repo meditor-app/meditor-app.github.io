@@ -1086,7 +1086,8 @@ a.minor:hover { color: var(--accent); }
  * rendered page at the paper's full width, without the masthead, toolbar, source, file list,
  * banners or dialogs, in the light theme's colours whatever the screen shows (tests/app.test.js
  * keeps them equal to :root's). Code blocks, tables, figures and quotes are not split across
- * pages where they fit on one; a jimbeamer deck prints a slide per page.
+ * pages where they fit on one. A jimbeamer deck prints on landscape pages, a slide a page,
+ * each as large as fits the page and centred on it.
  */
 @media print {
   :root:is([data-theme], :not([data-theme])) {
@@ -1128,10 +1129,21 @@ a.minor:hover { color: var(--accent); }
   .markdown-body pre, .markdown-body pre code { white-space: pre-wrap; overflow-wrap: anywhere; overflow: visible; }
   .markdown-body table { display: table; width: auto; max-width: 100%; overflow: visible; }
   .markdown-body tr:nth-child(2n) td { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
-  /* jimbeamer: a slide a page */
-  .markdown-body .jb-deck { gap: 0; }
-  .markdown-body .jb-frame { break-inside: avoid; break-after: page; box-shadow: none; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  /* jimbeamer: on landscape pages (the named page "deck", below), a slide a page. The deck is
+     as wide as the page, or narrower when that would make a slide taller than the page (4:3
+     on A4 or Letter), so that each slide fits whole; it is centred, and each slide moved
+     down to the middle of its page (a margin's % is of the deck's width: 100% × h / w is a
+     slide's height). In print, 100vh is the page's height. */
+  .markdown-body .jb-deck {
+    page: deck; gap: 0; margin: 0 auto;
+    width: min(100%, calc((100vh - 4px) * var(--jb-w) / var(--jb-h)));
+  }
+  .markdown-body .jb-frame {
+    break-inside: avoid; break-after: page; box-shadow: none; print-color-adjust: exact; -webkit-print-color-adjust: exact;
+    margin-top: max(0px, calc((100vh - 4px - 100% * var(--jb-h) / var(--jb-w)) / 2));
+  }
   .markdown-body .jb-frame:last-child { break-after: auto; }
   .markdown-body .jb-frame.jb-overflow { border-color: var(--rule); }
   .markdown-body .jb-frame.jb-overflow::after, .markdown-body .jb-sectionmark { display: none; }
 }
+@page deck { size: landscape; margin: 10mm; }
