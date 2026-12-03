@@ -45,6 +45,16 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
     (`images/<document>-1.png`, or the dropped file's own name), its link goes in at the
     cursor, and it is committed with the document, in the same commit. Until then it is
     kept with the draft in this browser; delete the link and it is left out.
+  - **Paste a link onto text**: select some words and paste a URL (`http://` or
+    `https://`) and they become `[the words](url)`. Pasted over a URL, or inside code, it
+    just replaces the selection.
+  - **Paste formatted text as Markdown**: what you copy from a web page, Google Docs or Word
+    goes in as Markdown — headings, bold, italic, struck, code and code blocks (with their
+    language), links, images, lists (nested, numbered, tasks), quotes, tables, rules and line
+    breaks; styles, scripts and the editors' own markup are left out, and characters that
+    Markdown would read are escaped. `Ctrl+Shift+V` (`⌘⇧V`) pastes the plain text instead,
+    as does a paste into a code block or of text without formatting; `Ctrl+Z` takes a paste
+    back out in one step. Other text files always get the plain text.
   - **Links complete themselves**: after `](` (or `![…](`, `[name]: `, `<img src="`) the
     repository's files are listed, relative to the document, directories first (images
     first for an image); after `#` the anchors of the document's headings, or of another
@@ -294,7 +304,8 @@ same files are what GitHub Pages serves.
 | `src/config.js` | the GitHub App's client ID and slug, and the relay's URL |
 | `worker/relay.js` | the sign-in relay (Cloudflare Worker) |
 | `src/links.js` | the address fragment, GitHub URLs, relative links inside a document |
-| `src/edit.js` | the formatting commands, as pure functions on text + selection |
+| `src/edit.js` | the formatting commands, as pure functions on text + selection; what a paste of a URL does |
+| `src/htmlmd.js` | pasted HTML (a web page, Google Docs, Word) → Markdown, with its own small HTML parser |
 | `src/find.js` | find and replace, the keyboard shortcuts, and finding a word of the page in the source |
 | `src/quickopen.js` | the quick switcher (`Ctrl+P`): fuzzy matching of file names, and the outline |
 | `src/backup.js` | backing up drafts to GitHub (optional): the manifest, checking other devices' manifests, when to back up, what to offer |

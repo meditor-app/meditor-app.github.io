@@ -329,3 +329,80 @@ export function countWords(text) {
   const m = prose.match(/[\p{L}\p{N}][\p{L}\p{N}'’_-]*/gu);
   return m ? m.length : 0;
 }
+
+/** Whether line `from` (an offset) is inside a fenced code block. */
+export function inFence(text, from) {
+  let fence = null;
+  let at = 0;
+  while (at < from) {
+    const end = lineEnd(text, at);
+    const line = text.slice(at, end);
+    const m = line.match(/^ {0,3}(`{3,}|~{3,})/);
+    if (m && !fence && !(m[1][0] === '`' && line.slice(m[0].length).includes('`'))) fence = m[1];
+    else if (m && fence && m[1][0] === fence[0] && m[1].length >= fence.length && !line.slice(m[0].length).trim()) fence = null;
+    at = end + 1;
+  }
+  return !!fence;
+}
+
+/**
+ * Whether offset `pos` is inside code: a fenced code block, or a code span on its line (a
+ * backtick run before it that no run of the same length has closed yet).
+ */
+export function inCode(text, pos) {
+  const from = lineStart(text, pos);
+  if (inFence(text, from)) return true;
+  let open = 0;
+  for (const m of text.slice(from, pos).matchAll(/\\.|`+/g)) {
+    if (m[0][0] === '\\') continue;
+    if (!open) open = m[0].length;
+    else if (m[0].length === open) open = 0;
+  }
+  return open > 0;
+}
+
+/**
+ * Pasting one http(s) URL over selected text: `[text](url)`, the caret after it. null when
+ * that is not what a paste should do: no selection, one over several lines or inside code,
+ * a selection that is itself a URL (the paste replaces it), or a paste that is not one URL.
+ */
+export function pasteLink(sel, pasted) {
+  const url = String(pasted).trim();
+  const { text, start, end } = sel;
+  if (start === end || !/^https?:\/\/[^\s<>]+$/i.test(url)) return null;
+  const s = text.slice(start, end);
+  if (!s.trim() || s.includes('\n') || /^\s*(?:https?:\/\/|www\.)\S*\s*$/i.test(s)) return null;
+  if (inCode(text, start) || inCode(text, end)) return null;
+  const lead = s.match(/^\s*/)[0];
+  const trail = s.slice(lead.length).match(/\s*$/)[0];
+  const core = s.slice(lead.length, s.length - trail.length);
+  // parentheses that do not pair up would end the destination early
+  let depth = 0;
+  for (const c of url) {
+    depth += c === '(' ? 1 : c === ')' ? -1 : 0;
+    if (depth < 0) break;
+  }
+  const ins = `${lead}[${core}](${depth ? `<${url}>` : url})${trail}`;
+  const p = start + ins.length - trail.length;
+  return { text: text.slice(0, start) + ins + text.slice(end), start: p, end: p };
+}
+
+/**
+ * Pasted Markdown in place of the selection. Blocks (more than one line, or a heading, list,
+ * quote, code block, table or rule) get a blank line between them and the text around them,
+ * which would otherwise run on into them or they into it; a run of text goes in as it is.
+ */
+export function insertMarkdown(sel, md) {
+  const { text, start, end } = sel;
+  let pre = '';
+  let post = '';
+  if (md.includes('\n') || /^(?:#{1,6} |> |[-+*] |\d+[.)] |```|~~~|\||---$)/.test(md)) {
+    const before = text.slice(0, start).replace(/[ \t]+$/, '');
+    const after = text.slice(end).replace(/^[ \t]+/, '');
+    if (before && !before.endsWith('\n\n')) pre = before.endsWith('\n') ? '\n' : '\n\n';
+    if (after && !after.startsWith('\n\n')) post = after.startsWith('\n') ? '\n' : '\n\n';
+  }
+  const ins = pre + md + post;
+  const p = start + pre.length + md.length;
+  return { text: text.slice(0, start) + ins + text.slice(end), start: p, end: p };
+}

@@ -536,6 +536,31 @@ async function main() {
     await waitFor('the scratchpad to be stored', `(localStorage.getItem('meditor:scratch') || '').includes('Smoke heading')`);
   }, ['boot']); // (in the page boot opened)
 
+  // 3b ---------------------------------------------------------------
+  await check('paste: a URL over selected words makes a link, formatted text becomes Markdown; Ctrl+Z undoes', async () => {
+    await typeInEditor('Read the guide.\n', { replace: true });
+    const paste = (html, plain) => evaluate(`(() => {
+      const t = document.getElementById('src');
+      const dt = new DataTransfer();
+      ${html ? `dt.setData('text/html', ${JSON.stringify(html)});` : ''}
+      dt.setData('text/plain', ${JSON.stringify(plain)});
+      const ev = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true });
+      t.dispatchEvent(ev);
+      return ev.defaultPrevented && t.value;
+    })()`);
+    await evaluate(`(() => { const t = document.getElementById('src'); t.focus(); const i = t.value.indexOf('the guide'); t.setSelectionRange(i, i + 9); })()`);
+    const linked = await paste(null, 'https://example.com/guide');
+    assert(linked === 'Read [the guide](https://example.com/guide).\n', `pasting the URL gave ${JSON.stringify(linked)}`);
+    await waitFor('the link in the preview', `document.querySelector('#preview a[href="https://example.com/guide"]')?.textContent === 'the guide'`);
+    await evaluate(`(() => { const t = document.getElementById('src'); t.setSelectionRange(t.value.length, t.value.length); })()`);
+    const rich = await paste('<h2>Copied</h2><p>with <b>bold</b></p><ul><li>a</li><li>b</li></ul>', 'Copied\nwith bold\na\nb');
+    assert(rich === 'Read [the guide](https://example.com/guide).\n\n## Copied\n\nwith **bold**\n\n- a\n- b', `pasting HTML gave ${JSON.stringify(rich)}`);
+    await waitFor('the pasted heading in the preview', `document.querySelector('#preview h2')?.textContent.includes('Copied') && document.querySelectorAll('#preview li').length === 2`);
+    await evaluate(`document.execCommand('undo')`);
+    const undone = await evaluate(`document.getElementById('src').value`);
+    assert(undone === 'Read [the guide](https://example.com/guide).\n', `one undo left ${JSON.stringify(undone)}`);
+  }, ['scratchpad']);
+
   // 4 ----------------------------------------------------------------
   await check('repository: open a file from the address, file list, preview, draft, Ctrl+P', async () => {
     // a fake sign-in, as auth.js stores a personal access token

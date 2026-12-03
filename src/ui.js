@@ -13,8 +13,9 @@ import {
 } from './links.js';
 import {
   wrap, togglePrefix, orderedList, taskList, heading, link, codeBlock, table, rule, indent,
-  continueList, toggleTask, countWords, indentUnit, newlineIndent,
+  continueList, toggleTask, countWords, indentUnit, newlineIndent, inCode, pasteLink, insertMarkdown,
 } from './edit.js';
+import { markdownToPaste } from './htmlmd.js';
 import { lineDiff, merge3, findConflicts, theirsLabel, draftLabel } from './diff.js';
 import {
   findAll, matchFrom, matchBefore, replaceOne, replaceAll, escapeRegExp, MAX_MATCHES,
@@ -821,6 +822,11 @@ function onKeyDown(e) {
   const ta = src();
   const mod = e.ctrlKey || e.metaKey;
   const md = isMdDoc();
+  // Ctrl+Shift+V (⌘⇧V): the paste that follows is plain text, as it was
+  if (mod && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'v') {
+    plainPaste = true;
+    setTimeout(() => { plainPaste = false; }, 500);
+  }
   if (md && commandHeld(e, IS_MAC) && !e.altKey) {
     const k = e.key.toLowerCase();
     const map = { b: 'bold', i: 'italic', k: 'link', e: 'code', 1: 'h1', 2: 'h2', 3: 'h3' };
@@ -1589,12 +1595,41 @@ function imagesToCommit() {
   return [...state.pending].filter(([path]) => used.has(path)).map(([path, p]) => ({ path, ...p }));
 }
 
+let plainPaste = false;
+
+/**
+ * Pasting into a Markdown file: images are added to the repository with it; a URL over
+ * selected text makes it a link; formatted text (a web page, Google Docs, Word: text/html)
+ * becomes Markdown (htmlmd.js). Ctrl+Shift+V pastes the plain text, as does any paste into
+ * code. Each goes in through applyEdit, so one Ctrl+Z takes it back out.
+ */
 function onPaste(e) {
   if (!isMdDoc()) return; // a picture means nothing in code: the browser does what it does
   const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/'));
-  if (!files.length) return;
+  if (files.length) {
+    e.preventDefault();
+    addImages(files);
+    return;
+  }
+  const plain = plainPaste;
+  plainPaste = false;
+  const data = e.clipboardData;
+  if (plain || !data) return;
+  const text = data.getData('text/plain');
+  const s = sel();
+  const asLink = text && pasteLink(s, text);
+  if (asLink) {
+    e.preventDefault();
+    applyEdit(asLink);
+    return;
+  }
+  const html = data.getData('text/html');
+  if (!html || inCode(s.text, s.start)) return;
+  const md = markdownToPaste(html, text);
+  if (md === null) return;
   e.preventDefault();
-  addImages(files);
+  applyEdit(insertMarkdown(s, md));
+  status(shortcutText('Pasted as Markdown. Ctrl+Z, then Ctrl+Shift+V, pastes the plain text instead.', IS_MAC));
 }
 
 function onDragOver(e) {
