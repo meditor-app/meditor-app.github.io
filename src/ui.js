@@ -1601,13 +1601,33 @@ function initFind() {
 // version 2 added their stores. An upgrade only adds the stores that are missing, so that
 // what is there (the images) stays.
 const IDB = { name: 'meditor', version: 2, store: 'images', versions: 'versions', bin: 'bin' };
+// The database is never first opened while the page is being left (`leaving`): an open
+// started in beforeunload (the draft saved there keeps the text before it as a version) may
+// never complete, and in Chrome it then leaves IndexedDB stuck for the whole browser session
+// (seen on GitHub's CI runners: every later open, in every page, waits forever). So what needs
+// it then does without (a version), and an open that hangs anyway fails after IDB_TIMEOUT
+// rather than hang what waits for it (a commit reads the drafts' images from it); the next
+// call tries again.
+const IDB_TIMEOUT = 8000;
 let idb = null;
+let idbUpgrade = null; // the upgrade this page has under way: aborted when the page is left
+let leaving = false; // beforeunload or pagehide came, and no sign since that the user stayed
 
 function openIdb() {
+  if (!idb && leaving) return Promise.reject(new Error('the page is being left'));
   if (!idb) {
-    idb = new Promise((resolve, reject) => {
-      const req = indexedDB.open(IDB.name, IDB.version);
+    const p = new Promise((resolve, reject) => {
+      let req;
+      try { req = indexedDB.open(IDB.name, IDB.version); } catch (e) { reject(e); return; }
+      const timer = setTimeout(() => {
+        reject(new Error('this browser’s storage (IndexedDB) does not answer'));
+        // should it answer after all, that connection is not kept: the next call opens anew
+        req.addEventListener('success', () => req.result.close());
+      }, IDB_TIMEOUT);
       req.onupgradeneeded = () => {
+        idbUpgrade = req.transaction;
+        idbUpgrade.addEventListener('complete', () => { idbUpgrade = null; });
+        idbUpgrade.addEventListener('abort', () => { idbUpgrade = null; });
         const db = req.result;
         const has = (n) => db.objectStoreNames.contains(n);
         if (!has(IDB.store)) db.createObjectStore(IDB.store, { keyPath: 'id' }).createIndex('doc', 'doc');
@@ -1615,21 +1635,37 @@ function openIdb() {
         if (!has(IDB.bin)) db.createObjectStore(IDB.bin, { keyPath: 'id', autoIncrement: true }).createIndex('key', 'key');
       };
       req.onsuccess = () => {
+        clearTimeout(timer);
         const db = req.result;
         // a newer meditor in another tab upgrades the database: let it (this tab opens it again)
         db.onversionchange = () => {
           db.close();
-          idb = null;
+          if (idb === p) idb = null;
         };
         resolve(db);
       };
-      req.onerror = () => reject(req.error);
+      req.onerror = () => { clearTimeout(timer); reject(req.error); };
       // a tab of an older meditor (before onversionchange above) holds the database open
       req.onblocked = () => status('A meditor tab or window of an older version is open: reload or close it, so that this one can keep pasted images and earlier versions of drafts.', 'warn');
     });
-    idb.catch(() => { idb = null; });
+    idb = p;
+    p.catch(() => { if (idb === p) idb = null; });
   }
   return idb;
+}
+
+/**
+ * Leaving the page: an upgrade still under way is aborted, and the connection closed, so that
+ * a page kept in the back/forward cache holds nothing the next page's open would wait for.
+ * (Coming back, the database is opened again when it is next needed.)
+ */
+function closeIdb() {
+  leaving = true;
+  try { idbUpgrade?.abort(); } catch { /* done meanwhile */ }
+  idbUpgrade = null;
+  const p = idb;
+  idb = null;
+  p?.then((db) => db.close(), () => {});
 }
 
 /**
@@ -3167,9 +3203,15 @@ function branchDrafts(loc) {
 }
 
 /** A draft's pasted images that its text still links to, from IndexedDB. */
-async function draftImages(row) {
+async function draftImages(row, strict = false) {
   const used = referencedPaths(row.text, row.path);
-  return (await imagesOf(row.key)).filter((r) => used.has(r.path)).map((r) => ({ path: r.path, blob: r.blob }));
+  if (!used.size) return [];
+  const recs = strict
+    ? await idbDo('readonly', (s) => s.index('doc').getAll(row.key)).catch((e) => {
+      throw new Error(`The images pasted into ${row.path} cannot be read: ${e?.message || e}. Reload the page and commit again.`);
+    })
+    : await imagesOf(row.key);
+  return recs.filter((r) => used.has(r.path)).map((r) => ({ path: r.path, blob: r.blob }));
 }
 
 function openCommitDialog() {
@@ -3434,7 +3476,7 @@ async function doCommit() {
     // the images pasted into them, in the same commit
     const openImgs = openIn ? imagesToCommit() : [];
     const imgs = [...openImgs];
-    for (const row of chosen) if (!row.open) imgs.push(...await draftImages(row));
+    for (const row of chosen) if (!row.open) imgs.push(...await draftImages(row, true));
     const images = [];
     for (const i of imgs) images.push({ path: i.path, blobBase64: bytesToBase64(new Uint8Array(await i.blob.arrayBuffer())) });
     const changes = commitList(files, images); // (refuses two images at one path)
@@ -4879,7 +4921,11 @@ export async function boot() {
   auth.onchange = accountChanged;
   addEventListener('storage', (e) => { if (e.key === AUTH_KEY || e.key === null) auth.sync(); });
   addEventListener('hashchange', route);
-  addEventListener('pagehide', saveDraftNow);
+  addEventListener('pagehide', () => {
+    leaving = true;
+    saveDraftNow();
+    closeIdb();
+  });
   // a phone may kill a page in the background without pagehide (switching apps, the tab
   // switcher), so the draft is stored the moment the page is hidden, not 400 ms later, and what
   // waits for a backup goes now. (A pasted image is written to IndexedDB as soon as it is
@@ -4891,7 +4937,10 @@ export async function boot() {
   });
   addEventListener('online', () => backups.kick());
   addEventListener('offline', showBackupStatus);
+  // (pageshow: back from the back/forward cache; input: the user stayed after beforeunload)
+  for (const ev of ['pageshow', 'keydown', 'pointerdown']) addEventListener(ev, () => { leaving = false; }, true);
   addEventListener('beforeunload', (e) => {
+    leaving = true;
     saveDraftNow();
     // edits storage refused (or held back by a conflicting draft) would be lost: ask first
     if (drafts.pending) e.preventDefault();

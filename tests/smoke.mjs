@@ -586,6 +586,14 @@ async function main() {
     await waitFor('the account', `document.getElementById('account').textContent.includes('smoke-user')`);
     await waitFor('the file list', `(() => { const t = document.getElementById('tree').textContent; return t.includes('README.md') && t.includes('docs'); })()`);
     await waitFor('the preview', `document.querySelector('#preview h1')?.textContent.includes('Notes') && document.querySelector('#preview [data-line] strong')?.textContent === 'meditor'`);
+    // IndexedDB answers (an open begun while the last page was being left must not wedge it)
+    const idb = await evaluate(`new Promise((ok) => {
+      const t = setTimeout(() => ok('no answer in 5 s'), 5000);
+      const r = indexedDB.open('meditor');
+      r.onsuccess = () => { clearTimeout(t); r.result.close(); ok('open'); };
+      r.onerror = () => { clearTimeout(t); ok('error: ' + r.error); };
+    })`);
+    assert(idb === 'open', `IndexedDB: ${idb}`);
     await typeInEditor('\nEdited by the smoke test.\n');
     await waitFor('the draft of README.md to be stored', `(localStorage.getItem(${JSON.stringify(draftKey('README.md'))}) || '').includes('Edited by the smoke test.')`);
     await waitFor('the preview to follow', `document.getElementById('preview').textContent.includes('Edited by the smoke test.')`);
