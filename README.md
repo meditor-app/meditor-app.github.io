@@ -161,14 +161,16 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   - a backup follows about 10 s after a change (at most every 30 s, and when the page is
     hidden), only when signed in and online, and only when something changed. The line at
     the top of the file list says when the last one was made, or why it failed (it is tried
-    again, later and later).
+    again, later and later). Once each time meditor starts, it checks that the backup is
+    still on GitHub: if it was deleted (or written over), it is written again, whole.
 
   The backups are **as private as the repository**: whoever can read it can read them. On
   another computer with backups of the repository turned on, opening a file that has a newer
   draft there offers it: *use it*, *merge it with mine* (as git would, with conflicts marked
   `>>>>>>> draft from <name>`) or *ignore*; the dialog also lists the other devices' drafts,
   to open them. **Deleting backups**: turning backups off asks whether to delete this
-  browser's ref from GitHub too; the dialog deletes another (a lost) device's backup; or
+  browser's ref from GitHub too; the dialog deletes another (a lost) device's backup (if
+  that device is still in use, it writes its backup again when it next starts); or
   delete the ref yourself (`git push origin --delete refs/meditor/drafts/<id>`). GitHub may
   keep the commits until it collects them.
 - **Without a repository** the editor is a scratchpad kept in the browser; open a local file

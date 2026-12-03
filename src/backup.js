@@ -261,6 +261,7 @@ export class Backups {
     this.running = new Map(); // repo -> the backup being written
     this.lists = new Map(); // repo -> { at, devices } (other devices' backups)
     this.manifests = new Map(); // commit sha -> parsed manifest (or null): a commit never changes
+    this.verified = new Set(); // repos whose ref was found where this browser last wrote it, since this load
   }
 
   // ------------------------------------------------------------ settings
@@ -396,7 +397,10 @@ export class Backups {
     this.#status(repo);
   }
 
-  /** Signed in, back online, or started: every repository backed up is checked (soon). */
+  /**
+   * Signed in, back online, or started: every repository backed up is checked (soon), and,
+   * once per load, whether its ref is still there (see #run).
+   */
   kick() {
     for (const r of this.repos()) {
       if (!this.changedAt.has(r)) this.changedAt.set(r, -Infinity);
@@ -480,8 +484,19 @@ export class Backups {
       const manifest = buildManifest(device, drafts, now);
       const fp = await fingerprint(manifest);
       if (fp === this.state(repo).hash && this.state(repo).commit) {
-        this.#setState(repo, { failures: 0, error: null });
-        return 'same';
+        // Once per load: is the backup still where this browser last wrote it? Deleted (from
+        // another device, say) or moved (written by someone else, or a backup this browser did
+        // not get to record), it is written again in full, on top of whatever is there now:
+        // this browser's drafts are what its backup should hold.
+        if (!this.verified.has(repo)) {
+          const at = await gh.refSha(owner, name, backupRef(device.id, this.mode(repo)));
+          this.verified.add(repo);
+          if (at !== this.state(repo).commit) this.#setState(repo, { hash: null, commit: null, blobs: [] });
+        }
+        if (this.state(repo).hash === fp) {
+          this.#setState(repo, { failures: 0, error: null });
+          return 'same';
+        }
       }
       let resend = false; // send every blob, the last backup's too
       for (let attempt = 0; ; attempt++) {
@@ -511,6 +526,7 @@ export class Backups {
             hash: fp, commit: res.sha, at: this.now(), blobs: Object.values(res.blobs), lastTry: this.now(), failures: 0, error: null,
           });
           this.lists.delete(repo);
+          this.verified.add(repo);
           return 'done';
         } catch (e) {
           if (attempt >= 2) throw e;

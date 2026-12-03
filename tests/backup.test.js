@@ -414,3 +414,64 @@ test('the client writes no ref but a backup ref, and says when GitHub refuses a 
   assert.equal(await gh.refSha('o', 'r', REF), null);
   await gh.deleteBackupRef('o', 'r', REF); // not there: no error
 });
+
+test('at start, a backup deleted (or moved) on GitHub is written again in full, without an edit; checked once per load', async () => {
+  const git = fakeGit();
+  const store = storage();
+  const first = browser(git, { store });
+  store.set(KEY('a.md'), { text: 'kept\n', sha: sha('1'), at: 5 });
+  first.b.setOn('o/r', true);
+  await first.advance(0);
+  const c1 = git.refs.get(REF);
+  assert.ok(c1);
+
+  // the next load, nothing deleted: one look at the ref, nothing written; a second kick looks no more
+  const second = browser(git, { store });
+  second.clock.now = first.clock.now + 60_000;
+  let n = git.calls.length;
+  second.b.kick();
+  await second.advance(0);
+  assert.deepEqual(git.calls.slice(n).map((c) => `${c.method} ${c.path}`), ['GET /repos/o/r/git/matching-refs/meditor/drafts/laptop0000000001']);
+  n = git.calls.length;
+  second.b.kick();
+  await second.advance(MIN_GAP);
+  assert.equal(git.calls.length, n);
+
+  // another device deletes it; the next load writes it again, the text too
+  git.refs.delete(REF);
+  const third = browser(git, { store });
+  third.clock.now = second.clock.now + 60_000;
+  third.b.kick();
+  await third.advance(0);
+  const c2 = git.refs.get(REF);
+  assert.ok(c2 && c2 !== c1);
+  assert.deepEqual(git.commits.get(c2).parents, []);
+  assert.equal(git.files(c2)[`drafts/${git.gitSha('kept\n')}`], 'kept\n');
+
+  // someone else wrote it: written again on top of that, never forced
+  const other = git.put(REF, { [MANIFEST]: '{}' });
+  const fourth = browser(git, { store });
+  fourth.clock.now = third.clock.now + 60_000;
+  fourth.b.kick();
+  await fourth.advance(0);
+  const c3 = git.refs.get(REF);
+  assert.deepEqual(git.commits.get(c3).parents, [other]);
+  assert.equal(git.files(c3)[`drafts/${git.gitSha('kept\n')}`], 'kept\n');
+
+  // signed out or offline: not even a look
+  git.refs.delete(REF);
+  const off = browser(git, { store, signedIn: false });
+  off.clock.now = fourth.clock.now + 60_000;
+  n = git.calls.length;
+  off.b.kick();
+  await off.advance(0);
+  off.online = false;
+  off.gh = new GitHub('T', (u, i) => git.fetch(u, i));
+  off.b.kick();
+  await off.advance(0);
+  assert.equal(git.calls.length, n);
+  off.online = true;
+  off.b.kick();
+  await off.advance(0);
+  assert.ok(git.refs.get(REF));
+});
