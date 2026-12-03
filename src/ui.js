@@ -38,7 +38,7 @@ import {
 } from './transfer.js';
 import { suggest, brokenLinks, headingAnchors } from './linkassist.js';
 import { parseQuery, rankFiles, highlightHtml, outline, filterHeadings } from './quickopen.js';
-import { Backups, backupRef } from './backup.js';
+import { Backups, backupRef, backupPolicy, warningText } from './backup.js';
 
 const $ = (id) => document.getElementById(id);
 const IS_MAC = /mac|iphone|ipad/i.test(navigator.userAgentData?.platform || navigator.platform || '');
@@ -3651,11 +3651,20 @@ function backupLine(s) {
   return [s.state === 'pending' && s.at ? `${last} · changes soon` : last, `The drafts are backed up to ${where} of this repository.`, 'on'];
 }
 
+/** backupLine, saying so when anyone (or the enterprise) can read the backups. */
+function backupLineFor(repo) {
+  const s = backups.status(repo.full);
+  const [text, title, cls] = backupLine(s);
+  const { warning } = backupPolicy(repo);
+  if (!s.on || !warning) return [text, title, cls];
+  return [`${warning}! · ${text}`, `${title} ${warningText(warning)}`, 'bad']; // (first: the line may be cut)
+}
+
 function showBackupStatus() {
   const b = $('backupBtn');
   b.hidden = !canBackUp();
   if (b.hidden) return;
-  const [text, title, cls] = backupLine(backups.status(state.repo.full));
+  const [text, title, cls] = backupLineFor(state.repo);
   b.textContent = text;
   b.title = title;
   b.className = `backupstate ${cls}`;
@@ -3665,7 +3674,8 @@ function showBackupStatus() {
 /** The first draft of a repository that could be backed up: say once that it is only here. */
 function suggestBackup() {
   const repo = state.repo;
-  if (!canBackUp() || backups.isOn(repo.full) || backups.asked(repo.full) || !$('banner').hidden) return;
+  // (never for a repository others can read: one click would publish the drafts)
+  if (!canBackUp() || !backupPolicy(repo).suggest || backups.isOn(repo.full) || backups.asked(repo.full) || !$('banner').hidden) return;
   backups.setAsked(repo.full);
   showBanner('Your changes are kept in this browser only.', [
     ['back them up to GitHub…', () => { hideBanner(); openBackupDialog(); }],
@@ -3679,13 +3689,18 @@ function openBackupDialog() {
   const on = backups.isOn(repo.full);
   $('backupRepo').textContent = repo.full;
   $('backupOn').checked = on;
+  $('backupConfirm').hidden = true;
+  const { warning } = backupPolicy(repo);
+  $('backupWarn').hidden = !warning;
+  $('backupWarn').textContent = warningText(warning);
+  $('backupConfirmGo').textContent = `yes, back up to this ${warning || 'public'} repository`;
   $('backupOff').hidden = true;
   $('backupError').hidden = true;
   $('backupOthers').hidden = true;
   $('backupDevices').replaceChildren(); // (a list from before must not be clicked while the new one loads)
   $('deviceName').value = backups.device().name;
   showBackupWhat();
-  $('backupState').textContent = on ? backupLine(backups.status(repo.full))[1] : '';
+  $('backupState').textContent = on ? backupLineFor(repo)[1] : '';
   $('backupDlg').showModal();
   listOtherDevices(true);
 }
@@ -3791,12 +3806,26 @@ function openDeviceDraft(repo, id, d) {
 function onBackupSwitch() {
   const repo = state.repo;
   const on = $('backupOn').checked;
+  // a repository others can read: the box alone does not turn backups on, the button below does
+  $('backupConfirm').hidden = !(on && backupPolicy(repo).confirm && !backups.isOn(repo.full));
+  if (!$('backupConfirm').hidden) {
+    $('backupConfirmGo').focus();
+    return;
+  }
+  setBackup(on);
+}
+
+/** Turns the open repository's backups on or off (asked, and confirmed where that is needed). */
+function setBackup(on) {
+  const repo = state.repo;
+  $('backupOn').checked = on;
+  $('backupConfirm').hidden = true;
   const had = !!backups.state(repo.full).commit;
   backups.setOn(repo.full, on);
   $('backupOff').hidden = on || !had;
   $('backupError').hidden = true;
   showBackupWhat();
-  $('backupState').textContent = on ? backupLine(backups.status(repo.full))[1] : 'Backups are off: the drafts are kept in this browser only.';
+  $('backupState').textContent = on ? backupLineFor(repo)[1] : 'Backups are off: the drafts are kept in this browser only.';
 }
 
 async function deleteOwnBackup() {
@@ -4478,6 +4507,7 @@ export async function boot() {
   for (const b of document.querySelectorAll('[data-close]')) b.addEventListener('click', () => b.closest('dialog').close());
   $('backupBtn').addEventListener('click', openBackupDialog);
   $('backupOn').addEventListener('change', onBackupSwitch);
+  $('backupConfirmGo').addEventListener('click', () => setBackup(true));
   $('backupKeep').addEventListener('click', () => { $('backupOff').hidden = true; });
   $('backupDelete').addEventListener('click', deleteOwnBackup);
   $('deviceName').addEventListener('change', () => { backups.setDeviceName($('deviceName').value); $('deviceName').value = backups.device().name; });

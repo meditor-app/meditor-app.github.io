@@ -238,6 +238,8 @@ body.resizing { user-select: none; -webkit-user-select: none; cursor: col-resize
 .backupstate.on { color: var(--ink-soft); }
 .backupstate.bad { color: var(--bad); }
 .backupon { display: flex; gap: 8px; align-items: baseline; margin: 4px 0; }
+.dlg .backupwarn { border: 1px solid var(--bad); border-left-width: 4px; border-radius: 6px; padding: 6px 10px; margin: 6px 0 8px; font-weight: 600; background: color-mix(in srgb, var(--bad) 8%, transparent); }
+.backupconfirm .actions { margin: 4px 0 8px; }
 .backupoff { border: 1px solid var(--rule); border-radius: 6px; padding: 4px 10px; margin: 8px 0; }
 .backupothers h3 { font-size: 13px; margin: 14px 0 4px; }
 .devices { list-style: none; margin: 0; padding: 0; max-height: 40vh; overflow: auto; }

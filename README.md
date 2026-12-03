@@ -144,8 +144,8 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
     it, and yours then goes into the bin.
 - **Backups on GitHub** (optional, per repository, off until you turn it on): drafts live in
   this browser only, so a lost or wiped computer loses them. *back up drafts…* at the top of
-  the file list (offered for repositories you can push to; the first draft of a repository
-  suggests it once) turns on backups of that repository's drafts in this browser. What is
+  the file list (offered for repositories you can push to; the first draft of a private
+  repository suggests it once) turns on backups of that repository's drafts in this browser. What is
   written, and where:
   - one ref per browser and repository, `refs/meditor/drafts/<id>` — not a branch, so
     github.com lists it nowhere and nothing runs on it. `<id>` is a random name of this
@@ -164,7 +164,12 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
     again, later and later). Once each time meditor starts, it checks that the backup is
     still on GitHub: if it was deleted (or written over), it is written again, whole.
 
-  The backups are **as private as the repository**: whoever can read it can read them. On
+  The backups are **as private as the repository**: whoever can read it can read them. For a
+  public repository that is anyone (for an internal one, everyone in the enterprise), and
+  GitHub may keep the commits even after the ref is deleted: such a repository is never
+  suggested, its dialog warns, and turning backups on there takes a second, explicit *yes*.
+  Backups turned on before a repository was made public go on, but the dialog and the line
+  in the file list (*public! · backed up …*) say so. On
   another computer with backups of the repository turned on, opening a file that has a newer
   draft there offers it: *use it*, *merge it with mine* (as git would, with conflicts marked
   `>>>>>>> draft from <name>`) or *ignore*; the dialog also lists the other devices' drafts,

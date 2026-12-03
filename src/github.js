@@ -612,6 +612,8 @@ function slimRepo(r) {
     name: r.name,
     full: r.full_name,
     private: !!r.private,
+    // 'public', 'private' or 'internal' (an enterprise's: private, but everyone in it can read it)
+    visibility: ['public', 'private', 'internal'].includes(r.visibility) ? r.visibility : r.private ? 'private' : 'public',
     defaultBranch: r.default_branch,
     canPush: !!r.permissions?.push,
     // for a fork, the repository it was forked from ("owner/name")
