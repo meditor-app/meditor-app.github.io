@@ -193,6 +193,8 @@ const TAG_AT = /<\/?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?\/?>/y;
 const AUTOLINK_AT = /<(?:[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]*|[^\s<>@]+@[^\s<>]+)>/y;
 const IMAGE_AT = /!\[[^\]\n]*\]\([^)\n]*\)/y;
 const DEST_AT = /\]\([^)\n]*\)|\]\[[^\]\n]*\]/y; // a link's destination, or its reference label
+const COMMENT_AT = /<!--[\s\S]*?(?:-->|$)/y;
+const DEFINITION_AT = / {0,3}\[(?!\^)[^\]\n]+\]:[^\n]*/y; // a reference definition: a line of its own, not shown
 const ESCAPED = /[!-/:-@[-`{-~]/;
 
 const sticky = (re, s, i) => {
@@ -203,7 +205,7 @@ const sticky = (re, s, i) => {
 
 /**
  * Roughly the text `src` shows when rendered: entities decoded, backslash escapes undone,
- * HTML tags, images and links' destinations left out (the markup characters stay: words are
+ * HTML tags and comments, images, links' destinations and reference definitions left out (the markup characters stay: words are
  * matched whole, so `**word**` still holds `word`). `from[i]` and `to[i]` are where the
  * source of shown character i starts and ends.
  */
@@ -228,6 +230,10 @@ export function shown(src) {
       i += 2;
     } else if (c === '&' && (m = sticky(ENTITY_AT, src, i))) {
       put(decodeEntities(m), i, i + m.length);
+      i += m.length;
+    } else if ((i === 0 || src[i - 1] === '\n') && (m = sticky(DEFINITION_AT, src, i))) {
+      i += m.length;
+    } else if (c === '<' && (m = sticky(COMMENT_AT, src, i))) {
       i += m.length;
     } else if (c === '<' && (m = sticky(AUTOLINK_AT, src, i))) {
       // shown as its URL
@@ -291,6 +297,15 @@ export function findWordInLines(text, a, b, word, ordinal = 0) {
   }
   return null;
 }
+
+/**
+ * The place of `word` in the whole of `text`: its `ordinal`th occurrence among those the
+ * document shows, else the first (see findWordInLines). For a page without source lines to
+ * go by (GitHub's rendering), where the word's place among its occurrences on the page is
+ * all there is.
+ * @returns {{start: number, end: number} | null}
+ */
+export const findWordInText = (text, word, ordinal = 0) => findWordInLines(text, 0, Infinity, word, ordinal);
 
 // ---------------------------------------------------------------- keyboard shortcuts
 //

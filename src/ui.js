@@ -17,7 +17,7 @@ import { lineDiff, merge3, findConflicts, theirsLabel } from './diff.js';
 import {
   findAll, matchFrom, matchBefore, replaceOne, replaceAll, escapeRegExp, MAX_MATCHES,
   anchorAfter, findShortcut, findOptionKey, shortcutText, commandHeld, quickOpenShortcut,
-  findWordInLines, wordOrdinal,
+  findWordInLines, findWordInText, wordOrdinal,
 } from './find.js';
 import { retokenize, rangesByLine, lineHtml, syntaxFor } from './mdsyntax.js';
 import { isMarkdown, isDeck, notTextKind, fileLanguage, newFilePath, MAX_TEXT_BYTES } from './filetypes.js';
@@ -1722,22 +1722,28 @@ function onPreviewClick(e) {
 
 // A double-click in the rendered page puts the caret on the same place in the source: in
 // the block clicked (its data-line, up to the next block's), on the word clicked if it is
-// found there (find.js, findWordInLines), else at the block's start; the word is selected
+// found there (find.js, findWordInLines), else at the block's start; with GitHub's rendering,
+// which has no data-line, the word is looked for in the whole document. The word is selected
 // there instead of on the page. A single click still follows links and ticks task boxes, and
 // a double-click on a link, a box or a button is theirs.
 function onPreviewDblClick(e) {
   if (!(e.target instanceof Element) || e.target.closest('a[href], button, input, select, textarea, summary, label')) return;
   const root = $('preview');
-  const block = e.target.closest('[data-line]:not(input)');
+  // GitHub's rendering says nothing of source lines: the word is looked for in the whole
+  // document instead, by its place among its occurrences on the page (findWordInText)
+  const whole = renderer() === 'github';
+  const block = whole ? root : e.target.closest('[data-line]:not(input)');
   if (!block || !root.contains(block)) return;
-  const a = +block.dataset.line;
+  const a = whole ? 0 : +block.dataset.line;
   // the lines up to the next block that is not inside this one (a list item holds its sub-items)
   let b = Infinity;
-  for (const el of root.querySelectorAll('[data-line]:not(input)')) {
-    const l = +el.dataset.line;
-    if (l > a && l < b && !block.contains(el)) b = l;
+  if (!whole) {
+    for (const el of root.querySelectorAll('[data-line]:not(input)')) {
+      const l = +el.dataset.line;
+      if (l > a && l < b && !block.contains(el)) b = l;
+    }
   }
-  // the word double-clicked, and which of its occurrences in the block it is
+  // the word double-clicked, and which of its occurrences in the block (or page) it is
   const s = getSelection();
   let word = '';
   let ordinal = 0;
@@ -1758,7 +1764,8 @@ function onPreviewDblClick(e) {
   }
   const ta = src();
   const text = ta.value;
-  const hit = word ? findWordInLines(text, a, b, word, ordinal) : null;
+  const hit = !word ? null : whole ? findWordInText(text, word, ordinal) : findWordInLines(text, a, b, word, ordinal);
+  if (whole && !hit) return; // nothing to go by
   let start = hit ? hit.start : 0;
   if (!hit) for (let k = 0; k < a && start >= 0; k++) start = text.indexOf('\n', start) + 1 || -1;
   if (start < 0) return;
