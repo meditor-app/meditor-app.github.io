@@ -24,7 +24,9 @@ import { isMarkdown, isDeck, notTextKind, fileLanguage, newFilePath, MAX_TEXT_BY
 import { renderDeck, deckLabels } from './jimbeamer.js';
 import { proposeChange } from './fork.js';
 import { proposeImagePath, imageMarkdown, referencedPaths, formatSize } from './images.js';
-import { Drafts, newFileText, listDrafts, commitRows, commitMessage, baseProblem, commitList } from './drafts.js';
+import {
+  Drafts, newFileText, listDrafts, commitRows, commitMessage, baseProblem, commitList, shouldAskPersist,
+} from './drafts.js';
 import { loadLocation, latest, NotTextError } from './nav.js';
 import { suggest, brokenLinks, headingAnchors } from './linkassist.js';
 import { parseQuery, rankFiles, highlightHtml, outline, filterHeadings } from './quickopen.js';
@@ -41,6 +43,7 @@ const K = {
   pending: 'meditor:signin',
   scratch: 'meditor:scratch',
   draft: 'meditor:draft:',
+  persist: 'meditor:persist',
   panels: 'meditor:panels',
   prefs: 'meditor:prefs',
   recent: 'meditor:recent',
@@ -319,6 +322,7 @@ function openSignin() {
   $('installLink').href = installUrl();
   $('patBox').open = !auth.enabled && !state.user;
   $('patBox').hidden = !!state.user;
+  showKeepState();
   $('signinDlg').showModal();
 }
 
@@ -630,9 +634,64 @@ function saveDraftNow() {
   // the tree marks files with a draft: rebuilt only when that changes (it is costly, and
   // reopens directories the user closed)
   const had = state.loc && store.get(drafts.key) !== null;
-  drafts.save(src().value);
+  const saved = drafts.save(src().value);
   if (state.loc && had !== (store.get(drafts.key) !== null)) renderTree();
   draftWarning();
+  if (saved.action === 'set' && saved.ok) keepStorage();
+}
+
+// ---------------------------------------------------------------- keeping drafts
+//
+// Unless asked to keep it, a browser may clear the site's storage, drafts and all, when it runs
+// short of room. It is asked once there is a draft (or a pasted image) to keep, not on a bare
+// visit, and after a refusal not again for a week (drafts.js shouldAskPersist). The account
+// dialog says which it is.
+
+const installedApp = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+let keepAsked = false; // (once per visit at most)
+
+async function keepStorage() {
+  const s = navigator.storage;
+  if (keepAsked || !s?.persist || !s.persisted) return;
+  keepAsked = true;
+  try {
+    if (await s.persisted()) return;
+    const now = Date.now();
+    if (!shouldAskPersist({ last: store.get(K.persist), now, installed: installedApp() })) return;
+    store.set(K.persist, { at: now, app: installedApp() });
+    await s.persist();
+  } catch { /* not offered here: the drafts are kept as the browser sees fit */ }
+}
+
+/** The account dialog's line on the drafts: whether the browser may clear them. */
+async function showKeepState() {
+  const line = $('keepState');
+  const ask = $('keepAsk');
+  const s = navigator.storage;
+  let kept = null;
+  let used = '';
+  try {
+    if (s?.persisted) kept = await s.persisted();
+    const est = s?.estimate ? await s.estimate() : null;
+    if (est?.usage) used = ` They take ${formatSize(est.usage)} here.`;
+  } catch { /* unknown */ }
+  line.className = `help keepstate${kept ? ' kept' : ''}`;
+  line.textContent = kept === true
+    ? `Kept until you commit them: this browser will not clear them to make room.${used}`
+    : kept === false
+      ? `Kept until you commit them, but this browser may clear them if it runs short of space (Safari also after weeks unused). Commit what matters, or ask it to keep them.${used}`
+      : `Kept until you commit them, as long as this browser keeps the site's data.${used}`;
+  line.title = 'Drafts, the scratchpad and pasted images live in this browser\'s storage for this site. Browsers clear it when space runs out, unless the site is allowed to keep it ("persistent storage").';
+  ask.hidden = kept !== false;
+}
+
+async function askKeep() {
+  const s = navigator.storage;
+  let ok = false;
+  try { ok = await s.persist(); } catch { /* refused */ }
+  store.set(K.persist, { at: Date.now(), app: installedApp() });
+  await showKeepState();
+  if (!ok) toast('The browser did not agree to keep them (Chrome decides by how much you use the site; installing meditor as an app helps).', 8000);
 }
 
 // Text that could not be stored stays in this tab; say so for as long as it is the case,
@@ -1498,6 +1557,7 @@ function addImages(files) {
     idbDo('readwrite', (s) => s.put({ id: imageId(doc, path), doc, path, rel, blob, at: Date.now() }))
       .catch(() => status('This browser cannot keep the image for later (no IndexedDB): commit it before closing the page.', 'warn'));
   }
+  keepStorage();
   const { text, start, end } = sel();
   const md = imageMarkdown(rels);
   applyEdit({ text: text.slice(0, start) + md + text.slice(end), start: start + md.length, end: start + md.length });
@@ -3668,6 +3728,7 @@ export async function boot() {
     $('signinDlg').close();
     signOut();
   });
+  $('keepAsk').addEventListener('click', askKeep);
 
   // repositories
   $('repoFilter').addEventListener('input', renderRepoList);

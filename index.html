@@ -213,6 +213,14 @@
       <p class="actions"><span class="spacer"></span><button id="signinGo">sign in with the token</button></p>
     </details>
     <p id="signinError" class="error" hidden></p>
+    <!-- what this browser keeps: the drafts, and whether the browser may clear them -->
+    <section class="draftsbox" aria-labelledby="draftsTitle">
+      <h3 id="draftsTitle">Drafts in this browser</h3>
+      <p id="keepState" class="help"></p>
+      <div class="row wrap">
+        <button type="button" id="keepAsk" class="tiny" hidden>ask the browser to keep them</button>
+      </div>
+    </section>
     <div class="actions">
       <button type="button" id="signout" class="danger" hidden>sign out</button>
       <span class="spacer"></span>

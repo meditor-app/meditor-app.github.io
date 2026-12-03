@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Drafts, draftAction, draftOnOpen, newFileText } from '../src/drafts.js';
+import { Drafts, draftAction, draftOnOpen, newFileText, shouldAskPersist, PERSIST_RETRY } from '../src/drafts.js';
 
 // local storage as the tabs of one browser share it; `full` makes it refuse writes
 function storage() {
@@ -320,4 +320,17 @@ test('another tab\'s draft made on another version of the file is offered as suc
   const d = tab(s).scratch();
   tab(s).scratch().type('notes');
   assert.equal(d.d.incoming('scratch', s.get('scratch'), d.text).stale, false);
+});
+
+test('the browser is asked to keep the drafts once, then a week later or as an installed app', () => {
+  const t = 1e12;
+  assert.equal(shouldAskPersist({ last: null, now: t, installed: false }), true);
+  assert.equal(shouldAskPersist({ last: { at: t - 1000, app: false }, now: t, installed: false }), false);
+  assert.equal(shouldAskPersist({ last: { at: t - PERSIST_RETRY, app: false }, now: t, installed: false }), true);
+  // installed since it was last asked in a tab: asked again (browsers grant it to apps)
+  assert.equal(shouldAskPersist({ last: { at: t - 1000, app: false }, now: t, installed: true }), true);
+  assert.equal(shouldAskPersist({ last: { at: t - 1000, app: true }, now: t, installed: true }), false);
+  // nonsense stored (a clock gone back, a hand-edited value) asks again rather than never
+  assert.equal(shouldAskPersist({ last: { at: t + 5000 }, now: t, installed: false }), true);
+  assert.equal(shouldAskPersist({ last: { at: 'x' }, now: t, installed: false }), true);
 });

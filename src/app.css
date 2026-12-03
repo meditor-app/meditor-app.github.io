@@ -491,6 +491,13 @@ a.minor:hover { color: var(--accent); }
 .dlg .pat summary { cursor: pointer; color: var(--ink-soft); margin-bottom: 8px; }
 .dlg .pat[open] { display: flex; flex-direction: column; gap: 8px; }
 .dlg .pat .actions { margin: 0; }
+/* the drafts this browser keeps, in the account dialog */
+.dlg .draftsbox { border-top: 1px solid var(--rule-soft); padding-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.dlg .draftsbox h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--ink-soft); }
+.dlg .draftsbox p { margin: 0; }
+.dlg .row.wrap { flex-wrap: wrap; }
+.dlg .row.wrap:not(:has(:not([hidden]))) { display: none; }
+.keepstate.kept::before { content: "✓ "; color: var(--good); }
 .choice { border: 1px solid var(--rule-soft); border-radius: 8px; padding: 8px 10px; margin: 0; display: flex; flex-direction: column; gap: 6px; }
 .choice label { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .choice input[type="text"] { flex: 1 1 160px; font-size: 12px; }
