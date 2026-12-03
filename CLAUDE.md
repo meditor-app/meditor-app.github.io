@@ -12,7 +12,9 @@ after quedit (`~/quedit`), whose palette and panel layout it shares.
   OAuth codes and refresh tokens for tokens (it holds the GitHub App's client secret).
   Everything else talks to `api.github.com` from the browser. Tokens are kept in the browser
   and sent nowhere but `api.github.com` (and, for renewal/revocation, the relay).
-- `node --test tests/*.test.js` must pass with **zero `node_modules`**.
+- `node --test tests/*.test.js` must pass with **zero `node_modules`**. So must
+  `node tests/smoke.mjs` (CI's `smoke` job): the site as pages.yml's copy step builds it, in
+  headless Chrome, with GitHub's API faked.
 - **Only `ui.js` touches the DOM.** Rendering, API calls, auth, routing, edit commands and
   diffing are pure modules with headless tests; so is the relay (`tests/relay.test.js`).
 - Raw HTML from documents (and from GitHub's renderer) goes through `sanitizeHtml` before it

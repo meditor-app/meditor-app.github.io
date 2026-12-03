@@ -20,8 +20,27 @@ jobs:
       # A directory argument is resolved as a module since Node 24; pass the glob.
       - run: node --test tests/*.test.js
 
+  # The page in headless Chrome (which ubuntu-latest has), served as the "Collect the site"
+  # step below builds it, with GitHub's API faked: see tests/smoke.mjs.
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - run: node tests/smoke.mjs
+        env:
+          SMOKE_ARTIFACTS: smoke-artifacts
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: smoke-test
+          path: smoke-artifacts
+          if-no-files-found: ignore
+
   pages:
-    needs: test
+    needs: [test, smoke]
     if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     concurrency:
