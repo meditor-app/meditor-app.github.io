@@ -136,6 +136,12 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
     file, restore its draft (a draft there now takes its place in the bin), or delete it for
     good. A committed draft does not go into the bin (it is on GitHub); its versions go 30
     days later. All of it stays in this browser (IndexedDB).
+  - **Export and import**: *export drafts* in the account dialog downloads every draft, the
+    scratchpad and the pasted images as one file, `meditor-drafts-YYYY-MM-DD.json` (nothing
+    of your sign-in), to keep aside or to carry to another browser; *import drafts…* there
+    reads one, and shows what it holds beside what you have: new, identical, or different
+    from your draft (with the changes). New ones come in; a different one only if you tick
+    it, and yours then goes into the bin.
 - **Without a repository** the editor is a scratchpad kept in the browser; open a local file
   into it and download the result.
 - The address names the open file (`#repo=owner/name&ref=main&path=README.md`), so it can be
@@ -255,6 +261,7 @@ same files are what GitHub Pages serves.
 | `src/diff.js` | the line diff shown before committing, and the three-way merge |
 | `src/drafts.js` | drafts in local storage, shared by the tabs; which drafts a commit takes |
 | `src/history.js` | when a draft's earlier version is kept, how long versions and the bin last; draft keys |
+| `src/transfer.js` | exporting the drafts to a file, and reading one back strictly |
 | `src/fork.js` | proposing a change through a fork: fork, branch, commit, pull request |
 | `src/ui.js` | everything on the page; the only module that touches the DOM |
 | `src/app.css` | the look, shared with [quedit](https://quantum.fit.vut.cz/quedit/) |
