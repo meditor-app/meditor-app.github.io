@@ -469,6 +469,8 @@ a.minor:hover { color: var(--accent); }
 .status.bad { color: var(--bad); }
 .status a { color: inherit; }
 .stats { font-variant-numeric: tabular-nums; color: var(--ink-faint); }
+.statusbar .build { flex: none; font-family: var(--mono); font-size: 11px; color: var(--ink-faint); text-decoration: none; }
+.statusbar a.build[href]:hover { color: var(--link); text-decoration: underline; }
 .statusbar .brokenlinks { flex: none; min-height: 0; padding: 0 4px; border: none; background: none; color: var(--bad); font-size: 12px; text-decoration: underline; text-underline-offset: 2px; }
 .statusbar .brokenlinks:hover:not(:disabled) { text-decoration-thickness: 2px; }
 

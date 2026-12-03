@@ -292,3 +292,22 @@ test('the file list does not claim to be a tree that it is not', () => {
   assert.match(ui, /a\.setAttribute\('aria-label', a\.title\)/);
   assert.match(ui, /forget\.setAttribute\('aria-label'/);
 });
+
+test('the page carries the commit it was deployed from, stamped by pages.yml', async () => {
+  const html = read('index.html');
+  assert.match(html, /id="build"[^>]*data-sha="__MEDITOR_COMMIT__"[^>]*data-date="__MEDITOR_DATE__"/);
+  const wf = read('.github/workflows/pages.yml');
+  assert.match(wf, /sed -i "s\/__MEDITOR_COMMIT__\/\$\{GITHUB_SHA:-\}\/g; s\/__MEDITOR_DATE__\//);
+  assert.match(wf, /_site\/index\.html/);
+  const { buildLabel } = await import('../src/config.js');
+  const sha = '2e075e66ebf74512df7a7a18b77fb54556e789f9';
+  assert.deepEqual(buildLabel(sha, '2026-12-03'), {
+    text: '2e075e6 · 2026-12-03',
+    title: `meditor as deployed from commit ${sha} of 2026-12-03: open it on GitHub`,
+    href: `https://github.com/meditor-app/meditor-app.github.io/commit/${sha}`,
+  });
+  assert.equal(buildLabel(sha, '').text, '2e075e6');
+  for (const [s, d] of [['__MEDITOR_COMMIT__', '__MEDITOR_DATE__'], ['', ''], [undefined, undefined], ['<b>', 'x']]) {
+    assert.deepEqual(buildLabel(s, d), { text: 'dev build', title: 'meditor served from a checkout, not deployed from a commit', href: null });
+  }
+});

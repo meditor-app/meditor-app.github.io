@@ -321,4 +321,6 @@ same files are what GitHub Pages serves.
 
 `.github/workflows/pages.yml` runs the tests and the smoke test on every push and pull
 request, and publishes `master` to GitHub Pages. Enable it once in the repository's
-*Settings → Pages → Source: GitHub Actions*.
+*Settings → Pages → Source: GitHub Actions*. It stamps the commit it publishes into the page:
+the bottom right of the status bar shows its short hash and date (`2e075e6 · 2026-12-03`),
+linked to the commit on GitHub; a page served from a checkout says *dev build*.
