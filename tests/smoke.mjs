@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const OUT = process.env.SMOKE_ARTIFACTS ? resolve(process.env.SMOKE_ARTIFACTS) : null;
-const GLOBAL_TIMEOUT = 90_000; // CI must never hang
+const GLOBAL_TIMEOUT = 150_000; // CI must never hang (two Chrome starts of up to 45 s fit in it)
 const WAIT = 10_000; // any one condition
 const T0 = Date.now();
 
@@ -37,11 +37,15 @@ const tmp = mkdtempSync(join(tmpdir(), 'meditor-smoke-'));
 let chrome = null;
 let server = null;
 
-function cleanup() {
+function stopChrome() {
   if (chrome && chrome.exitCode === null) {
     try { process.kill(-chrome.pid, 'SIGKILL'); } catch { try { chrome.kill('SIGKILL'); } catch { /* gone */ } }
   }
   chrome = null;
+}
+
+function cleanup() {
+  stopChrome();
   try { server?.close(); server?.closeAllConnections?.(); } catch { /* ignore */ }
   server = null;
   try { rmSync(tmp, { recursive: true, force: true, maxRetries: 3 }); } catch { /* ignore */ }
@@ -165,8 +169,22 @@ function findChrome() {
   throw new Error('no Chrome found: set CHROME to its path');
 }
 
+// A runner's first, cold Chrome can take long to start, and now and then one never comes
+// up: wait longer, and try once more with a fresh profile before failing.
 async function launchChrome() {
-  const profile = join(tmp, 'profile');
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await startChrome(attempt);
+    } catch (e) {
+      if (attempt >= 2) throw e;
+      log(`Chrome did not start (${e.message.split('\n')[0]}); trying once more`);
+      stopChrome();
+    }
+  }
+}
+
+async function startChrome(attempt) {
+  const profile = join(tmp, `profile-${attempt}`);
   mkdirSync(profile);
   const args = [
     '--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0',
@@ -181,9 +199,10 @@ async function launchChrome() {
   let stderr = '';
   chrome.stderr.on('data', (d) => { stderr = (stderr + d).slice(-4000); });
   const portFile = join(profile, 'DevToolsActivePort');
-  const until = Date.now() + 15_000;
+  const until = Date.now() + 45_000;
   while (!existsSync(portFile) || !readFileSync(portFile, 'utf8').includes('\n')) {
-    if (chrome.exitCode !== null || Date.now() > until) throw new Error(`Chrome did not start:\n${stderr}`);
+    if (chrome.exitCode !== null) throw new Error(`Chrome exited (${chrome.exitCode}) before it started:\n${stderr}`);
+    if (Date.now() > until) throw new Error(`Chrome did not start within 45 s:\n${stderr}`);
     await sleep(50);
   }
   const port = readFileSync(portFile, 'utf8').split('\n')[0];
