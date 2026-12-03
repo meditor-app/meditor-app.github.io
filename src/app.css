@@ -196,6 +196,9 @@ a { color: var(--link); }
 .menu button { border-color: transparent; background: none; justify-content: flex-start; white-space: nowrap; }
 .menu button:hover:not(:disabled), .menu button:focus-visible { background: var(--panel); border-color: transparent; }
 #download .ico { display: none; }
+/* a Markdown file's download opens a menu (also: web page, print) */
+#download .caret { display: none; font-size: 10px; color: var(--ink-faint); margin-left: -1px; }
+#download[aria-haspopup] .caret { display: inline; }
 
 /* ---- workspace ----------------------------------------------------------- */
 
@@ -1062,6 +1065,7 @@ a.minor:hover { color: var(--accent); }
   #quickOpen .lbl, #download .lbl { display: none; }
   #quickOpen, #download { min-width: 40px; justify-content: center; }
   #download .ico { display: block; }
+  #download[aria-haspopup] .caret { display: none; }
 }
 @media (max-width: 400px) {
   .toolbar { column-gap: 4px; }
@@ -1074,4 +1078,60 @@ a.minor:hover { color: var(--accent); }
 @media (max-width: 900px), (max-height: 500px) and (max-width: 960px) {
   body.keyboard .masthead, body.keyboard .statusbar { display: none; }
   body.keyboard .app { grid-template-rows: auto minmax(0, 1fr); }
+}
+
+/* ---- printing: the rendered page alone ------------------------------------
+ *
+ * What "print or PDF…" (under download) prints, and the browser's own print too: the
+ * rendered page at the paper's full width, without the masthead, toolbar, source, file list,
+ * banners or dialogs, in the light theme's colours whatever the screen shows (tests/app.test.js
+ * keeps them equal to :root's). Code blocks, tables, figures and quotes are not split across
+ * pages where they fit on one; a jimbeamer deck prints a slide per page.
+ */
+@media print {
+  :root:is([data-theme], :not([data-theme])) {
+    color-scheme: light;
+    --paper: #dde4e9;
+    --plate: #ffffff;
+    --panel: #eef2f5;
+    --ink: #0b1620;
+    --ink-soft: #46596a;
+    --ink-faint: #546673;
+    --rule: #aab9c3;
+    --rule-soft: #cad6dd;
+    --accent: #a1155b;
+    --accent-soft: #fbdcea;
+    --bad: #b53328;
+    --good: #1f7a4d;
+    --link: #1d5d8f;
+    --code-bg: #eef2f5;
+    --note: #2a6fb0;
+    --tip: #1f7a4d;
+    --important: #7a4bc2;
+    --warning: #906000;
+    --caution: #b53328;
+  }
+  html, body { height: auto; background: #fff; }
+  .app { display: block; height: auto; padding: 0; translate: none; }
+  .masthead, .toolbar, .files, .editorpane, .statusbar, .split, .scrim, .previewpane > .panehead,
+  .toast, .menu, .suggest, dialog { display: none !important; }
+  .workspace { display: block; }
+  .workspace .previewpane { display: block !important; border: 0; border-radius: 0; background: none; overflow: visible; }
+  .previewscroll { overflow: visible; }
+  .markdown-body { max-width: none; padding: 0; margin: 0; font-size: 11pt; }
+  .markdown-body .anchor, .markdown-body .mermaid-note { display: none; }
+  .markdown-body h1, .markdown-body h2, .markdown-body h3, .markdown-body h4, .markdown-body h5, .markdown-body h6 { break-after: avoid; break-inside: avoid; }
+  .markdown-body pre, .markdown-body table, .markdown-body figure, .markdown-body img, .markdown-body blockquote,
+  .markdown-body .alert, .markdown-body .markdown-alert, .markdown-body .mermaid-source, .markdown-body .math-display,
+  .markdown-body tr, .markdown-body li { break-inside: avoid; }
+  /* nothing scrolls on paper: long lines wrap, wide tables shrink to the page */
+  .markdown-body pre, .markdown-body pre code { white-space: pre-wrap; overflow-wrap: anywhere; overflow: visible; }
+  .markdown-body table { display: table; width: auto; max-width: 100%; overflow: visible; }
+  .markdown-body tr:nth-child(2n) td { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  /* jimbeamer: a slide a page */
+  .markdown-body .jb-deck { gap: 0; }
+  .markdown-body .jb-frame { break-inside: avoid; break-after: page; box-shadow: none; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .markdown-body .jb-frame:last-child { break-after: auto; }
+  .markdown-body .jb-frame.jb-overflow { border-color: var(--rule); }
+  .markdown-body .jb-frame.jb-overflow::after, .markdown-body .jb-sectionmark { display: none; }
 }

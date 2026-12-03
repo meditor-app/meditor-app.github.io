@@ -160,6 +160,15 @@ test('jimbeamer slides are drawn in the light theme, in the dark one too (white,
   assert.match(css, /\.markdown-body \.jb-deck \.jb-frame \{\s*color-scheme: light;/);
 });
 
+test('the page prints in the light theme, in the dark one too', () => {
+  const css = read('src/app.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const print = css.slice(css.lastIndexOf('@media print'));
+  assert.deepEqual(tokens(print, ':root:is([data-theme], :not([data-theme]))'), tokens(css, ':root'));
+  assert.match(print, /:root:is\(\[data-theme\], :not\(\[data-theme\]\)\) \{\s*color-scheme: light;/);
+  // after the dark rules, so that it wins over them (same specificity)
+  assert.ok(css.lastIndexOf('@media print') > css.lastIndexOf('[data-theme="dark"]'));
+});
+
 test('every text colour reaches WCAG AA (4.5:1) on the grounds it is used on, in both themes', () => {
   const css = read('src/app.css').replace(/\/\*[\s\S]*?\*\//g, '');
   const light = tokens(css, ':root');

@@ -114,6 +114,16 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   (a macro of the deck's own, a `tikzpicture`) is shown as it is written; a slide whose
   content would not fit is marked. It approximates what `jimbeamer --pdf` makes — the PDF is
   the judge.
+- **Download and export**: *download* (an icon on a phone) saves the file as it is; for a
+  Markdown file it opens a menu with *Markdown (.md)*, *web page (.html)* and *print or
+  PDF…*. The web page is one file with the rendered page, styled as here (light, or dark
+  when the reader's system is), with no scripts: links into the repository point to
+  github.com, a public repository's images to their raw URLs, and a private one's images
+  (and pasted images not yet committed) are put into the file itself. Mermaid diagrams are
+  in it as their source, as in the live preview. *Print or PDF…* prints the rendered page
+  alone, in light colours whatever the theme, without splitting code blocks, tables or
+  images across pages, and a jimbeamer deck one slide per page; the browser's print dialog
+  saves it as a PDF too.
 - **Commit** with *commit…* (`Ctrl+S`): see the changes, write a message, and commit straight
   to the branch, or to a new branch with a pull request opened for you. If the file changed on
   GitHub meanwhile, GitHub refuses the commit rather than lose that change; *merge with
@@ -316,6 +326,7 @@ same files are what GitHub Pages serves.
 | `src/edit.js` | the formatting commands, as pure functions on text + selection; what a paste of a URL does |
 | `src/htmlmd.js` | pasted HTML (a web page, Google Docs, Word) → Markdown, with its own small HTML parser |
 | `src/table.js` | GFM tables: finding the one at the cursor, padding its columns, moving between cells, rows and columns |
+| `src/export.js` | the rendered page as a web page of its own: the styles it needs from `app.css`, its links and images |
 | `src/find.js` | find and replace, the keyboard shortcuts, and finding a word of the page in the source |
 | `src/quickopen.js` | the quick switcher (`Ctrl+P`): fuzzy matching of file names, and the outline |
 | `src/backup.js` | backing up drafts to GitHub (optional): the manifest, checking other devices' manifests, when to back up, what to offer |

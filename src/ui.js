@@ -16,6 +16,7 @@ import {
   continueList, toggleTask, countWords, indentUnit, newlineIndent, inCode, pasteLink, insertMarkdown,
 } from './edit.js';
 import { markdownToPaste } from './htmlmd.js';
+import { exportCss, exportTitle, exportBody, standaloneHtml, exportFileName } from './export.js';
 import { formatTable, nextCell, tableEnter, addRow, removeRow, addColumn, removeColumn, inTable } from './table.js';
 import { lineDiff, merge3, findConflicts, theirsLabel, draftLabel } from './diff.js';
 import {
@@ -584,6 +585,11 @@ function showDocKind() {
     b.disabled = !md;
     b.title = md ? b.dataset.title : 'only Markdown files are rendered';
   }
+  // download: a Markdown file also as its rendered page, or printed (a menu)
+  const dl = $('download');
+  if (md) dl.setAttribute('aria-haspopup', 'menu');
+  else dl.removeAttribute('aria-haspopup');
+  dl.title = md ? 'download this file, or its rendered page as a web page, or print it (or save it as a PDF)' : 'download this file';
   applyView();
   updateStats();
   drawSource(); // a rename may have changed the language
@@ -4281,6 +4287,87 @@ function download() {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
+// ---------------------------------------------------------------- export: web page, print
+
+function onDownloadClick(e) {
+  if (!isMdDoc()) {
+    download();
+    return;
+  }
+  openMenu($('download'), [
+    { label: 'Markdown (.md)', title: 'the source, as it is', run: download },
+    { label: 'web page (.html)', title: 'the rendered page as one HTML file, images included, to open in any browser', run: () => exportHtml().catch((err) => status(`Could not export the page: ${err.message}`, 'warn')) },
+    { label: 'print or PDF…', title: 'print the rendered page, or save it as a PDF (in the print dialog)', run: printPage },
+  ], e.detail === 0);
+}
+
+/** The preview, rendered from the text as it is now. */
+async function renderedNow() {
+  if ($('preview').dataset.rendered !== src().value) await renderPreview(true);
+}
+
+const blobToDataUrl = (blob) => new Promise((ok, fail) => {
+  const r = new FileReader();
+  r.onload = () => ok(r.result);
+  r.onerror = () => fail(r.error);
+  r.readAsDataURL(blob);
+});
+
+/**
+ * Downloads the rendered page as one .html file (export.js): links into the repository go to
+ * github.com, images of a private repository and pasted ones not yet committed are put into
+ * the file itself (data: URLs), a public repository's are its raw.githubusercontent.com URLs.
+ */
+async function exportHtml() {
+  await renderedNow();
+  const out = $('preview');
+  const loc = state.loc;
+  const name = loc ? basename(loc.path) : 'scratchpad.md';
+  status('Making the web page…');
+  const css = await fetch('src/app.css').then((r) => (r.ok ? r.text() : '')).catch(() => '');
+  const data = new Map();
+  const jobs = [];
+  for (const img of out.querySelectorAll('img')) {
+    const s = img.getAttribute('src') || '';
+    const path = img.dataset.path;
+    if (path && loc && !data.has(`path:${path}`)) {
+      data.set(`path:${path}`, null);
+      jobs.push([`path:${path}`, () => state.gh.getRaw(loc.owner, loc.name, path, loc.ref)]);
+    } else if (s.startsWith('blob:') && !data.has(s)) {
+      const pending = [...state.pending.values()].find((p) => p.url === s);
+      data.set(s, null);
+      if (pending) jobs.push([s, async () => pending.blob]);
+    }
+  }
+  let missing = 0;
+  await Promise.all(jobs.map(async ([k, get]) => {
+    try { data.set(k, await blobToDataUrl(await get())); } catch { missing++; }
+  }));
+  const body = exportBody(out.innerHTML, {
+    link: (href) => {
+      if (!href.startsWith('#repo=')) return href;
+      const to = parseFragment(href);
+      return to ? githubUrl(to, to.path || '', to.path ? 'blob' : 'tree') : null;
+    },
+    image: (src, path) => data.get(path ? `path:${path}` : src) || (src.startsWith('blob:') || src === PIXEL ? null : src),
+  });
+  const html = standaloneHtml({ title: exportTitle(out.innerHTML, name.replace(/\.[^.]*$/, '')), body, css: exportCss(css) });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
+  a.download = exportFileName(name);
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  status(missing
+    ? `Saved ${a.download}; ${missing} image${missing === 1 ? '' : 's'} could not be fetched, and ${missing === 1 ? 'is' : 'are'} left out.`
+    : `Saved ${a.download}: the rendered page, with no scripts.`, missing ? 'warn' : '');
+}
+
+/** Prints the rendered page alone (app.css, "print"): the browser's print dialog also saves PDFs. */
+async function printPage() {
+  await renderedNow();
+  print();
+}
+
 async function openLocalFile(file) {
   const text = await file.text();
   if (state.loc) go(null);
@@ -4564,7 +4651,7 @@ export async function boot() {
   $('scrim').addEventListener('click', closeDrawer);
   $('openRepo').addEventListener('click', openRepoDialog);
   $('openRepo2').addEventListener('click', openRepoDialog);
-  $('download').addEventListener('click', download);
+  $('download').addEventListener('click', onDownloadClick);
   $('commit').addEventListener('click', openCommitDialog);
   $('localFile').addEventListener('change', (e) => {
     const f = e.target.files[0];
