@@ -1,0 +1,667 @@
+// A smoke test of the page in a real browser: node tests/smoke.mjs
+//
+// It builds the site as .github/workflows/pages.yml does (running that workflow's own copy
+// step), serves it, opens it in headless Chrome and drives it over the DevTools protocol, with
+// api.github.com answered by the fake repository below (CDP Fetch: no network, no account).
+// It sees what the node tests cannot: a module that fails to load, a CSP violation, a file
+// missing from SHELL or from the Pages copy, a broken boot.
+//
+// Node built-ins only (global WebSocket and fetch, Node 22+). Not a *.test.js on purpose:
+// `node --test tests/*.test.js` stays fast and needs no browser.
+//
+//   CHROME=/path/to/chrome   the browser (default: google-chrome, chromium, … on the PATH)
+//   SMOKE_ARTIFACTS=dir      write the log and, for each failed check, a screenshot there
+
+import { spawn, execFileSync } from 'node:child_process';
+import { createServer } from 'node:http';
+import { mkdtempSync, mkdirSync, copyFileSync, readFileSync, writeFileSync, rmSync, existsSync, statSync, readdirSync } from 'node:fs';
+import { join, dirname, extname, resolve, sep } from 'node:path';
+import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const OUT = process.env.SMOKE_ARTIFACTS ? resolve(process.env.SMOKE_ARTIFACTS) : null;
+const GLOBAL_TIMEOUT = 90_000; // CI must never hang
+const WAIT = 10_000; // any one condition
+const T0 = Date.now();
+
+const logLines = [];
+function log(s) {
+  logLines.push(s);
+  console.log(s);
+}
+
+// ---------------------------------------------------------------- cleanup, always
+
+const tmp = mkdtempSync(join(tmpdir(), 'meditor-smoke-'));
+let chrome = null;
+let server = null;
+
+function cleanup() {
+  if (chrome && chrome.exitCode === null) {
+    try { process.kill(-chrome.pid, 'SIGKILL'); } catch { try { chrome.kill('SIGKILL'); } catch { /* gone */ } }
+  }
+  chrome = null;
+  try { server?.close(); server?.closeAllConnections?.(); } catch { /* ignore */ }
+  server = null;
+  try { rmSync(tmp, { recursive: true, force: true, maxRetries: 3 }); } catch { /* ignore */ }
+  if (OUT) {
+    try { mkdirSync(OUT, { recursive: true }); writeFileSync(join(OUT, 'smoke.log'), logLines.join('\n') + '\n'); } catch { /* ignore */ }
+  }
+}
+process.on('exit', cleanup);
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { log(`killed by ${sig}`); process.exit(130); });
+process.on('uncaughtException', (e) => { log(`FAIL uncaught: ${e?.stack || e}`); process.exit(1); });
+process.on('unhandledRejection', (e) => { log(`FAIL unhandled: ${e?.stack || e}`); process.exit(1); });
+const globalTimer = setTimeout(async () => {
+  log(`FAIL global timeout: the smoke test took over ${GLOBAL_TIMEOUT / 1000} s`);
+  await Promise.race([screenshot('timeout'), sleep(3000)]).catch(() => {});
+  process.exit(1);
+}, GLOBAL_TIMEOUT);
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---------------------------------------------------------------- the site, as Pages gets it
+
+/** The `run:` of the workflow step named `name`, and the directory the Pages artifact uploads. */
+function pagesStep(yml, name) {
+  const lines = yml.split('\n');
+  const at = lines.findIndex((l) => new RegExp(`^\\s*-\\s+name:\\s*${name}\\s*$`).test(l));
+  if (at < 0) throw new Error(`pages.yml has no step "${name}"`);
+  const indent = lines[at].search(/\S/);
+  let run = null;
+  for (let i = at + 1; i < lines.length; i++) {
+    const l = lines[i];
+    if (l.trim() && l.search(/\S/) <= indent) break; // the next step
+    const m = l.match(/^(\s*)run:\s*(.*)$/);
+    if (!m) continue;
+    if (!/^[|>]/.test(m[2])) { run = m[2]; break; }
+    const body = [];
+    for (let j = i + 1; j < lines.length && (!lines[j].trim() || lines[j].search(/\S/) > m[1].length); j++) body.push(lines[j].trim());
+    run = body.join('\n');
+    break;
+  }
+  if (!run) throw new Error(`pages.yml step "${name}" has no run:`);
+  const site = yml.match(/upload-pages-artifact@[^\n]*\n\s*with:\s*\n\s*path:\s*(\S+)/)?.[1];
+  if (!site) throw new Error('pages.yml uploads no path');
+  return { run, site };
+}
+
+/**
+ * A copy of the repository as a checkout has it (the files git tracks, and new ones it does
+ * not ignore), in which pages.yml's own "Collect the site" step is run: so a file the page
+ * needs but the step leaves out is missing here too.
+ */
+function buildSite() {
+  const checkout = join(tmp, 'checkout');
+  let files;
+  try {
+    files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: ROOT, maxBuffer: 64 << 20 })
+      .toString().split('\0').filter(Boolean);
+  } catch {
+    files = [];
+    const walk = (d) => {
+      for (const e of readdirSync(join(ROOT, d), { withFileTypes: true })) {
+        if (['.git', 'node_modules'].includes(e.name)) continue;
+        const p = d ? `${d}/${e.name}` : e.name;
+        if (e.isDirectory()) walk(p); else files.push(p);
+      }
+    };
+    walk('');
+  }
+  for (const f of files) {
+    const from = join(ROOT, f);
+    if (!existsSync(from) || !statSync(from).isFile()) continue; // deleted, not yet committed
+    mkdirSync(dirname(join(checkout, f)), { recursive: true });
+    copyFileSync(from, join(checkout, f));
+  }
+  const { run, site } = pagesStep(readFileSync(join(ROOT, '.github/workflows/pages.yml'), 'utf8'), 'Collect the site');
+  execFileSync('bash', ['-e', '-c', run], { cwd: checkout, stdio: 'inherit' });
+  return join(checkout, site);
+}
+
+const TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.txt': 'text/plain; charset=utf-8',
+  '.md': 'text/markdown; charset=utf-8',
+};
+
+/** Serves `dir` as Pages would, at the root; every 4xx is kept in `missing`. */
+function serve(dir) {
+  const missing = [];
+  const srv = createServer((req, res) => {
+    let path;
+    try { path = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { path = '/'; }
+    let file = resolve(dir, '.' + path);
+    if (file !== dir && !file.startsWith(dir + sep)) file = null;
+    if (file && existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
+    if (!file || !existsSync(file)) {
+      missing.push(path);
+      res.writeHead(404, { 'Content-Type': 'text/plain' });
+      res.end('not found');
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': TYPES[extname(file)] || 'application/octet-stream', 'Cache-Control': 'max-age=600' });
+    res.end(readFileSync(file));
+  });
+  return new Promise((ok) => srv.listen(0, '127.0.0.1', () => ok({ srv, missing, origin: `http://127.0.0.1:${srv.address().port}` })));
+}
+
+// ---------------------------------------------------------------- Chrome
+
+function findChrome() {
+  if (process.env.CHROME) return process.env.CHROME;
+  for (const c of ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser']) {
+    try { return execFileSync('which', [c]).toString().trim(); } catch { /* next */ }
+  }
+  throw new Error('no Chrome found: set CHROME to its path');
+}
+
+async function launchChrome() {
+  const profile = join(tmp, 'profile');
+  mkdirSync(profile);
+  const args = [
+    '--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0',
+    '--no-first-run', '--no-default-browser-check', '--disable-gpu', '--disable-extensions',
+    '--disable-background-networking', '--disable-component-update', '--disable-sync',
+    '--disable-default-apps', '--metrics-recording-only', '--mute-audio', '--password-store=basic',
+    '--window-size=1280,900', 'about:blank',
+  ];
+  // GitHub's runners do not let Chrome make its sandbox (and the page is our own)
+  if (process.env.CI) args.unshift('--no-sandbox');
+  chrome = spawn(findChrome(), args, { detached: true, stdio: ['ignore', 'ignore', 'pipe'] });
+  let stderr = '';
+  chrome.stderr.on('data', (d) => { stderr = (stderr + d).slice(-4000); });
+  const portFile = join(profile, 'DevToolsActivePort');
+  const until = Date.now() + 15_000;
+  while (!existsSync(portFile) || !readFileSync(portFile, 'utf8').includes('\n')) {
+    if (chrome.exitCode !== null || Date.now() > until) throw new Error(`Chrome did not start:\n${stderr}`);
+    await sleep(50);
+  }
+  const port = readFileSync(portFile, 'utf8').split('\n')[0];
+  const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+  const page = targets.find((t) => t.type === 'page');
+  if (!page) throw new Error('Chrome has no page');
+  return page.webSocketDebuggerUrl;
+}
+
+class CDP {
+  constructor(url) {
+    this.ws = new WebSocket(url);
+    this.id = 0;
+    this.pending = new Map();
+    this.handlers = new Map();
+    this.ws.addEventListener('message', (ev) => {
+      const msg = JSON.parse(ev.data);
+      if (msg.id) {
+        const p = this.pending.get(msg.id);
+        this.pending.delete(msg.id);
+        if (msg.error) p?.reject(new Error(`${p.method}: ${msg.error.message}`));
+        else p?.resolve(msg.result);
+      } else for (const fn of this.handlers.get(msg.method) || []) fn(msg.params);
+    });
+  }
+
+  open() {
+    return new Promise((ok, fail) => {
+      this.ws.addEventListener('open', ok, { once: true });
+      this.ws.addEventListener('error', () => fail(new Error('cannot connect to Chrome')), { once: true });
+    });
+  }
+
+  send(method, params = {}) {
+    const id = ++this.id;
+    this.ws.send(JSON.stringify({ id, method, params }));
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject, method });
+      setTimeout(() => { if (this.pending.delete(id)) reject(new Error(`${method}: no answer`)); }, WAIT).unref();
+    });
+  }
+
+  on(method, fn) {
+    if (!this.handlers.has(method)) this.handlers.set(method, []);
+    this.handlers.get(method).push(fn);
+  }
+}
+
+// ---------------------------------------------------------------- the fake GitHub
+
+const OWNER = 'octo';
+const REPO = 'notes';
+const sha = (s) => s.padEnd(40, '0');
+const HEAD = sha('c0ffee');
+const TREE = sha('7ee');
+const DOCS_TREE = sha('d0c5');
+const FILES = {
+  'README.md': { sha: sha('a1'), text: '# Notes\n\nKept in **meditor**.\n\n- [ ] read the guide\n' },
+  'docs/guide.md': { sha: sha('b2'), text: '# Guide\n\nHow it goes.\n\n```js\nconst x = 1;\n```\n' },
+  'docs/notes.txt': { sha: sha('c3'), text: 'plain text\n' },
+};
+const b64 = (s) => Buffer.from(s, 'utf8').toString('base64');
+
+function treeEntries(prefix, recursive) {
+  const out = [];
+  if (!prefix) out.push({ path: 'docs', mode: '040000', type: 'tree', sha: DOCS_TREE });
+  for (const [path, f] of Object.entries(FILES)) {
+    const inDir = prefix ? path.startsWith(prefix + '/') : true;
+    if (!inDir) continue;
+    const rel = prefix ? path.slice(prefix.length + 1) : path;
+    if (!recursive && rel.includes('/')) continue;
+    out.push({ path: rel, mode: '100644', type: 'blob', sha: f.sha, size: Buffer.byteLength(f.text) });
+  }
+  return out;
+}
+
+/** Answers one API request ({method, path (decoded, with query), body}): [status, json]. */
+function github(req, origin) {
+  const R = `/repos/${OWNER}/${REPO}`;
+  const { method, path, body } = req;
+  const [p, q = ''] = path.split('?');
+  const query = new URLSearchParams(q);
+  const fresh = () => sha(`f${(api.made = (api.made || 0) + 1)}`);
+  if (method === 'GET' && p === '/user') return [200, { login: 'smoke-user', id: 1, name: 'Smoke Test', avatar_url: `${origin}/icons/icon-192.png?u=1` }];
+  if (method === 'GET' && p === R) {
+    return [200, {
+      name: REPO, full_name: `${OWNER}/${REPO}`, owner: { login: OWNER }, private: false, visibility: 'public',
+      default_branch: 'main', permissions: { admin: false, push: true, pull: true }, fork: false, description: 'smoke', pushed_at: '2026-01-01T00:00:00Z',
+    }];
+  }
+  if (method === 'GET' && p === `${R}/branches`) return [200, [{ name: 'main', commit: { sha: HEAD } }]];
+  if (method === 'GET' && p === `${R}/git/trees/main` && query.get('recursive') === '1') return [200, { sha: TREE, truncated: false, tree: treeEntries('', true) }];
+  if (method === 'GET' && p === `${R}/git/trees/${TREE}`) return [200, { sha: TREE, truncated: false, tree: treeEntries('', false) }];
+  if (method === 'GET' && p === `${R}/git/trees/${DOCS_TREE}`) return [200, { sha: DOCS_TREE, truncated: false, tree: treeEntries('docs', false) }];
+  if (method === 'GET' && p.startsWith(`${R}/contents/`) && query.get('ref') === 'main') {
+    const f = FILES[p.slice(`${R}/contents/`.length)];
+    if (!f) return [404, { message: 'Not Found' }];
+    const path = p.slice(`${R}/contents/`.length);
+    return [200, { type: 'file', name: path.split('/').pop(), path, sha: f.sha, size: Buffer.byteLength(f.text), encoding: 'base64', content: b64(f.text) }];
+  }
+  if (method === 'GET' && p === `${R}/git/ref/heads/main`) return [200, { ref: 'refs/heads/main', object: { type: 'commit', sha: HEAD } }];
+  if (method === 'GET' && p === `${R}/git/commits/${HEAD}`) return [200, { sha: HEAD, tree: { sha: TREE }, parents: [] }];
+  if (method === 'POST' && p === `${R}/git/blobs`) {
+    if (body?.encoding !== 'base64' || typeof body.content !== 'string') return [422, { message: 'Invalid blob' }];
+    return [201, { sha: fresh() }];
+  }
+  if (method === 'POST' && p === `${R}/git/trees`) {
+    if (body?.base_tree !== TREE || !Array.isArray(body.tree)) return [422, { message: 'Invalid tree' }];
+    return [201, { sha: fresh() }];
+  }
+  if (method === 'POST' && p === `${R}/git/commits`) {
+    if (!body?.message || !body.tree || body.parents?.[0] !== HEAD) return [422, { message: 'Invalid commit' }];
+    const s = fresh();
+    api.commit = s;
+    return [201, { sha: s, html_url: `https://github.com/${OWNER}/${REPO}/commit/${s}`, tree: { sha: body.tree } }];
+  }
+  if (method === 'PATCH' && p === `${R}/git/refs/heads/main`) {
+    if (body?.sha !== api.commit || body.force !== false) return [422, { message: 'Update is not a fast forward' }];
+    return [200, { ref: 'refs/heads/main', object: { type: 'commit', sha: body.sha } }];
+  }
+  return [404, { message: 'Not Found (not mocked)' }];
+}
+const api = { calls: [], unmocked: [], made: 0, commit: null };
+
+// ---------------------------------------------------------------- the run
+
+const checks = [];
+let cdp;
+let site;
+const problems = []; // what went wrong in the page since the last check took them
+
+function take() {
+  const p = problems.splice(0);
+  for (const m of site?.missing.splice(0) || []) p.push(`404 from the site: ${m}`);
+  for (const u of api.unmocked.splice(0)) p.push(`API request not mocked: ${u}`);
+  return [...new Set(p)];
+}
+
+async function screenshot(name) {
+  if (!OUT || !cdp) return;
+  try {
+    const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' });
+    mkdirSync(OUT, { recursive: true });
+    writeFileSync(join(OUT, `${name.replace(/[^a-z0-9]+/gi, '-')}.png`), Buffer.from(data, 'base64'));
+  } catch { /* no screenshot then */ }
+}
+
+/**
+ * Runs one check: PASS, or FAIL with why (and a screenshot). One whose `needs` (the names
+ * before the colon) failed is skipped, and counts as failed: it would only time out.
+ */
+async function check(name, fn, needs = []) {
+  const t = Date.now();
+  take(); // what earlier checks left is theirs
+  const blocked = needs.filter((n) => checks.some(([c, ok]) => !ok && c.startsWith(`${n}:`)));
+  if (blocked.length) {
+    checks.push([name, false]);
+    log(`SKIP ${name} (as ${blocked.join(', ')} failed)`);
+    return;
+  }
+  try {
+    await fn();
+    const p = take();
+    if (p.length) throw new Error(p.join('\n'));
+    checks.push([name, true]);
+    log(`PASS ${name} (${Date.now() - t} ms)`);
+  } catch (e) {
+    checks.push([name, false]);
+    log(`FAIL ${name} (${Date.now() - t} ms)`);
+    for (const p of [e?.message || e, ...take()]) for (const line of String(p).split('\n')) log(`    ${line}`);
+    await screenshot(name);
+  }
+}
+
+function assert(ok, msg) { if (!ok) throw new Error(msg); }
+
+async function evaluate(expression) {
+  const r = await cdp.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+  if (r.exceptionDetails) throw new Error(`in the page: ${r.exceptionDetails.exception?.description || r.exceptionDetails.text}`);
+  return r.result.value;
+}
+
+/** Polls `expression` in the page until it is truthy; returns its value. */
+async function waitFor(what, expression, ms = WAIT) {
+  const until = Date.now() + ms;
+  let last;
+  for (;;) {
+    try { last = await evaluate(expression); } catch (e) { last = e; }
+    if (last && !(last instanceof Error)) return last;
+    // the page threw: what it waits for is not coming
+    const thrown = problems.find((p) => p.startsWith('exception: '));
+    if (thrown) throw new Error(`while waiting for ${what}, the page threw`);
+    if (Date.now() > until) throw new Error(`timed out waiting for ${what}${last instanceof Error ? ` (${last.message})` : ''}`);
+    await sleep(50);
+  }
+}
+
+/** Waits until no request of the page has been in flight for `quiet` ms. */
+const inflight = new Set();
+let lastNet = Date.now();
+async function settle(quiet = 300, ms = WAIT) {
+  const until = Date.now() + ms;
+  while (inflight.size || Date.now() - lastNet < quiet) {
+    if (Date.now() > until) throw new Error(`the page kept loading: ${[...inflight].join(', ')}`);
+    await sleep(25);
+  }
+}
+
+async function navigate(url) {
+  await cdp.send('Page.navigate', { url: 'about:blank' });
+  await cdp.send('Page.navigate', { url });
+  await waitFor(`${url} to load`, `document.readyState === 'complete' && location.href === ${JSON.stringify(url)}`);
+}
+
+async function key(k, { ctrl = false } = {}) {
+  const map = { Enter: [13, 'Enter', '\r'], p: [80, 'KeyP', 'p'] };
+  const [code, phys, text] = map[k];
+  const modifiers = ctrl ? 2 : 0;
+  await cdp.send('Input.dispatchKeyEvent', { type: ctrl ? 'rawKeyDown' : 'keyDown', key: k, code: phys, windowsVirtualKeyCode: code, modifiers, ...(ctrl ? {} : { text }) });
+  await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code: phys, windowsVirtualKeyCode: code, modifiers });
+}
+
+/** Types `text` at the end of the editor (or over all of it). */
+async function typeInEditor(text, { replace = false } = {}) {
+  await evaluate(`(() => { const t = document.getElementById('src'); t.focus(); ${replace ? 't.select()' : 't.setSelectionRange(t.value.length, t.value.length)'}; })()`);
+  await cdp.send('Input.insertText', { text });
+}
+
+const draftKey = (path) => `meditor:draft:${OWNER}/${REPO}@main:${path}`;
+
+async function main() {
+  log(`building the site as pages.yml does`);
+  const dir = buildSite();
+  site = await serve(dir);
+  server = site.srv;
+  const origin = site.origin;
+  log(`serving ${dir} at ${origin}`);
+  const ws = await launchChrome();
+  cdp = new CDP(ws);
+  await cdp.open();
+
+  // what goes wrong in the page
+  cdp.on('Runtime.exceptionThrown', (e) => problems.push(`exception: ${e.exceptionDetails.exception?.description || e.exceptionDetails.text}`));
+  cdp.on('Runtime.consoleAPICalled', (e) => {
+    if (e.type === 'error' || e.type === 'assert') problems.push(`console.${e.type}: ${e.args.map((a) => a.value ?? a.description ?? '').join(' ')}`);
+  });
+  cdp.on('Log.entryAdded', ({ entry }) => {
+    if (entry.source === 'security' || entry.source === 'violation' || entry.level === 'error') {
+      problems.push(`${entry.source} ${entry.level}: ${entry.text}${entry.url ? ` (${entry.url})` : ''}`);
+    }
+  });
+  // every file of the site the page loads
+  const local = (u) => u.startsWith(origin + '/');
+  const loaded = [];
+  cdp.on('Network.requestWillBeSent', (e) => { inflight.add(e.requestId); lastNet = Date.now(); });
+  const done = (e) => { inflight.delete(e.requestId); lastNet = Date.now(); };
+  cdp.on('Network.loadingFinished', done);
+  cdp.on('Network.loadingFailed', (e) => {
+    done(e);
+    if (!e.canceled && e.type !== 'Fetch' && e.errorText !== 'net::ERR_ABORTED') problems.push(`failed to load (${e.type}): ${e.errorText}`);
+  });
+  cdp.on('Network.responseReceived', ({ response, type }) => {
+    if (!local(response.url)) return;
+    loaded.push({ url: response.url.slice(origin.length), status: response.status, type, mime: response.mimeType });
+    if (response.status !== 200 && response.status !== 304) problems.push(`${type} ${response.url.slice(origin.length)}: HTTP ${response.status}`);
+  });
+  // the network: the site goes through, api.github.com is the fake, anything else is refused
+  cdp.on('Fetch.requestPaused', async ({ requestId, request }) => {
+    const url = new URL(request.url);
+    try {
+      if (url.origin === origin) {
+        await cdp.send('Fetch.continueRequest', { requestId });
+        return;
+      }
+      if (url.origin !== 'https://api.github.com') {
+        problems.push(`request outside the site and the API: ${request.method} ${request.url}`);
+        await cdp.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' });
+        return;
+      }
+      const cors = [
+        { name: 'Access-Control-Allow-Origin', value: '*' },
+        { name: 'Access-Control-Expose-Headers', value: 'Link, X-RateLimit-Remaining, X-RateLimit-Reset' },
+      ];
+      if (request.method === 'OPTIONS') {
+        await cdp.send('Fetch.fulfillRequest', {
+          requestId, responseCode: 204, body: '',
+          responseHeaders: [...cors, { name: 'Access-Control-Allow-Methods', value: 'GET, POST, PATCH, PUT, DELETE' },
+            { name: 'Access-Control-Allow-Headers', value: 'Authorization, Content-Type, Accept, X-GitHub-Api-Version' }],
+        });
+        return;
+      }
+      let body;
+      try { body = request.postData ? JSON.parse(request.postData) : undefined; } catch { body = request.postData; }
+      const path = decodeURIComponent(url.pathname) + url.search;
+      const auth = request.headers.Authorization || request.headers.authorization;
+      const [status, json] = auth === 'Bearer smoke-fake-token' ? github({ method: request.method, path, body }, origin)
+        : [401, { message: 'Bad credentials' }];
+      api.calls.push({ method: request.method, path, body, status });
+      if (status === 404) api.unmocked.push(`${request.method} ${path}`);
+      await cdp.send('Fetch.fulfillRequest', {
+        requestId, responseCode: status,
+        responseHeaders: [...cors, { name: 'Content-Type', value: 'application/json; charset=utf-8' }],
+        body: b64(JSON.stringify(json)),
+      });
+    } catch (e) {
+      problems.push(`mock: ${e.message}`);
+    }
+  });
+
+  for (const d of ['Runtime', 'Log', 'Network', 'Page']) await cdp.send(`${d}.enable`);
+  await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }] });
+  await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+  // securitypolicyviolation events, on every document (a script CDP adds is not the page's,
+  // so the policy does not stop it)
+  await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
+    source: `addEventListener('securitypolicyviolation', (e) => console.error('CSP violation: ' + e.violatedDirective + ' ' + (e.blockedURI || '') + ' ' + (e.sourceFile || '') + ':' + e.lineNumber), true);`,
+  });
+
+  // 1 ----------------------------------------------------------------
+  await check('boot: no exceptions, console errors or CSP violations; every file loads', async () => {
+    await navigate(`${origin}/`);
+    await waitFor('the scratchpad to render', `document.querySelector('#preview [data-line]') && document.getElementById('docPath').textContent === 'scratchpad'`);
+    await settle();
+    const scripts = loaded.filter((l) => l.type === 'Script');
+    assert(scripts.some((s) => s.url === '/src/main.js') && scripts.some((s) => s.url === '/src/ui.js'), `the modules were not loaded: ${scripts.map((s) => s.url).join(' ')}`);
+    assert(loaded.some((l) => l.type === 'Stylesheet' && l.url === '/src/app.css'), 'app.css was not loaded');
+    for (const l of loaded) {
+      assert(l.status === 200, `${l.url}: HTTP ${l.status}`);
+      if (l.type === 'Script') assert(l.mime === 'text/javascript', `${l.url} served as ${l.mime}`);
+    }
+    log(`    ${scripts.length} modules, ${loaded.length} files of the site loaded`);
+  });
+
+  // 3 ----------------------------------------------------------------
+  await check('scratchpad: typed Markdown renders (data-line blocks, heading, highlighted code, task list)', async () => {
+    const md = '# Smoke heading\n\nSome *text*.\n\n```js\nconst answer = 42; // yes\n```\n\n- [ ] a task\n- [x] done\n';
+    await typeInEditor(md, { replace: true });
+    await waitFor('the heading', `document.querySelector('#preview h1')?.textContent.includes('Smoke heading')`);
+    const r = await waitFor('the rendered page', `(() => {
+      const p = document.getElementById('preview');
+      const r = {
+        blocks: p.querySelectorAll(':scope > [data-line]').length,
+        code: p.querySelectorAll('pre [class^="pl-"]').length,
+        tasks: p.querySelectorAll('li.task-list-item input[type=checkbox]').length,
+        checked: p.querySelectorAll('li.task-list-item input[type=checkbox]:checked').length,
+      };
+      return r.blocks >= 4 && r.code && r.tasks === 2 ? r : null;
+    })()`);
+    assert(r.checked === 1, `${r.checked} task boxes ticked, not 1`);
+    await waitFor('the scratchpad to be stored', `(localStorage.getItem('meditor:scratch') || '').includes('Smoke heading')`);
+  }, ['boot']); // (in the page boot opened)
+
+  // 4 ----------------------------------------------------------------
+  await check('repository: open a file from the address, file list, preview, draft, Ctrl+P', async () => {
+    // a fake sign-in, as auth.js stores a personal access token
+    await evaluate(`localStorage.setItem('meditor:auth', JSON.stringify({ kind: 'pat', token: 'smoke-fake-token', id: 'smoke' }))`);
+    await navigate(`${origin}/?smoke#repo=${OWNER}/${REPO}&ref=main&path=README.md`);
+    await waitFor('README.md to open', `document.getElementById('docPath').textContent.includes('README.md') && document.getElementById('src').value.startsWith('# Notes')`);
+    await waitFor('the account', `document.getElementById('account').textContent.includes('smoke-user')`);
+    await waitFor('the file list', `(() => { const t = document.getElementById('tree').textContent; return t.includes('README.md') && t.includes('docs'); })()`);
+    await waitFor('the preview', `document.querySelector('#preview h1')?.textContent.includes('Notes') && document.querySelector('#preview [data-line] strong')?.textContent === 'meditor'`);
+    await typeInEditor('\nEdited by the smoke test.\n');
+    await waitFor('the draft of README.md to be stored', `(localStorage.getItem(${JSON.stringify(draftKey('README.md'))}) || '').includes('Edited by the smoke test.')`);
+    await waitFor('the preview to follow', `document.getElementById('preview').textContent.includes('Edited by the smoke test.')`);
+
+    await key('p', { ctrl: true });
+    await waitFor('the quick switcher', `document.getElementById('quickDlg').open && document.activeElement === document.getElementById('quickInput')`);
+    await cdp.send('Input.insertText', { text: 'guide' });
+    await waitFor('docs/guide.md first in the switcher', `document.querySelector('#quickList li')?.textContent.includes('guide.md')`);
+    await key('Enter');
+    await waitFor('docs/guide.md to open', `!document.getElementById('quickDlg').open && document.getElementById('docPath').textContent.includes('docs/guide.md') && location.hash.includes('path=docs/guide.md')`);
+    await waitFor('its preview', `document.querySelector('#preview h1')?.textContent.includes('Guide') && document.querySelector('#preview pre [class^="pl-"]')`);
+    await typeInEditor('\nAnd the guide too.\n');
+    await waitFor('the draft of docs/guide.md', `(localStorage.getItem(${JSON.stringify(draftKey('docs/guide.md'))}) || '').includes('And the guide too.')`);
+    await settle();
+  });
+
+  // 5 ----------------------------------------------------------------
+  await check('commit: both drafts in one commit through the Git Data API; drafts cleared', async () => {
+    const before = api.calls.length;
+    await evaluate(`document.getElementById('commit').click()`);
+    await waitFor('the commit dialog with both files', `document.getElementById('commitDlg').open && document.querySelectorAll('#commitFiles li input[type=checkbox]').length === 2`);
+    // the open file is checked; the other draft is offered, to check
+    await evaluate(`(() => {
+      for (const b of document.querySelectorAll('#commitFiles li input[type=checkbox]')) if (!b.checked) b.click();
+      document.getElementById('commitMsg').value = 'Smoke test commit';
+      document.getElementById('commitGo').click();
+    })()`);
+    await waitFor('the commit to finish', `!document.getElementById('commitDlg').open && document.getElementById('toast').textContent.includes('Committed')`);
+    const calls = api.calls.slice(before).map((c) => ({ ...c, path: c.path.replace(`/repos/${OWNER}/${REPO}`, '') }));
+    const seq = calls.map((c) => `${c.method} ${c.path}`);
+    const writes = seq.filter((s) => !s.startsWith('GET'));
+    const want = ['POST /git/blobs', 'POST /git/blobs', 'POST /git/trees', 'POST /git/commits', 'PATCH /git/refs/heads/main'];
+    assert(JSON.stringify(writes) === JSON.stringify(want), `writes were:\n      ${writes.join('\n      ')}`);
+    const firstWrite = seq.indexOf('POST /git/blobs');
+    assert(seq.indexOf('GET /git/ref/heads/main') >= 0 && seq.indexOf('GET /git/ref/heads/main') < firstWrite, 'the branch head was not read first');
+    assert(seq.indexOf(`GET /git/commits/${HEAD}`) < firstWrite, 'the head commit was not read before writing');
+    assert(calls.every((c) => c.status < 300), `a call failed: ${calls.filter((c) => c.status >= 300).map((c) => `${c.method} ${c.path} ${c.status}`).join(', ')}`);
+    const blobs = calls.filter((c) => c.path === '/git/blobs').map((c) => Buffer.from(c.body.content, 'base64').toString('utf8'));
+    assert(blobs.some((t) => t.includes('Edited by the smoke test.')) && blobs.some((t) => t.includes('And the guide too.')), 'the blobs are not the edited texts');
+    const tree = calls.find((c) => c.path === '/git/trees').body.tree.map((e) => e.path).sort();
+    assert(JSON.stringify(tree) === JSON.stringify(['README.md', 'docs/guide.md']), `the tree has ${tree.join(', ')}`);
+    assert(calls.find((c) => c.path === '/git/commits').body.message === 'Smoke test commit', 'the commit message was not ours');
+    await waitFor('the drafts to be cleared', `!localStorage.getItem(${JSON.stringify(draftKey('README.md'))}) && !localStorage.getItem(${JSON.stringify(draftKey('docs/guide.md'))})`);
+    log(`    ${seq.join(' → ')}`);
+  }, ['repository']);
+
+  // 6 ----------------------------------------------------------------
+  await check('phone width (360 px, touch): nothing wider than the screen', async () => {
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 740, deviceScaleFactor: 2, mobile: true });
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    await navigate(`${origin}/?phone#repo=${OWNER}/${REPO}&ref=main&path=README.md`);
+    await waitFor('README.md to open', `document.getElementById('docPath').textContent.includes('README.md') && matchMedia('(max-width: 640px)').matches && matchMedia('(pointer: coarse)').matches`);
+    await settle();
+    const r = await evaluate(`(() => {
+      const w = document.documentElement.clientWidth;
+      const out = [];
+      if (document.documentElement.scrollWidth > w) out.push('the page scrolls sideways: ' + document.documentElement.scrollWidth + ' > ' + w);
+      for (const sel of ['.masthead', '.toolbar']) {
+        const el = document.querySelector(sel);
+        if (el.scrollWidth > el.clientWidth) out.push(sel + ' overflows: ' + el.scrollWidth + ' > ' + el.clientWidth);
+        for (const c of el.querySelectorAll('*')) {
+          // what a strip that scrolls sideways on purpose (the formatting buttons) holds
+          let clipped = false;
+          for (let a = c.parentElement; a && a !== el.parentElement; a = a.parentElement) {
+            if (getComputedStyle(a).overflowX !== 'visible') clipped = true;
+          }
+          if (clipped) continue;
+          const b = c.getBoundingClientRect();
+          if (b.width && (b.right > w + 0.5 || b.left < -0.5)) out.push(sel + ' ' + c.tagName.toLowerCase() + (c.id ? '#' + c.id : '') + ' sticks out: ' + Math.round(b.left) + '..' + Math.round(b.right));
+        }
+      }
+      return { w, out };
+    })()`);
+    assert(r.w === 360, `the page is ${r.w} px wide, not 360`);
+    assert(!r.out.length, r.out.join('\n'));
+    await cdp.send('Emulation.clearDeviceMetricsOverride');
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  });
+
+  // 2 ---------------------------------------------------------------- (last: it takes the page over)
+  await check('service worker: registers, installs, and every SHELL file is served', async () => {
+    const swSrc = readFileSync(join(dir, 'sw.js'), 'utf8');
+    const shell = [...swSrc.match(/const SHELL = \[([\s\S]*?)\];/)[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+    assert(shell.length > 10, `SHELL has ${shell.length} entries`);
+    const bad = [];
+    for (const f of shell) {
+      const res = await fetch(new URL(f, `${origin}/`));
+      if (res.status !== 200) bad.push(`${f}: HTTP ${res.status}`);
+    }
+    site.missing.splice(0); // (said here, with the file's name)
+    assert(!bad.length, `SHELL files the built site lacks:\n${bad.join('\n')}`);
+    await navigate(`${origin}/`);
+    // the page registers it only over https (Pages); localhost is as secure a context
+    const state = await evaluate(`(async () => {
+      const reg = await navigator.serviceWorker.register('sw.js');
+      const w = reg.installing || reg.waiting || reg.active;
+      if (w.state === 'activated') return w.state;
+      return await new Promise((ok) => {
+        const t = setTimeout(() => ok('stuck: ' + w.state), ${WAIT - 1000});
+        w.addEventListener('statechange', () => { if (w.state === 'activated' || w.state === 'redundant') { clearTimeout(t); ok(w.state); } });
+      });
+    })()`);
+    assert(state === 'activated', `the service worker did not install: ${state}`);
+    const cached = await evaluate(`caches.keys().then((ks) => Promise.all(ks.map((k) => caches.open(k).then((c) => c.keys())))).then((ls) => ls.flat().length)`);
+    assert(cached >= shell.length, `the cache holds ${cached} files, SHELL ${shell.length}`);
+    log(`    ${shell.length} SHELL files, all cached`);
+  });
+}
+
+try {
+  await main();
+} catch (e) {
+  log(`FAIL setup: ${e?.stack || e}`);
+  checks.push(['setup', false]);
+  await screenshot('setup');
+}
+clearTimeout(globalTimer);
+const failed = checks.filter(([, ok]) => !ok).length;
+log(`\n${checks.length - failed} passed, ${failed} failed, in ${((Date.now() - T0) / 1000).toFixed(1)} s`);
+process.exit(failed || !checks.length ? 1 : 0);

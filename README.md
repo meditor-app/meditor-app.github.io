@@ -275,6 +275,7 @@ sign-in) are better reported privately, through
 ```
 python3 -m http.server 8000     # then open http://localhost:8000/
 node --test tests/*.test.js     # no npm install needed
+node tests/smoke.mjs            # the page in headless Chrome (CHROME=… to pick one), GitHub faked
 ```
 
 The page is `index.html` plus native ES modules in `src/`; there is no build step, and the
@@ -309,6 +310,6 @@ same files are what GitHub Pages serves.
 
 ### Deploying
 
-`.github/workflows/pages.yml` runs the tests on every push and pull request, and publishes
-`master` to GitHub Pages. Enable it once in the repository's *Settings → Pages → Source:
-GitHub Actions*.
+`.github/workflows/pages.yml` runs the tests and the smoke test on every push and pull
+request, and publishes `master` to GitHub Pages. Enable it once in the repository's
+*Settings → Pages → Source: GitHub Actions*.
