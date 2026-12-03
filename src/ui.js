@@ -26,7 +26,7 @@ import {
 } from './find.js';
 import { retokenize, rangesByLine, lineHtml, syntaxFor } from './mdsyntax.js';
 import { isMarkdown, isDeck, notTextKind, fileLanguage, newFilePath, MAX_TEXT_BYTES } from './filetypes.js';
-import { renderDeck, deckLabels } from './jimbeamer.js';
+import { renderDeck, deckLabels, jimbeamerOutline } from './jimbeamer.js';
 import { proposeChange } from './fork.js';
 import { proposeImagePath, imageMarkdown, referencedPaths, formatSize } from './images.js';
 import {
@@ -129,7 +129,7 @@ const state = {
   open: new Set(), // expanded directories
   loc: null, // { owner, name, ref, path } of the open file, or null for the scratchpad
   doc: { base: '', sha: null, isNew: false },
-  renderer: 'local', // how Markdown is rendered: 'local', 'github' or 'jimbeamer' (slides)
+  renderer: 'local', // how Markdown is rendered: 'local', 'github' or 'jimbeamer' (slides, or a document)
   deckRenderer: 'jimbeamer', // and a jimbeamer deck (each kind keeps the choice made for it)
   view: 'split', // what is shown: edit, split or preview
   wideView: 'split', // the view chosen on wider screens
@@ -2327,7 +2327,10 @@ async function renderPreview(now = false) {
 // (CSS lengths, checked again here): the page's CSP allows no style attributes in HTML.
 const CSS_LENGTH = /^\d+(?:\.\d+)?(?:%|cqw|em)$/;
 
-/** Size a deck's images and columns, count its slides, and mark those their content overflows. */
+/**
+ * Size a deck's images and columns, count its slides, and mark those their content overflows;
+ * a jimbeamer document's page takes the width of its text.
+ */
 function sizeSlides(root) {
   for (const el of root.querySelectorAll('[data-jb-width], [data-jb-height]')) {
     const w = el.dataset.jbWidth;
@@ -2341,9 +2344,15 @@ function sizeSlides(root) {
       if (!w) el.style.width = 'auto';
     }
   }
+  const paper = root.querySelector('.jb-paper');
+  if (paper) {
+    const m = paper.dataset.jbMeasure;
+    if (m && CSS_LENGTH.test(m)) paper.style.setProperty('--jb-measure', m);
+    $('renderNote').textContent = 'document';
+  }
   const deck = root.querySelector('.jb-deck');
   const frames = root.querySelectorAll('.jb-frame');
-  $('renderNote').textContent = `${frames.length} slide${frames.length === 1 ? '' : 's'}`;
+  if (!paper) $('renderNote').textContent = `${frames.length} slide${frames.length === 1 ? '' : 's'}`;
   const ratio = Number(deck?.dataset.jbRatio) || 4 / 3;
   const mark = () => {
     for (const f of frames) f.classList.toggle('jb-overflow', f.offsetHeight > f.offsetWidth / ratio + 2);
@@ -2910,7 +2919,7 @@ function renderQuick() {
   let note = '';
   let best = 0;
   if (mode === 'heading') {
-    const heads = isMdDoc() ? outline(src().value) : [];
+    const heads = !isMdDoc() ? [] : isDeckDoc() ? jimbeamerOutline(src().value) : outline(src().value);
     const r = filterHeadings(text, heads);
     quick.items = r.items.slice(0, 500).map((h) => ({ kind: 'heading', ...h }));
     best = r.best;

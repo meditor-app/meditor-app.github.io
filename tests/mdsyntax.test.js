@@ -270,6 +270,15 @@ test('a deck: raw LaTeX, maths in four spellings, ==highlight==, spans, ties, le
   assert.deepEqual(deckTok('\\begin{verbatim}\n# not a heading\n\\end{verbatim}\n# H').map((l) => l[0]),
     ['tex:\\begin{verbatim}', 'code:# not a heading', 'tex:\\end{verbatim}', 'hd mk:#']);
   assert.deepEqual(deckTok('==hi **there**== a == b ===')[0], ['mk:==', 'hl:hi ', 'hl mk:**', 'hl strong:there', 'hl mk:**', 'mk:==']);
+  // jimbeamer 0.5: =+= green and =-= red, a repeated sign (and ===x==) the next level
+  assert.deepEqual(deckTok('=+=good== =--=bad== ===x== =+-=no== a =+= b ==')[0],
+    ['mk:=+=', 'hl hl-plus:good', 'mk:==', 'mk:=--=', 'hl hl-minus:bad', 'mk:==', 'mk:===', 'hl:x', 'mk:==']);
+  // a line of nothing but = is a setext underline or a slide block, never a highlight
+  assert.deepEqual(deckTok('Title\n=====\n\n===\ntitle: t\n---\n===x=='),
+    [['hd:Title'], ['hd mk:====='], [], ['fm mk:==='], ['pl-k:title', 'fm:: t'], ['fm mk:---'], ['mk:===', 'hl:x', 'mk:==']]);
+  // footnotes: a reference, and a definition's label
+  assert.deepEqual(deckTok('text[^1] and [^src].\n[^1]: The **note**.')
+    , [['ln:[^1]', 'ln:[^src]'], ['ln mk:[^1]:', 'mk:**', 'strong:note', 'mk:**']]);
   assert.deepEqual(deckTok('[not true]{.hlrd} and ![x](f.png){width=0.4}')[0],
     ['mk:[', 'mk:]', 'tex:{.hlrd}', 'ln mk:![', 'ln:x', 'ln mk:](', 'url:f.png', 'ln mk:)', 'mk:{width=0.4}']);
   assert.deepEqual(deckTok('Fig.~1 and ~~gone~~')[0], ['mk:~~', 'del:gone', 'mk:~~']);

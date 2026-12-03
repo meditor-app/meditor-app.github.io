@@ -101,22 +101,31 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   apart: GitHub draws them with scripts this page does not load. *GitHub (exact)* asks GitHub
   to render it, which is exactly what github.com shows (math and diagrams included) but costs
   one API request per pause in typing.
-- **jimbeamer decks** — Markdown for LaTeX Beamer slides, written for
-  [jimbeamer](https://github.com/ondrik/jimbeamer) — are told by their name (`.jimd`), by the
-  modeline `<!-- vim: set filetype=jimbeamer: -->`, or by what only a deck has in its first 80
-  lines outside code: a line opening with an `@directive` or `@end`, a `===` line, a `\pausex`
-  (as jimbeamer's own vim files tell them). Their source is coloured as that vim file colours
-  it: the metadata blocks, `{.fragile #label}`, `@directives`, raw LaTeX and maths,
-  `==highlight==`, `[text]{.macro}`, `%` comments. *jimbeamer slides* (chosen by itself for a
-  deck; the choice is remembered apart from Markdown's) shows the deck as its slides, in the
-  shape and type size its metadata asks for: the title page, the outline, section slides,
-  frame titles, blocks and theorems, columns, notes, the branch of `@if` / `@ifnot` the
-  metadata selects (the other one dimmed), maths drawn with Unicode, and the common LaTeX
-  macros and environments (tables, lists, `align`). Everything is shown at once: `\pausex`
-  and overlays (`@only<2->`) are marked where they are, not played. LaTeX it does not know
-  (a macro of the deck's own, a `tikzpicture`) is shown as it is written; a slide whose
-  content would not fit is marked. It approximates what `jimbeamer --pdf` makes — the PDF is
-  the judge.
+- **jimbeamer decks and documents** — Markdown for LaTeX Beamer slides, or (with
+  `documentclass: article`, `report`, `book`, …) for a LaTeX document, written for
+  [jimbeamer](https://github.com/ondrik/jimbeamer) (0.5) — are told by their name (`.jimd`),
+  by the modeline `<!-- vim: set filetype=jimbeamer: -->`, or by what only jimbeamer has in
+  the first 80 lines outside code: a line opening with an `@directive` or `@end` (a
+  document's `@abstract` among them), a `===` line, a `\pausex` (as jimbeamer's own vim files
+  tell them; `documentclass:` alone is not enough, since pandoc reads it too). Their source
+  is coloured as that vim file colours it: the metadata blocks, `{.fragile #label}`,
+  `@directives`, raw LaTeX and maths, `==highlight==` and its green `=+=` and red `=-=`,
+  `[text]{.macro}`, footnotes, `%` comments. *jimbeamer* (chosen by itself for these files;
+  the choice is remembered apart from Markdown's) shows a deck as its slides, in the shape
+  (`aspectratio: 16:9` or `169`) and type size its metadata asks for: the title page, the
+  outline, section slides, frame titles, blocks and theorems, columns, notes, footnotes at
+  the foot of the slide, the branch of `@if` / `@ifnot` the metadata selects (the other one
+  dimmed), maths drawn with Unicode, and the common LaTeX macros and environments (tables,
+  lists, `align`). Everything is shown at once: `\pausex` and overlays (`@only<2->`) are
+  marked where they are, not played. A document is one long page, white like paper, set as
+  its class sets it: `\maketitle`'s block, the `@abstract`, the contents (`toc: true`),
+  numbered sections (chapters in a book), numbered theorems and figures, columns one after
+  the other, footnotes at the end, and the words of its `lang:` ("Obsah", "Obrázek 1"). What
+  jimbeamer refuses or reports is marked where it is: a `===` slide block in a document (the
+  conversion would stop there), a footnote with no definition, one in a heading (left out).
+  LaTeX it does not know (a macro of the deck's own, a `tikzpicture`) is shown as it is
+  written; a slide whose content would not fit is marked. It approximates what
+  `jimbeamer --pdf` makes — the PDF is the judge.
 - **Download and export**: *download* (an icon on a phone) saves the file as it is; for a
   Markdown file it opens a menu with *Markdown (.md)*, *web page (.html)* and *print or
   PDF…*. The web page is one file with the rendered page, styled as here (light, or dark
@@ -126,7 +135,8 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   in it as their source, as in the live preview. *Print or PDF…* prints the rendered page
   alone, in light colours whatever the theme, without splitting code blocks, tables or
   images across pages. A jimbeamer deck (shown as its slides) prints on landscape pages,
-  one slide per page, each as large as fits the page and centred; the browser's print
+  one slide per page, each as large as fits the page and centred (a jimbeamer document, on
+  portrait pages like any other); the browser's print
   dialog saves it as a PDF too.
 - **Commit** with *commit…* (`Ctrl+S`): see the changes, write a message, and commit straight
   to the branch, or to a new branch with a pull request opened for you. If the file changed on
@@ -318,9 +328,9 @@ same files are what GitHub Pages serves.
 | --- | --- |
 | `src/markdown.js` | GitHub-flavoured Markdown → HTML, and the HTML sanitiser |
 | `src/highlight.js` | syntax colours for code, line by line, with GitHub's class names |
-| `src/mdsyntax.js` | the colours of the source panel: Markdown (and jimbeamer decks), and code through `highlight.js` |
-| `src/jimbeamer.js` | a jimbeamer deck as slides: frames, directives, raw LaTeX and maths, approximated in HTML |
-| `src/filetypes.js` | which files are Markdown (a jimbeamer deck among them), other text (in which language) or not text |
+| `src/mdsyntax.js` | the colours of the source panel: Markdown (and jimbeamer's), and code through `highlight.js` |
+| `src/jimbeamer.js` | a jimbeamer deck as slides, or a jimbeamer document as a page: frames or numbered sections, directives, footnotes, raw LaTeX and maths, approximated in HTML |
+| `src/filetypes.js` | which files are Markdown (a jimbeamer deck or document among them), other text (in which language) or not text |
 | `src/emoji.js` | the emoji shortcodes (`:tada:`) |
 | `src/github.js` | the REST API calls (files, trees, branches, commits, pull requests) |
 | `src/auth.js` | signing in: the GitHub App's OAuth flow (with PKCE), token renewal, tokens |
