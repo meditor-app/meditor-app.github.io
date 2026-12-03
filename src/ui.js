@@ -28,6 +28,9 @@ import {
   Drafts, newFileText, listDrafts, commitRows, commitMessage, baseProblem, commitList, shouldAskPersist,
 } from './drafts.js';
 import { loadLocation, latest, NotTextError } from './nav.js';
+import {
+  shouldKeepVersion, pruneVersions, pruneBin, newestFirst, describeKey, textSize, KEEP_VERSIONS,
+} from './history.js';
 import { suggest, brokenLinks, headingAnchors } from './linkassist.js';
 import { parseQuery, rankFiles, highlightHtml, outline, filterHeadings } from './quickopen.js';
 
@@ -134,9 +137,20 @@ const phone = matchMedia('(max-width: 640px)');
 // ---------------------------------------------------------------- small helpers
 
 let toastTimer;
-function toast(html, ms = 4000) {
+/** A message for a moment; `action`: [label, fn], a button after it (an undo, say). */
+function toast(html, ms = 4000, action = null) {
   const t = $('toast');
   t.innerHTML = html;
+  if (action) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = action[0];
+    b.addEventListener('click', () => {
+      t.hidden = true;
+      action[1]();
+    });
+    t.append(' ', b);
+  }
   t.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { t.hidden = true; }, ms);
@@ -423,7 +437,10 @@ function showFile(loc, file) {
   setText(opened.text);
   let banner = null;
   if (opened.kind === 'restored') {
-    banner = { text: `Restored your unsaved changes from ${when(draft.at)}.`, actions: [['discard them', () => discardDraft()]] };
+    banner = {
+      text: `Restored your unsaved changes from ${when(draft.at)}.`,
+      actions: [['discard them', () => discardDraft()], ['history…', () => openHistory()]],
+    };
   } else if (opened.kind === 'conflict') {
     // the draft stays stored until one of these is chosen (or the file is committed)
     banner = {
@@ -472,10 +489,21 @@ function when(t) {
   return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : d.toLocaleString();
 }
 
+/** Discards the open file's draft: into the bin (with its images), which the toast offers to undo. */
 function discardDraft() {
   if (!state.loc) return;
+  const key = draftKey(state.loc);
+  const lose = draftsToLose();
+  // into the bin first: it takes the images with it, then they are forgotten here
+  const binned = lose.reduce((p, d) => p.then(async (ids) => [...ids, await toBin(key, d, 'discarded')]), Promise.resolve([]));
+  binned.catch(() => []).then((ids) => {
+    forgetImages(key);
+    if (!ids.length) return;
+    // (a draft made before the file changed on GitHub, and edits made since: the first comes
+    // back, offered as on opening; the edits stay in the bin)
+    toast('Your changes are in the bin (draft history…).', 12000, ['undo', () => restoreBinned(ids[0])]);
+  });
   drafts.discard();
-  forgetImages(draftKey(state.loc));
   clearPending();
   setText(state.doc.base, true);
   hideBanner();
@@ -633,10 +661,14 @@ function saveDraftNow() {
   clearTimeout(draftTimer);
   // the tree marks files with a draft: rebuilt only when that changes (it is costly, and
   // reopens directories the user closed)
-  const had = state.loc && store.get(drafts.key) !== null;
+  const key = drafts.key;
+  const prev = key && store.get(key);
+  const had = state.loc && prev !== null;
   const saved = drafts.save(src().value);
   if (state.loc && had !== (store.get(drafts.key) !== null)) renderTree();
   draftWarning();
+  // what was stored before may be kept as an earlier version (see "draft history")
+  if (saved.ok && saved.action !== 'keep') versionBeforeSave(key, asStored(prev));
   if (saved.action === 'set' && saved.ok) keepStorage();
 }
 
@@ -724,7 +756,13 @@ function onStorage(e) {
   // made on another version of the file: taking it, then committing, would undo a change
   const stale = d.stale ? `, made on another version of it than the one open here (it has changed on GitHub)` : '';
   showBanner(`Another tab or window saved changes to ${state.loc ? 'this file' : 'the scratchpad'} at ${when(d.at)}${stale}.`, [
-    ['show them', () => { setText(d.text); drafts.take(d); hideBanner(); draftWarning(); }],
+    ['show them', () => {
+      keepVersion(docId(), src().value, 'before another tab’s changes took its place');
+      setText(d.text);
+      drafts.take(d);
+      hideBanner();
+      draftWarning();
+    }],
     ['keep mine', () => { drafts.keepMine(d); hideBanner(); saveDraftNow(); }],
   ]);
 }
@@ -1439,28 +1477,50 @@ function initFind() {
 // storage holds strings, and too few of them for images), under the draft's key. Images whose
 // link is gone by the time of the commit are left out, and forgotten.
 
-const IDB = { name: 'meditor', store: 'images' };
+// The database also keeps the drafts' earlier versions and the bin (see "draft history"):
+// version 2 added their stores. An upgrade only adds the stores that are missing, so that
+// what is there (the images) stays.
+const IDB = { name: 'meditor', version: 2, store: 'images', versions: 'versions', bin: 'bin' };
 let idb = null;
 
 function openIdb() {
   if (!idb) {
     idb = new Promise((resolve, reject) => {
-      const req = indexedDB.open(IDB.name, 1);
-      req.onupgradeneeded = () => req.result.createObjectStore(IDB.store, { keyPath: 'id' }).createIndex('doc', 'doc');
-      req.onsuccess = () => resolve(req.result);
+      const req = indexedDB.open(IDB.name, IDB.version);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        const has = (n) => db.objectStoreNames.contains(n);
+        if (!has(IDB.store)) db.createObjectStore(IDB.store, { keyPath: 'id' }).createIndex('doc', 'doc');
+        if (!has(IDB.versions)) db.createObjectStore(IDB.versions, { keyPath: 'id', autoIncrement: true }).createIndex('key', 'key');
+        if (!has(IDB.bin)) db.createObjectStore(IDB.bin, { keyPath: 'id', autoIncrement: true }).createIndex('key', 'key');
+      };
+      req.onsuccess = () => {
+        const db = req.result;
+        // a newer meditor in another tab upgrades the database: let it (this tab opens it again)
+        db.onversionchange = () => {
+          db.close();
+          idb = null;
+        };
+        resolve(db);
+      };
       req.onerror = () => reject(req.error);
+      // a tab of an older meditor (before onversionchange above) holds the database open
+      req.onblocked = () => status('A meditor tab or window of an older version is open: reload or close it, so that this one can keep pasted images and earlier versions of drafts.', 'warn');
     });
     idb.catch(() => { idb = null; });
   }
   return idb;
 }
 
-/** Runs `fn(store)` in a transaction; resolves with the result of the request `fn` returned, once done. */
-async function idbDo(mode, fn) {
+/**
+ * Runs `fn(store)` in a transaction on the object store `name` (the images'); resolves with
+ * the result of the request `fn` returned, once done.
+ */
+async function idbDo(mode, fn, name = IDB.store) {
   const db = await openIdb();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(IDB.store, mode);
-    const r = fn(tx.objectStore(IDB.store));
+    const tx = db.transaction(name, mode);
+    const r = fn(tx.objectStore(name));
     tx.oncomplete = () => resolve(r?.result);
     tx.onerror = () => reject(tx.error);
     tx.onabort = () => reject(tx.error);
@@ -1581,6 +1641,267 @@ async function movePending(from, to) {
     for (const r of moved) state.pending.set(r.path, pendingEntry(r.blob, r.rel));
     renderPreview(true);
   }
+}
+
+// ---------------------------------------------------------------- draft history and the bin
+//
+// Earlier versions of each draft (history.js says when one is kept), and the drafts that were
+// discarded, with their pasted images: kept in IndexedDB beside the images, for 30 days after
+// the draft is gone. The dialog lists the open document's versions, each of which can be put
+// back in the editor (undoably), and the bin, across files.
+
+/** A stored draft as {text, sha, at}: the scratchpad was a bare string once. */
+const asStored = (v) => (typeof v === 'string' ? { text: v, at: 0 } : v && typeof v.text === 'string' ? v : null);
+
+const versionsOf = (key) => idbDo('readonly', (s) => s.index('key').getAll(key), IDB.versions)
+  .then((l) => l.sort(newestFirst)).catch(() => []);
+const binEntries = () => idbDo('readonly', (s) => s.getAll(), IDB.bin)
+  .then((l) => l.sort((a, b) => b.binned - a.binned)).catch(() => []);
+
+let versioning = Promise.resolve(); // versions are written one at a time, in order
+const lastVersion = new Map(); // key -> its newest version ({text, at}) as this tab knows it
+
+function queueVersion(fn) {
+  versioning = versioning.then(fn).catch(() => {});
+  return versioning;
+}
+
+async function newestVersion(key) {
+  if (!lastVersion.has(key)) lastVersion.set(key, (await versionsOf(key))[0] || null);
+  return lastVersion.get(key);
+}
+
+async function addVersion(key, text, at, why = '') {
+  const last = await newestVersion(key);
+  if (last && last.text === text) return;
+  await idbDo('readwrite', (s) => s.add({ key, text, at, why }), IDB.versions);
+  lastVersion.set(key, { text, at });
+  const gone = pruneVersions(await versionsOf(key), null, Date.now());
+  if (gone.length) await idbDo('readwrite', (s) => { for (const id of gone) s.delete(id); }, IDB.versions);
+}
+
+/** A save replaced the stored draft `prev` of `key`: it is kept as a version, if it is time. */
+function versionBeforeSave(key, prev) {
+  if (!prev) return;
+  queueVersion(async () => {
+    const now = Date.now();
+    if (shouldKeepVersion(await newestVersion(key), prev, now)) await addVersion(key, prev.text, prev.at || now);
+  });
+}
+
+/** The text `text` of the document `key` is about to be replaced at once (a merge, a restore): keep it. */
+function keepVersion(key, text, why) {
+  if (key === K.scratch && text === WELCOME) return versioning;
+  return queueVersion(() => addVersion(key, text, Date.now(), why));
+}
+
+/** Puts the draft `d` ({text, sha, at}) of `key` into the bin, with its pasted images; resolves with its id. */
+async function toBin(key, d, why) {
+  const images = key === K.scratch ? [] : (await imagesOf(key)).map(({ path, rel, blob, at }) => ({ path, rel, blob, at }));
+  const rec = { key, text: d.text, at: d.at || 0, binned: Date.now(), why, images };
+  if (key !== K.scratch) rec.sha = d.sha;
+  return idbDo('readwrite', (s) => s.add(rec), IDB.bin);
+}
+
+/**
+ * What discarding the open file's draft loses: the draft made before the file changed on
+ * GitHub (while its banner waits), and the text in the editor, if it is not the file's.
+ */
+function draftsToLose() {
+  const out = [];
+  if (drafts.conflict) {
+    const mem = drafts.memory.get(drafts.key);
+    const d = (mem && (mem.sha !== state.doc.sha ? mem : mem.older)) || asStored(store.get(drafts.key));
+    if (d) out.push(d);
+  }
+  const text = src().value;
+  if (text !== state.doc.base && !out.some((d) => d.text === text)) {
+    out.push({ text, sha: state.doc.isNew ? null : state.doc.sha, at: Date.now() });
+  }
+  return out;
+}
+
+/** A draft from the bin, by its id, back where it was (a draft there now goes into the bin in its place). */
+async function restoreBinned(id) {
+  const rec = await idbDo('readonly', (s) => s.get(id), IDB.bin).catch(() => null);
+  if (!rec) {
+    toast('That draft is no longer in the bin.');
+    return false;
+  }
+  const open = docId() === rec.key;
+  if (open) saveDraftNow();
+  const scratch = rec.key === K.scratch;
+  const cur = asStored(store.get(rec.key));
+  if (cur && cur.text !== rec.text) await toBin(rec.key, cur, 'replaced by one from the bin');
+  if (rec.images?.length) {
+    await idbDo('readwrite', (s) => { for (const i of rec.images) s.put({ ...i, id: imageId(rec.key, i.path), doc: rec.key }); }).catch(() => {});
+  }
+  await idbDo('readwrite', (s) => s.delete(id), IDB.bin).catch(() => {});
+  if (open && !drafts.conflict && (scratch || (rec.sha ?? null) === (state.doc.isNew ? null : state.doc.sha))) {
+    // made on the version open here: into the editor, so that Ctrl+Z takes it out again
+    setText(rec.text, true);
+    saveDraftNow();
+    hideBanner();
+    if (!scratch) loadPending(state.loc, rec.text);
+  } else {
+    if (!store.set(rec.key, scratch ? { text: rec.text, at: Date.now() } : { text: rec.text, sha: rec.sha, at: Date.now() })) {
+      toast('This browser’s storage is full: the draft could not be restored.', 8000);
+      await idbDo('readwrite', (s) => s.add(rec), IDB.bin).catch(() => {});
+      return false;
+    }
+    // (made on another version: opened again, it offers a merge)
+    if (open) reopenDoc();
+  }
+  renderTree();
+  return true;
+}
+
+/** Opens the open document again, from what is stored: its draft is offered as on opening. */
+function reopenDoc() {
+  if (!state.loc) openScratch();
+  else showFile(state.loc, state.doc.isNew ? null : { text: state.doc.base, sha: state.doc.sha, format: state.doc.format });
+}
+
+/** Forgets the versions of drafts gone for 30 days, and what has been in the bin as long. */
+async function pruneKept() {
+  const now = Date.now();
+  const live = new Set([K.scratch]);
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k.startsWith(K.draft)) live.add(k);
+    }
+  } catch { return; } // (without local storage nothing tells which drafts are gone)
+  const versions = await idbDo('readonly', (s) => s.getAll(), IDB.versions);
+  const gone = pruneVersions(versions, live, now);
+  if (gone.length) await idbDo('readwrite', (s) => { for (const id of gone) s.delete(id); }, IDB.versions);
+  const binned = pruneBin(await binEntries(), now);
+  if (binned.length) await idbDo('readwrite', (s) => { for (const id of binned) s.delete(id); }, IDB.bin);
+}
+
+function el(tag, cls = '', text = '') {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text) e.textContent = text;
+  return e;
+}
+
+function tinyButton(label, fn, cls = '') {
+  const b = el('button', `tiny ${cls}`.trim(), label);
+  b.type = 'button';
+  b.addEventListener('click', fn);
+  return b;
+}
+
+let keptIds = 0;
+/** A button that shows (and hides) `pre`, filled by `fill` when shown. */
+function toggleButton(label, pre, fill) {
+  pre.id ||= `kept${++keptIds}`;
+  const b = tinyButton(label, () => {
+    pre.hidden = !pre.hidden;
+    b.setAttribute('aria-expanded', String(!pre.hidden));
+    if (!pre.hidden) fill();
+  });
+  b.setAttribute('aria-expanded', 'false');
+  b.setAttribute('aria-controls', pre.id);
+  return b;
+}
+
+async function openHistory() {
+  saveDraftNow();
+  $('signinDlg').close();
+  const desc = describeKey(docId());
+  $('historyDoc').textContent = desc ? desc.path : '';
+  await renderHistory();
+  if (!$('historyDlg').open) $('historyDlg').showModal();
+}
+
+async function renderHistory() {
+  const key = docId();
+  const [versions, bin] = await Promise.all([versionsOf(key), binEntries()]);
+  const now = Date.now();
+  const cur = src().value;
+
+  const vl = $('versionList');
+  vl.replaceChildren();
+  $('versionsNote').textContent = versions.length
+    ? `The draft as it was, every five minutes at most while you edited, and before a merge or a restore replaced it (the last ${KEEP_VERSIONS}).${drafts.conflict ? ' Restore or discard the older draft above the editor before you restore one.' : ''}`
+    : `None yet. While you edit, the draft is kept as it was every five minutes (the last ${KEEP_VERSIONS}), and before a merge or a restore replaces it.`;
+  for (const v of versions) {
+    const li = el('li');
+    const what = el('span', 'what');
+    what.append(el('b', '', `${when(v.at)} · ${ago(v.at, now)}`),
+      el('span', 'note', [textSize(v.text), v.why, v.text === cur ? 'the text now' : ''].filter(Boolean).join(' · ')));
+    const pre = el('pre', 'diff');
+    pre.hidden = true;
+    const show = toggleButton('changes', pre, () => {
+      pre.innerHTML = v.text === cur ? '  (the same as the text now)\n' : diffHtml(cur, v.text, [], '');
+    });
+    show.title = 'what restoring this version changes in the text now';
+    const back = tinyButton('restore this version', () => restoreVersion(v));
+    back.disabled = v.text === cur || drafts.conflict;
+    li.append(what, show, back, pre);
+    vl.append(li);
+  }
+
+  const bl = $('binList');
+  bl.replaceChildren();
+  $('binNote').textContent = bin.length
+    ? 'Drafts you discarded, or that another took the place of, kept for 30 days.'
+    : 'Empty. A draft you discard is kept here for 30 days.';
+  for (const e of bin) {
+    const desc = describeKey(e.key);
+    const li = el('li');
+    const what = el('span', 'what');
+    const imgs = e.images?.length ? `${e.images.length} image${e.images.length > 1 ? 's' : ''}` : '';
+    what.append(el('b', 'mono', desc ? desc.path : e.key),
+      el('span', 'note', [desc && !desc.scratch ? desc.where : '', `${e.why} ${ago(e.binned, now)}`, textSize(e.text), imgs].filter(Boolean).join(' · ')));
+    const pre = el('pre', 'diff');
+    pre.hidden = true;
+    const show = toggleButton('show', pre, () => {
+      // against what this browser has of the document now (else it is all new)
+      const there = e.key === key ? cur : asStored(store.get(e.key))?.text ?? '';
+      pre.innerHTML = e.text === there ? '  (the same as the text now)\n' : diffHtml(there, e.text, [], '');
+    });
+    show.title = e.key === key ? 'what restoring it changes in the text now' : 'its text, against the draft this browser has of the file now, if any';
+    const back = tinyButton('restore', async () => {
+      if (!(await restoreBinned(e.id))) return;
+      if (e.key !== docId() && desc) {
+        toast(`The draft of ${escapeHtml(desc.path)} is back.`, 8000, ['open it', () => go(desc.scratch ? null : desc.loc)]);
+      }
+      renderHistory();
+    });
+    back.title = 'put it back as the draft of its file (a draft there now goes into the bin in its place)';
+    const items = [what, show, back];
+    if (desc && e.key !== key) {
+      items.push(tinyButton('open', () => {
+        $('historyDlg').close();
+        go(desc.scratch ? null : desc.loc);
+      }));
+    }
+    const del = tinyButton('delete for good', async () => {
+      if (!del.dataset.armed) {
+        del.dataset.armed = '1';
+        del.textContent = 'really delete?';
+        return;
+      }
+      await idbDo('readwrite', (s) => s.delete(e.id), IDB.bin).catch(() => {});
+      renderHistory();
+    }, 'danger');
+    items.push(del, pre);
+    li.append(...items);
+    bl.append(li);
+  }
+}
+
+/** Puts the version `v` of the open document back in the editor (Ctrl+Z undoes it). */
+function restoreVersion(v) {
+  if (docId() !== v.key) return;
+  $('historyDlg').close();
+  keepVersion(v.key, src().value, 'before an earlier one was restored');
+  setText(v.text, true);
+  saveDraftNow();
+  status('The earlier version is in the editor: Ctrl+Z takes it out again.');
 }
 
 // ---------------------------------------------------------------- the preview
@@ -3047,6 +3368,7 @@ async function mergeLatest() {
   const mine = src().value;
   const f = await rebaseOnLatest();
   if (!f) return;
+  keepVersion(draftKey(state.loc), mine, 'before it was merged with GitHub’s version');
   const r = applyMerge(base, mine, f.text, f.sha);
   saveDraftNow();
   $('commitError').hidden = true;
@@ -3080,6 +3402,7 @@ async function mergeDraft(draft) {
     base = blob.text;
   }
   drafts.resolve();
+  keepVersion(draftKey(loc), draft.text, 'before it was merged with GitHub’s version');
   applyMerge(base, draft.text, theirs.text, theirs.sha);
   saveDraftNow();
   draftWarning();
@@ -3266,7 +3589,10 @@ async function doFileAction() {
       }
     }
   } else {
-    forgetImages(draftKey(loc));
+    // a draft of a file deleted is not committed anywhere: it goes into the bin
+    const d = asStored(draft);
+    if (d) toBin(draftKey(loc), d, 'deleted with its file').catch(() => {}).finally(() => forgetImages(draftKey(loc)));
+    else forgetImages(draftKey(loc));
     store.set(K.recent, removeRecent(store.get(K.recent, []), loc));
     if (entry) state.tree.entries = state.tree.entries.filter((e) => e !== entry);
   }
@@ -3339,6 +3665,7 @@ async function openLocalFile(file) {
   const text = await file.text();
   if (state.loc) go(null);
   await routing;
+  keepVersion(K.scratch, src().value, `before ${file.name} was opened into it`);
   setText(text, true);
   saveDraftNow();
   status(`${file.name} is in the scratchpad now. Download it when done, or open a repository to commit it there.`);
@@ -3729,6 +4056,8 @@ export async function boot() {
     signOut();
   });
   $('keepAsk').addEventListener('click', askKeep);
+  $('historyOpen').addEventListener('click', openHistory);
+  $('historyBtn').addEventListener('click', openHistory);
 
   // repositories
   $('repoFilter').addEventListener('input', renderRepoList);
@@ -3854,4 +4183,5 @@ export async function boot() {
   showAccount();
   await route();
   updateStats();
+  setTimeout(() => pruneKept().catch(() => {}), 10000);
 }
