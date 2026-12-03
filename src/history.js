@@ -61,6 +61,20 @@ export function pruneVersions(entries, live, now) {
   return gone;
 }
 
+/**
+ * A file moved from the draft key `from` to `to`: its versions go with it, as its draft and
+ * images do. `entries` are the versions of both keys (`to` may have some, of a file that was
+ * at that path before); returns those to store again under `to` (`put`, same ids) and those
+ * to delete (`del`) so that `to` keeps its newest KEEP_VERSIONS. The bin is left alone: what
+ * was discarded at the old path is a record of that, and restoring it puts it back there.
+ */
+export function moveVersions(entries, from, to) {
+  if (from === to) return { put: [], del: [] };
+  const put = entries.filter((e) => e.key === from).map((e) => ({ ...e, key: to }));
+  const after = [...entries.filter((e) => e.key === to), ...put];
+  return { put, del: pruneVersions(after, null, 0) };
+}
+
 /** The bin's entries ({id, binned}) to delete: those in it for KEEP_GONE, and beyond MAX_BIN. */
 export function pruneBin(entries, now) {
   const list = [...entries].sort((a, b) => (b.binned - a.binned) || (b.id - a.id));

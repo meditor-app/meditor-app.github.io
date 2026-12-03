@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  shouldKeepVersion, pruneVersions, pruneBin, binExpires, parseDraftKey, draftKeyOf, describeKey, textSize,
+  shouldKeepVersion, pruneVersions, moveVersions, pruneBin, binExpires, parseDraftKey, draftKeyOf, describeKey, textSize,
   validRef, validPath, VERSION_EVERY, KEEP_VERSIONS, KEEP_GONE, MAX_BIN, DRAFT_PREFIX, SCRATCH_KEY,
 } from '../src/history.js';
 
@@ -104,4 +104,25 @@ test('draft keys are described for people', () => {
   assert.equal(textSize(''), '0 characters · 0 lines');
   assert.equal(textSize('a'), '1 character · 1 line');
   assert.equal(textSize('ab\ncd\n'), '6 characters · 3 lines');
+});
+
+test('the versions of a file moved go with it, and keep the dozen newest there', () => {
+  const A = draftKeyOf({ owner: 'o', name: 'r', ref: 'main', path: 'a.md' });
+  const Z = draftKeyOf({ owner: 'o', name: 'r', ref: 'main', path: 'docs/z.md' });
+  const now = 1e12;
+  const entries = [
+    ...Array.from({ length: 10 }, (_, i) => ({ id: i + 1, key: A, text: `a${i}`, at: now - i * VERSION_EVERY })),
+    // versions left at the new path by a file that was there before, older
+    ...Array.from({ length: 4 }, (_, i) => ({ id: 20 + i, key: Z, text: `z${i}`, at: now - (20 + i) * VERSION_EVERY })),
+  ];
+  const { put, del } = moveVersions(entries, A, Z);
+  assert.equal(put.length, 10);
+  assert.ok(put.every((e) => e.key === Z && e.id <= 10));
+  assert.equal(put[0].text, 'a0');
+  // 14 under the new key: the two oldest go
+  assert.deepEqual(del.sort((a, b) => a - b), [22, 23]);
+  // the entries handed in are not changed
+  assert.equal(entries[0].key, A);
+  assert.deepEqual(moveVersions(entries, A, A), { put: [], del: [] });
+  assert.deepEqual(moveVersions([], A, Z), { put: [], del: [] });
 });
