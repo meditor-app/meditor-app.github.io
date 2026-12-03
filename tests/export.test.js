@@ -15,7 +15,13 @@ test('exportCss: the rendered page\'s rules from app.css, light colours, dark on
     assert.ok(css.includes(s), `missing ${s}`);
   }
   const roots = [...css.matchAll(/:root \{([^}]*)\}/g)].map((m) => m[1]);
-  assert.equal(roots.length, 2, 'the light :root, and the dark one');
+  assert.equal(roots.length, 3, 'the light :root, the dark one, and the light one again for print');
+  // printing, as the editor prints the rendered page: light, decks landscape, documents portrait
+  assert.match(css, /@media print \{\s*:root \{ color-scheme: light; --paper: #dde4e9/);
+  assert.ok(css.lastIndexOf('@media print') > css.lastIndexOf('prefers-color-scheme'), 'print after the dark colours');
+  assert.match(css, /\.markdown-body \.jb-deck \{ page: deck;/);
+  assert.match(css, /@page deck \{ size: landscape;/);
+  assert.match(css, /@page article \{ size: portrait;/);
   assert.match(roots[0], /--paper: #dde4e9/);
   assert.match(roots[0], /--sans:/);
   assert.match(roots[0], /color-scheme: light dark/);

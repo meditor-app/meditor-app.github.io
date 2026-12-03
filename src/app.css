@@ -1240,5 +1240,14 @@ a.minor:hover { color: var(--accent); }
   .markdown-body .jb-frame:last-child { break-after: auto; }
   .markdown-body .jb-frame.jb-overflow { border-color: var(--rule); }
   .markdown-body .jb-frame.jb-overflow::after, .markdown-body .jb-sectionmark { display: none; }
+  /* a jimbeamer document (documentclass: article): the paper is the printed page itself, on
+     portrait pages with an article's margins (the named page "article", below), its text the
+     page's whole width; headings stay with what follows them, and a figure, theorem, block,
+     displayed formula or the title block is not split across pages where it fits on one */
+  .markdown-body .jb-doc { page: article; }
+  .markdown-body .jb-paper { max-width: none; margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; }
+  .markdown-body .jb-paper .jb-h { break-after: avoid; break-inside: avoid; }
+  .markdown-body .jb-paper :is(.jb-figure, .jb-block, .jb-theorem, .jb-math-display, .jb-columns, .jb-maketitle, .jb-abstract, .jb-fn) { break-inside: avoid; }
 }
 @page deck { size: landscape; margin: 10mm; }
+@page article { size: portrait; margin: 25mm 22mm; }

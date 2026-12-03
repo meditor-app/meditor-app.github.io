@@ -56,13 +56,20 @@ function pick(css, dark = false) {
   const out = [];
   for (const { prelude, body } of blocksOf(css)) {
     if (prelude.startsWith('@media')) {
-      if (!/prefers-color-scheme:\s*dark/.test(prelude)) continue; // the editor's layouts, print
+      // the dark colours, and printing; not the editor's layouts
+      if (!/prefers-color-scheme:\s*dark/.test(prelude) && !/^@media\s+print\s*$/.test(prelude)) continue;
       const inner = pick(body, true);
       if (inner.length) out.push(`${prelude} {\n${inner.map((r) => '  ' + r).join('\n')}\n}`);
       continue;
     }
+    // the shapes of the pages a deck and a jimbeamer document print on
+    if (/^@page\s+[\w-]+$/.test(prelude)) {
+      out.push(`${prelude} { ${tidy(body)} }`);
+      continue;
+    }
     if (prelude.startsWith('@')) continue;
-    if (prelude === ':root' || (dark && prelude === ':root:not([data-theme="light"])')) {
+    // (in print: the light colours, whatever the theme)
+    if (prelude === ':root' || (dark && (prelude === ':root:not([data-theme="light"])' || prelude === ':root:is([data-theme], :not([data-theme]))'))) {
       // the colours (and fonts), not the page's other settings
       const decls = body.split(';').map((d) => d.trim()).filter((d) => d.startsWith('--') || d.startsWith('color-scheme'));
       if (decls.length) out.push(`:root { ${decls.join('; ')} }`);
@@ -80,9 +87,8 @@ body { margin: 0; background: var(--plate); color: var(--ink); }
 .markdown-body { padding: 32px 24px 48px; }
 .markdown-body .anchor { display: none; }
 @media print {
-  .markdown-body { padding: 0; max-width: none; }
-  .markdown-body pre, .markdown-body table, .markdown-body img, .markdown-body figure, .markdown-body blockquote { break-inside: avoid; }
-  .markdown-body pre, .markdown-body pre code { white-space: pre-wrap; }
+  html, body { background: #fff; }
+  .markdown-body { padding: 0; }
 }`;
 
 /** The CSS of an exported page: app.css's rules for the rendered page, and a few of its own. */

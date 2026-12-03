@@ -4400,7 +4400,8 @@ async function exportHtml() {
       const to = parseFragment(href);
       return to ? githubUrl(to, to.path || '', to.path ? 'blob' : 'tree') : null;
     },
-    image: (src, path) => data.get(path ? `path:${path}` : src) || (src.startsWith('blob:') || src === PIXEL ? null : src),
+    // (a relative image left, as in the scratchpad, is one of this site's: its full address)
+    image: (src, path) => data.get(path ? `path:${path}` : src) || (src.startsWith('blob:') || src === PIXEL ? null : new URL(src, document.baseURI).href),
   });
   const html = standaloneHtml({ title: exportTitle(out.innerHTML, name.replace(/\.[^.]*$/, '')), body, css: exportCss(css) });
   const a = document.createElement('a');
