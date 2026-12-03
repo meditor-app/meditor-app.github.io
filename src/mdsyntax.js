@@ -16,9 +16,10 @@
 // jimbeamer's vim syntax file does (vim/syntax/jimbeamer.vim): the deck's and a slide's own
 // metadata blocks (`---` … `---` at the top, `===` … `---`), a heading's attribute list
 // (`{.fragile #id key=val}`), `@directive`s and `@end`, `@preamble` blocks, raw LaTeX — macros,
-// `\begin{env}` … `\end{env}`, maths in its four spellings — `\pausex`, `==highlight==`,
-// `[span]{.class}`, an image's `{width=…}`, lettered list markers (`(a)`, `ii)`) and `%`
-// comment lines; a single `~` is a tie there, not strikethrough. Its regions (an environment,
+// `\begin{env}` … `\end{env}`, maths in its four spellings — `\pausex`, `==highlight==` and
+// its green and red `=+=x==`, `=-=x==` (and levels, `=++=x==`, `===x==`), `[span]{.class}`, an
+// image's `{width=…}`, footnotes (`[^label]`, `[^label]:`), lettered list markers (`(a)`,
+// `ii)`) and `%` comment lines; a single `~` is a tie there, not strikethrough. Its regions (an environment,
 // display maths, a metadata block) are carried in the state like a fence, and end, as in vim,
 // at a heading or a fence too, so that one left open cannot run to the end of the deck.
 //
@@ -95,7 +96,10 @@ const VERBATIM_ENVS = new Set(['lstlisting', 'verbatim', 'Verbatim', 'alltt', 'm
 // and an overlay, \only<2->{…}
 const MACRO = /\\[A-Za-z@]+\*?(?:<[^>\n]*>)?(?:\[[^\]\n]*\])?(?:\{[^{}]*\})*/y;
 const PAUSE = /^\\(?:pausex|xpause|pause)(?![A-Za-z@])/;
-const HIGHLIGHT = /==(?![=\s])((?:[^=]|=(?!=))+?)(?<!\s)==(?!=)/y;
+// ==x==, =+=x== (green), =-=x== (red); a repeated sign is a higher level, and the plain one's
+// sign is '=' (===x==); not against a space, and a line of nothing but '=' is never one
+const HIGHLIGHT = /=(\++|-+|=*)=(?![=\s])((?:[^=]|=(?!=))+?)(?<!\s)==(?!=)/y;
+const FOOT_DEF = /^ {0,3}(\[\^[^\]\s]+\]:)/;
 
 /** The tokens of a line of a metadata block (YAML): keys, strings, comments. */
 function metaLine(line, slide) {
@@ -248,6 +252,14 @@ function deckLine(line, state) {
     return { tokens: out, state: st };
   }
   if (!state.para && /^===[ \t]*$/.test(line)) return { tokens: [[0, len, 'fm mk']], state: { ...st, jr: 'meta' } };
+  if ((m = line.match(FOOT_DEF))) {
+    // a footnote's definition: its label, then Markdown
+    const e = m[0].length;
+    out.push([e - m[1].length, e, 'ln mk']);
+    inline(line, e, len, '', out, st);
+    st.para = true;
+    return { tokens: out, state: st };
+  }
   if ((m = line.match(RE.jbBegin))) {
     latexTokens(line, 0, len, '', out);
     const name = m[2];
@@ -665,8 +677,10 @@ function inline(line, from, to, base, out, st) {
       const h = line[i - 1] !== '=' && line[i - 1] !== '\\' && HIGHLIGHT.exec(line);
       if (h && HIGHLIGHT.lastIndex <= to) {
         const e = HIGHLIGHT.lastIndex - 2;
-        emit(i, i + 2, 'mk');
-        inline(line, i + 2, e, cls('hl'), out, st);
+        const o = i + h[1].length + 2;
+        const hl = h[1][0] === '+' ? 'hl hl-plus' : h[1][0] === '-' ? 'hl hl-minus' : 'hl';
+        emit(i, o, 'mk');
+        inline(line, o, e, cls(hl), out, st);
         plain = e;
         emit(e, e + 2, 'mk');
         i = e + 2;
@@ -733,6 +747,12 @@ function inline(line, from, to, base, out, st) {
     if (c === '[' || (c === '!' && line[i + 1] === '[')) {
       const open = c === '!' ? i + 1 : i;
       const close = matching(line, open, to, '[', ']');
+      if (jb && c === '[' && line[i + 1] === '^' && close > i + 2 && !/\s/.test(line.slice(i + 2, close))) {
+        // a footnote's reference
+        emit(i, close + 1, 'ln');
+        i = close + 1;
+        continue;
+      }
       if (jb && c === '[' && close > 0 && line[close + 1] === '{') {
         // [text]{.macro}: a bracketed span
         const e = line.indexOf('}', close + 2);

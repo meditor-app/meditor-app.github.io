@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { renderDeck, parseMeta, deckLabels, asBool } from '../src/jimbeamer.js';
+import { renderDeck, parseMeta, deckLabels, asBool, aspectRatio, babelLanguage, highlightLevels, documentClass, jimbeamerOutline } from '../src/jimbeamer.js';
 import { isDeck, looksLikeDeck, isMarkdown, fileLanguage } from '../src/filetypes.js';
 import { brokenLinks } from '../src/linkassist.js';
 import { VECTORS } from './xss-vectors.js';
@@ -48,6 +48,10 @@ test('a deck: by .jimd, by a modeline, or by what only a deck has, outside fence
   assert.ok(isDeck('a.md', '```\nx\n```\n@end'));
   assert.ok(!isDeck('a.md', '````\nx\n```\n@end\n````'));
   assert.equal(looksLikeDeck(''), false);
+  // a document (documentclass: article) is told the same way: by what only jimbeamer has
+  assert.ok(isDeck('notes.md', '---\ndocumentclass: article\n---\n@abstract\nx\n@end abstract\n# A\n'));
+  assert.ok(isDeck('notes.jimd', '---\ndocumentclass: article\n---\n# A\n'));
+  assert.ok(!isDeck('paper.md', '---\ndocumentclass: article\n---\n# A\n\ntext\n'), 'pandoc reads that key too');
 });
 
 test('metadata: strings, lists, block scalars; comments taken out; flags read as jimbeamer does', () => {
@@ -211,8 +215,19 @@ test('directives: columns, blocks, theorem-likes, notes, overlays, anything else
   assert.equal(s.length, 2);
   assert.match(s[0].body, /<div class="jb-center" data-line="24"><p data-line="25">centred<\/p><\/div>/);
   assert.match(s[1].body, /after/);
-  // a --- in a directive is a rule, not a new frame
-  assert.equal(slides(renderDeck('# a\n@block x\none\n\n---\n\ntwo\n@end\n')).length, 1);
+  // a --- break starts a slide, closing what is open (jimbeamer 0.5); in a list item it is a rule
+  const broken = slides(renderDeck('# a\n@block x\none\n\n---\n\ntwo\n@end\n'));
+  assert.equal(broken.length, 2);
+  assert.match(broken[0].body, /<div class="jb-block jb-plainblock" data-line="1">.*<p data-line="2">one<\/p><\/div><\/div><\/div>/s);
+  assert.match(broken[1].body, /<p data-line="6">two<\/p>/);
+  assert.equal(slides(renderDeck('# a\n* item\n  @block T\n  a\n\n  ---\n\n  b\n  @end block\n')).length, 1);
+  assert.equal(slides(renderDeck('# a\n@block T\nheading\n---\nmore\n@end block\n')).length, 1, 'a setext underline is no break');
+  // @note and its kin: text on the line is where their content begins; [options] are LaTeX's
+  const cmd = renderDeck('# F\n@note remember **this**\nand more\n@end\n@alert mind the gap\n@end\n@only<2> later\n@end\n@note[item]\nx\n@end\n');
+  assert.match(cmd, /<div class="jb-note" data-line="1"><span class="jb-tag">note<\/span><p data-line="1">remember <strong>this<\/strong>\nand more<\/p><\/div>/);
+  assert.match(cmd, /<div class="jb-alert" data-line="4"><p data-line="4">mind the gap<\/p><\/div>/);
+  assert.match(cmd, /<div class="jb-overlay" data-line="6"><span class="jb-tag">only&lt;2&gt;<\/span><p data-line="6">later<\/p><\/div>/);
+  assert.match(cmd, /<div class="jb-note" data-line="8"><span class="jb-tag">note\[item\]<\/span><p data-line="9">x<\/p><\/div>/);
 });
 
 test('@if / @ifnot / @else and a slide\'s if: / ifnot: follow the metadata; what is left out is marked', () => {
@@ -257,7 +272,7 @@ test('jimbeamer\'s Markdown: highlight, spans, ties, strikethrough, quotes, dash
   assert.match(html, /<ol class="jb-ol-lower-alpha" data-line="7">\n<li data-line="7">first<\/li>\n<li data-line="8">second<\/li>/);
   assert.match(html, /<ol class="jb-ol-lower-roman" data-line="10" start="4">/);
   assert.match(html, /<ol class="jb-ol-upper-alpha" data-line="13" start="2">/);
-  assert.match(html, /<figure class="jb-figure" data-line="15"><img src="f.png" alt="A captioned figure" data-jb-width="40%"><figcaption>A captioned figure<\/figcaption><\/figure>/);
+  assert.match(html, /<figure class="jb-figure" data-line="15"><img src="f.png" alt="A captioned figure" data-jb-width="40%"><figcaption><span class="jb-figlabel">Figure:<\/span> A captioned figure<\/figcaption><\/figure>/);
   assert.match(html, /<img src="g.png" alt="" data-jb-height="\d+(\.\d+)?cqw" data-jb-width="23.44cqw"> image/);
   assert.doesNotMatch(html, /[\uE000\uE001]/);
 });
@@ -384,6 +399,330 @@ test('frame labels are anchors: a link to one is not broken', () => {
   assert.equal(brokenLinks(deck, 'talk.md', []).length, 3);
 });
 
+// ---- jimbeamer 0.5: highlights' colours and levels, footnotes, comments, aspect ratios, '!'
+// (the shapes of jimbeamer's tests/test_jimbeamer.py)
+
+test('highlights: =+= green, =-= red, a repeated sign the next level (bold), ===x== the plain one\'s', () => {
+  const body = (src, meta = '') => renderDeck(`${meta ? `---\n${meta}\n---\n` : ''}# S\n${src}`).replace(/[\s\S]*<div class="jb-framebody"><p data-line="\d+">|<\/p><\/div>[\s\S]*/g, '');
+  const blue = '<span class="jb-hl jb-c-blue">';
+  const green = '<span class="jb-hl jb-c-green">';
+  const red = '<span class="jb-hl jb-c-red">';
+  assert.equal(body('=+=good== ==b== =-=bad=='), `${green}good</span> ${blue}b</span> ${red}bad</span>`);
+  assert.equal(body('=+=**x**=='), `${green}<strong>x</strong></span>`);
+  assert.equal(body('**=-=x==**'), `<strong>${red}x</span></strong>`);
+  assert.equal(body('==+=x=='), `${blue}+=x</span>`, 'a sign only counts between the opening =s');
+  // the second level adds bold, and every level above is the second
+  for (const [src, out] of [['=++=x==', `${green}<strong>x</strong></span>`], ['=++++++=x==', `${green}<strong>x</strong></span>`],
+    ['=--=x==', `${red}<strong>x</strong></span>`], ['===x==', `${blue}<strong>x</strong></span>`],
+    ['====x==', `${blue}<strong>x</strong></span>`], ['===a\nb==', `${blue}<strong>a\nb</strong></span>`]]) {
+    assert.equal(body(src), out, src);
+  }
+  // left alone
+  for (const src of ['a =+= b ==', '`=+=x==`', '=+=unclosed', '=*=x==', '=+-=x==', '=-+=x==', 'a =++= b ==', 'a === b ==', '===x===']) {
+    assert.doesNotMatch(body(src), /jb-hl/, src);
+  }
+  // a line of nothing but = is a setext underline or a slide block, never a highlight
+  const s = slides(renderDeck('# S\n\nText\n=====\n\n===\ntitle: Block\n---\n\n===x==\n'));
+  assert.deepEqual(s.map((x) => x.title), ['S', 'Text', 'Block']);
+  assert.match(s[2].body, /<strong>x<\/strong>/);
+  // the keys name the macros level by level: commas (or a list) between levels, spaces nesting
+  assert.equal(body('=+=a== =++=b== =+++=c== =-=e==', 'highlight-plus: [hlgr, hldgr, alert textit]'),
+    `${green}a</span> <span class="jb-hl jb-c-darkgreen">b</span> <span class="jb-alert"><em>c</em></span> ${red}e</span>`);
+  assert.equal(body('=+=a== =++=b==', 'highlight-plus: hlgr, alert'), `${green}a</span> <span class="jb-alert">b</span>`);
+  assert.equal(body('=-=a== =--=b==', 'highlight-minus: alert'), '<span class="jb-alert">a</span> <span class="jb-alert">b</span>', 'one name serves every level');
+  assert.equal(body('==a==', 'highlight: hlrd'), `${red}a</span>`);
+  assert.deepEqual(highlightLevels(null, 'd'), [['d']]);
+  assert.deepEqual(highlightLevels(' , ', 'd'), [['d']]);
+  assert.deepEqual(highlightLevels(' x , y z ', 'd'), [['x'], ['y', 'z']]);
+  assert.deepEqual(highlightLevels(['x', 'y z'], 'd'), [['x'], ['y', 'z']]);
+});
+
+test('footnotes: at the foot of the slide, a mark the second time, set again on a later slide', () => {
+  const html = renderDeck([
+    '# One[^b]', // 0
+    'Symbolic execution[^king] explores every path[^two], again[^king].', // 1
+    '', // 2
+    '[^king]: J. C. King, *Symbolic execution*, 1976.', // 3
+    '', // 4
+    '    Its second paragraph is indented.', // 5
+    '[^two]: Second, on the next line.', // 6
+    '[^b]: In the heading.', // 7
+    '', // 8
+    '# Two', // 9
+    '@columns', // 10
+    '@column 0.5', // 11
+    'Again[^king], and [^nope].', // 12
+    '@end columns', // 13
+  ].join('\n'));
+  const s = slides(html);
+  assert.equal(s.length, 2);
+  const ref = (k, id) => `<sup class="jb-fnref"><a href="#user-content-jbfn-${id ?? k}">${k}</a></sup>`;
+  assert.match(s[0].body, new RegExp(`Symbolic execution${ref(1)} explores every path${ref(2)}, again${ref(1)}\\.`.replace(/[/]/g, '\\/')));
+  assert.match(s[0].body, /<div class="jb-footnotes"><div class="jb-fn" id="user-content-jbfn-1"><sup class="jb-fnmark">1<\/sup> <p>J. C. King, <em>Symbolic execution<\/em>, 1976.<\/p>\n<p>Its second paragraph is indented.<\/p><\/div><div class="jb-fn" id="user-content-jbfn-2"><sup class="jb-fnmark">2<\/sup> Second, on the next line.<\/div><\/div><div class="jb-footline">/);
+  // in a heading: left out (jimbeamer reports it), and its note is set at the next reference
+  assert.match(s[0].title, /^One<span class="jb-error jb-leftout"[^>]*>\[\^b\]<\/span>$/);
+  assert.doesNotMatch(html, /In the heading/);
+  // on a later slide the note is set again, under the next number; in a column too
+  assert.match(s[1].body, new RegExp(`Again${ref(3)}, and <span class="jb-error" title="footnote \\[\\^nope\\] has no definition[^"]*">\\[\\^nope\\]<\\/span>\\.`));
+  assert.match(s[1].body, /<div class="jb-fn" id="user-content-jbfn-3"><sup class="jb-fnmark">3<\/sup> <p>J. C. King/);
+  // a definition is no content: not above the first heading (no slide), not where it stands
+  assert.equal(slides(renderDeck('[^a]: Note.\n\n# A\n\nx[^a]\n')).length, 1);
+  assert.doesNotMatch(renderDeck('# A\n\nx\n\n[^a]: Note.\n'), /Note/);
+  // nor in code, or where Markdown is not read
+  assert.match(renderDeck('# A\n\n`x[^a]`\n\n```\n[^a]: kept\n```\n\n[^a]: Note.\n'), /<code>x\[\^a\]<\/code>[\s\S]*\[\^a\]: kept/);
+  // a slide left out sets no note, and counts none
+  const out = renderDeck('---\nhandout: true\n---\n===\ntitle: A\nif: !handout\n---\n\nx[^a]\n\n# B\n\ny[^a]\n\n[^a]: Note.\n');
+  assert.match(slides(out)[1].body, /y<sup class="jb-fnref"><a href="#user-content-jbfn-2">1<\/a><\/sup>/);
+});
+
+test('comments: an HTML comment opening a line goes, through its -->, and a list stays whole', () => {
+  for (const comment of ['<!-- note -->\n', '<!--\nnote\n-->\n', '<!-- note\n\n* not an item\n-->\n', '<!-- note\n```\n-->\n']) {
+    const html = renderDeck(`# S\n\n* one\n${comment}* two\n`);
+    assert.equal((html.match(/<ul/g) || []).length, 1, JSON.stringify(comment));
+    assert.doesNotMatch(html, /note|not an item/);
+  }
+  assert.doesNotMatch(renderDeck('# S\n\n<!-- a -->dropped\n\nkept\n'), /dropped/);
+  assert.match(renderDeck('# S\n\nbefore\n<!-- x -->\nafter\n'), /<p data-line="2">before\nafter<\/p>/);
+  // parking the first slide leaves no blank slide behind; an unclosed one runs to the end
+  assert.deepEqual(slides(renderDeck('<!--\n# Parked\n\n* p\n-->\n\n# A\n\nx\n')).map((x) => x.title), ['A']);
+  const open = renderDeck('# S\n\nkept\n\n<!-- open\n\n# T\n\ngone\n');
+  assert.match(open, /kept/);
+  assert.doesNotMatch(open, /gone|>T</);
+  // content where it is content
+  assert.match(renderDeck('# S\n\n```html\n<!-- kept -->\n```\n'), /&lt;!-- kept --&gt;/);
+  assert.match(renderDeck('# S\n\n\\begin{verbatim}\n<!-- kept -->\n\\end{verbatim}\n'), /&lt;!-- kept --&gt;/);
+});
+
+test('aspectratio as it is written: 169, 16:9, \'16/9\', 969 (YAML\'s base 60), 1.41:1; anything else is 4:3', () => {
+  for (const [written, out] of [['169', '169'], ['16:9', '169'], ['16:10', '1610'], ['4:3', '43'], ['20:13', '2013'], ['16/9', '169'],
+    ['1.41:1', '141'], ['141', '141'], [969, '169'], ['969', '169'], ['3:2', '32'], [43, '43']]) {
+    assert.equal(aspectRatio(written), out, String(written));
+  }
+  for (const bad of ['17:9', '', null, true, '0']) assert.equal(aspectRatio(bad), null, String(bad));
+  assert.match(renderDeck('---\naspectratio: 16:9\n---\n# a'), /class="jb-deck jb-ar-169 jb-fs-11" data-jb-ratio="1.7778"/);
+  assert.match(renderDeck("---\naspectratio: '16:10'\n---\n# a"), /jb-ar-1610 .*data-jb-ratio="1.6000"/);
+  assert.match(renderDeck('---\naspectratio: 17:9\n---\n# a'), /jb-ar-43 /);
+});
+
+test('lang: hyphenation and babel\'s words; @if !x and if: !x turn the question round', () => {
+  assert.equal(babelLanguage('cs'), 'czech');
+  assert.equal(babelLanguage('cs-CZ'), 'czech');
+  assert.equal(babelLanguage('czech'), 'czech');
+  assert.equal(babelLanguage('en_GB'), 'british');
+  assert.equal(babelLanguage('x1'), null);
+  const cs = renderDeck('---\nlang: czech\n---\n# P {.part}\n# F\n![Graf](g.png)\n');
+  assert.match(cs, /<div class="jb-deck jb-ar-43 jb-fs-11" lang="cs"/);
+  assert.match(cs, /<div class="jb-partname">Část I<\/div>/);
+  assert.match(cs, /<span class="jb-figlabel">Obrázek:<\/span> Graf/);
+  assert.doesNotMatch(renderDeck('# a'), /lang=/);
+  const deck = (h) => `---\nhandout: ${h}\n---\n# F\n@if !handout\nscreen\n@end\n@ifnot !handout\nprint\n@end\n\n===\ntitle: S\nif: !handout\n---\n\nx\n`;
+  const screen = renderDeck(deck('false'));
+  assert.match(screen, /<p data-line="5">screen<\/p>/);
+  assert.match(screen, /not in this build: @ifnot !handout/);
+  assert.doesNotMatch(screen, /jb-excluded/);
+  const print = renderDeck(deck('true'));
+  assert.match(print, /not in this build: @if !handout/);
+  assert.match(print, /<p data-line="8">print<\/p>/);
+  assert.match(print, /<section class="jb-frame jb-excluded" data-line="11"><div class="jb-tag jb-excluded-tag">not in this build \(if: !handout\)/);
+});
+
+// ---- documents: 'documentclass: article', one long page
+
+/** The headings of a rendered document: [{tag, cmd, line, num, title}] */
+function headings(html) {
+  return [...html.matchAll(/<(h\d) class="jb-h jb-(\w+)" data-line="(\d+)" id="[^"]*">([\s\S]*?)<\/\1>/g)].map(([, tag, cmd, line, inner]) => ({
+    tag, cmd, line: +line, num: (inner.match(/<span class="jb-(?:secnum|partname|chaptername)">([^<]*)<\/span>/) || [])[1] ?? '', title: text(inner.replace(/<span class="jb-(?:secnum|partname|chaptername)">[^<]*<\/span>/, '')),
+  }));
+}
+
+test('a document: documentclass other than beamer; headings are numbered sections, by level and class', () => {
+  assert.equal(documentClass({}), 'beamer');
+  assert.equal(documentClass({ documentclass: 'beamer' }), 'beamer');
+  assert.equal(documentClass({ documentclass: 'article' }), 'article');
+  const six = '# H1\n\n## H2\n\n### H3\n\n#### H4\n\n##### H5\n\n###### H6\n';
+  const article = renderDeck(`---\ndocumentclass: article\n---\n${six}`);
+  assert.match(article, /^<div class="jb-doc jb-fs-10"><div class="jb-paper" data-jb-measure="[\d.]+em">/);
+  assert.doesNotMatch(article, /jb-frame|jb-deck/);
+  assert.deepEqual(headings(article).map((h) => `${h.tag} ${h.cmd} ${h.num}`), ['h2 section 1', 'h3 subsection 1.1', 'h4 subsubsection 1.1.1', 'h5 paragraph ', 'h6 subparagraph ', 'h6 subparagraph ']);
+  const book = renderDeck(`---\ndocumentclass: book\n---\n${six}`);
+  assert.deepEqual(headings(book).map((h) => `${h.cmd} ${h.num}`), ['chapter Chapter 1', 'section 1.1', 'subsection 1.1.1', 'subsubsection ', 'paragraph ', 'subparagraph ']);
+  assert.deepEqual(headings(renderDeck('---\ndocumentclass: memoir\ntop-level: part\n---\n# A\n## B\n# C\n')).map((h) => `${h.cmd} ${h.num}`), ['part Part I', 'chapter Chapter 1', 'part Part II']);
+  assert.deepEqual(headings(renderDeck('---\ndocumentclass: book\ntop-level: \\section\n---\n# A\n')).map((h) => h.cmd), ['section']);
+  // numbering goes on, and resets below
+  assert.deepEqual(headings(renderDeck('---\ndocumentclass: article\n---\n# A\n## a\n## b\n# B\n## c\n')).map((h) => h.num), ['1', '1.1', '1.2', '2', '2.1']);
+  // attributes: a label, unnumbered, a level named outright; a frame option is ignored
+  const attrs = renderDeck('---\ndocumentclass: article\n---\n# Intro {#intro}\n# Thanks {.unnumbered}\n# Appendix {.part}\n## Proofs {.chapter #proofs .unnumbered}\n# Code {.fragile}\n# Label {label=lab}\n');
+  assert.deepEqual(headings(attrs).map((h) => `${h.cmd}|${h.num}|${h.title}`), ['section|1|Intro', 'section||Thanks', 'part|Part I|Appendix', 'chapter||Proofs', 'section|2|Code', 'section|3|Label']);
+  assert.match(attrs, /<h2 class="jb-h jb-section" data-line="3" id="user-content-intro">/);
+  assert.match(attrs, /id="user-content-proofs"/);
+  assert.match(attrs, /id="user-content-lab"/);
+  // setext headings are headings too; a --- break is a rule, not a slide; no slide level
+  const setext = renderDeck('---\ndocumentclass: article\n---\nTitle\n=====\n\ntext\n\nSub\n---\n\nmore\n\n---\n\nafter\n');
+  assert.deepEqual(headings(setext).map((h) => `${h.cmd} ${h.line} ${h.title}`), ['section 3 Title', 'subsection 8 Sub']);
+  assert.match(setext, /<hr data-line="13"[^>]*>/);
+  assert.match(setext, /<p data-line="15">after<\/p>/);
+});
+
+test('a document\'s title block, abstract and contents, as \\maketitle, @abstract and \\tableofcontents set them', () => {
+  const doc = [
+    '---', // 0
+    'documentclass: article', // 1
+    "title: 'Notes\\\\on Things'", // 2
+    'subtitle: On *things*', // 3
+    'author: [Someone, Someone Else]', // 4
+    'institute: [A University, Another]', // 5
+    'date: 3 December 2026', // 6
+    'toc: true', // 7
+    '---', // 8
+    '', // 9
+    '# Introduction', // 10
+    '', // 11
+    '@abstract', // 12
+    'An *abstract*, in the body.', // 13
+    '', // 14
+    '```', // 15
+    '@end abstract', // 16
+    '```', // 17
+    '% a comment', // 18
+    '@end abstract', // 19
+    '', // 20
+    '## Details {.unnumbered}', // 21
+    '## More', // 22
+    '@abstract', // 23
+    'a second one', // 24
+    '@end', // 25
+  ].join('\n');
+  const html = renderDeck(doc);
+  assert.match(html, /<div class="jb-maketitle" data-line="0"><div class="jb-title">Notes<br>on Things<\/div><div class="jb-subtitle">On <em>things<\/em><\/div><div class="jb-author"><span>Someone<\/span><span>Someone Else<\/span><\/div><div class="jb-institute"><span>A University<\/span><span>Another<\/span><\/div><div class="jb-date">3 December 2026<\/div><\/div>/);
+  // the abstract, lifted out to under the title from wherever it stands; a fence in it holds
+  assert.match(html, /<\/div>\n<div class="jb-abstract" data-line="12"><div class="jb-abstract-title">Abstract<\/div><p data-line="13">An <em>abstract<\/em>, in the body.<\/p>\n<pre[^>]*><code>@end abstract\n<\/code><\/pre><\/div>\n<div class="jb-doctoc">/);
+  assert.doesNotMatch(html, /a comment|a second one/);
+  // one abstract: a second is left out, and said so
+  assert.match(html, /<div class="jb-error jb-errorblock" data-line="23">a document has one &#39;@abstract&#39;|<div class="jb-error jb-errorblock" data-line="23">a document has one '@abstract'/);
+  // the contents: numbered headings, linking to them
+  assert.match(html, /<div class="jb-doctoc"><div class="jb-doctoc-title">Contents<\/div><ul><li class="jb-toc-section"><a href="#user-content-jb-sec-1"><span class="jb-secnum">1<\/span>Introduction<\/a><\/li><li class="jb-toc-subsection"><a href="#user-content-jb-sec-3"><span class="jb-secnum">1.1<\/span>More<\/a><\/li><\/ul><\/div>/);
+  // book has no abstract environment: a quotation stands in; no title: no title block
+  assert.match(renderDeck('---\ndocumentclass: book\n---\n@abstract\nx\n@end\n# A\n'), /<div class="jb-abstract jb-abstract-quote" data-line="3"><div class="jb-abstract-title">Abstract\.<\/div>/);
+  assert.doesNotMatch(renderDeck('---\ndocumentclass: article\n---\n# A\n'), /jb-maketitle|jb-doctoc/);
+  assert.doesNotMatch(renderDeck('---\ndocumentclass: article\ntitle: T\ntitlepage: false\n---\n# A\n'), /jb-maketitle/);
+  // abstract: in the metadata is not read, and said so; in a deck @abstract is a directive
+  assert.match(renderDeck('---\ndocumentclass: article\nabstract: x\n---\n# A\n'), /jb-errorblock" data-line="0">&#39;abstract:&#39;|jb-errorblock" data-line="0">'abstract:' in the metadata is not read/);
+  assert.match(renderDeck('# A\n@abstract\nx\n@end\n'), /<div class="jb-env" data-line="1"><span class="jb-tag">abstract<\/span><p data-line="2">x<\/p><\/div>/);
+  // an unclosed abstract ends at a heading
+  const unclosed = renderDeck('---\ndocumentclass: article\n---\n@abstract\nshort\n# A\nbody\n');
+  assert.match(unclosed, /jb-abstract" data-line="3">.*short.*<\/div>\n<h2 class="jb-h jb-section" data-line="5"/s);
+  // babel's words, by lang
+  const cs = renderDeck('---\ndocumentclass: book\nlang: cs\ntoc: true\n---\n@abstract\nx\n@end\n# A\n![Graf](g.png)\n');
+  assert.match(cs, /lang="cs"/);
+  assert.match(cs, /Abstrakt\./);
+  assert.match(cs, /Obsah/);
+  assert.match(cs, /<span class="jb-chaptername">Kapitola 1<\/span>/);
+  assert.match(cs, /Obrázek 1:/);
+});
+
+test('a document\'s body: one footnote per document, at the end; theorems and figures numbered; no pauses', () => {
+  const doc = [
+    '---', 'documentclass: article', '---', // 0-2
+    '# A', // 3
+    '', // 4
+    'x[^n] and [above](#a)', // 5
+    '', // 6
+    '@theorem Soundness', // 7
+    'Every path is feasible[^m].', // 8
+    '@end', // 9
+    '@lemma', // 10
+    'L.', // 11
+    '@end', // 12
+    '@proof', // 13
+    'P.', // 14
+    '@end', // 15
+    '', // 16
+    '\\pausex', // 17
+    '', // 18
+    '![A figure](f.png){width=0.3}', // 19
+    '', // 20
+    '# B {#a}', // 21
+    '', // 22
+    'y[^n] \\pause z', // 23
+    '', // 24
+    '@columns', // 25
+    '@column 0.5', // 26
+    'left', // 27
+    '@column 0.5', // 28
+    'right', // 29
+    '@end columns', // 30
+    '', // 31
+    '![Another](g.png)', // 32
+    '', // 33
+    '[^n]: Note.', // 34
+    '[^m]: Other.', // 35
+  ].join('\n');
+  const html = renderDeck(doc);
+  assert.match(html, /x<sup class="jb-fnref"><a href="#user-content-jbfn-1">1<\/a><\/sup> and <a href="#a">above<\/a>/);
+  assert.match(html, /y<sup class="jb-fnref"><a href="#user-content-jbfn-1">1<\/a><\/sup> {1,2}z/, 'a later reference is the first one\'s mark');
+  assert.match(html, /<section class="jb-footnotes"><div class="jb-fn" id="user-content-jbfn-1"><sup class="jb-fnmark">1<\/sup> Note.<\/div><div class="jb-fn" id="user-content-jbfn-2"><sup class="jb-fnmark">2<\/sup> Other.<\/div><\/section>\n<\/div><\/div>$/);
+  assert.match(html, /<div class="jb-blocktitle">Theorem 1 \(Soundness\)<\/div>/);
+  assert.match(html, /<div class="jb-blocktitle">Lemma 2<\/div>/);
+  assert.match(html, /<div class="jb-blocktitle">Proof\.<\/div>/);
+  assert.match(html, /<figcaption><span class="jb-figlabel">Figure 1:<\/span> A figure<\/figcaption>/);
+  assert.match(html, /<figcaption><span class="jb-figlabel">Figure 2:<\/span> Another<\/figcaption>/);
+  assert.doesNotMatch(html, /pause/);
+  assert.match(html, /<div class="jb-columns" data-line="25"><div class="jb-column" data-jb-width="50%" data-line="26">/);
+  assert.match(html, /<h2 class="jb-h jb-section" data-line="21" id="user-content-a"><span class="jb-secnum">2<\/span>B<\/h2>/);
+  // a footnote in a heading is left out, and not in the contents at all
+  const t = renderDeck('---\ndocumentclass: article\ntoc: true\n---\n# A[^n]\nx[^n]\n\n[^n]: N.\n');
+  assert.match(t, /<li class="jb-toc-section"><a href="#user-content-jb-sec-1"><span class="jb-secnum">1<\/span>A<\/a><\/li>/);
+  assert.match(t, /A<span class="jb-error jb-leftout"[^>]*>\[\^n\]<\/span><\/h2>/);
+  assert.match(t, /x<sup class="jb-fnref"><a href="#user-content-jbfn-1">1<\/a><\/sup>/);
+});
+
+test('a \'===\' slide block in a document is an error, shown where it stands; the rest is still drawn', () => {
+  for (const [block, named] of [['title: Why **it** grows\nlabel: g\n', " titled 'Why **it** grows'"], ['label: g\n', " labelled 'g'"], ['ifnot: notes\n', '']]) {
+    const html = renderDeck(`---\ndocumentclass: article\n---\n# A\n\n===\n${block}---\n\nafter\n`);
+    assert.match(html, new RegExp(`<div class="jb-error jb-errorblock" data-line="5">a (?:'|&#39;)===(?:'|&#39;) slide block${named.replace(/[*]/g, '\\*').replace(/'/g, "(?:'|&#39;)")} in a document: a document has no slides, and jimbeamer stops here and writes nothing\\. Write a heading instead\\.</div>`));
+    assert.match(html, /<p data-line="\d+">after<\/p>/);
+  }
+  // a block that names no key of a slide's is no block (a rule, and text)
+  assert.doesNotMatch(renderDeck('---\ndocumentclass: article\n---\n===\nfoo: bar\n---\n'), /jb-errorblock/);
+});
+
+test('a document: every heading and top-level block carries its source line; the page sizes by geometry', () => {
+  const doc = ['---', 'documentclass: article', 'title: T', '---', '', '# One', '', '* a', '* b', '', '@block x', 'in', '@end', '', '```', 'code', '```', '', '## Two', '', '1. x', '2. y', '', '- [ ] task'];
+  const html = renderDeck(doc.join('\n'));
+  const lines = [...html.matchAll(/data-line="(\d+)"/g)].map((m) => +m[1]);
+  assert.deepEqual([...new Set(lines)], [0, 5, 7, 8, 10, 11, 14, 18, 20, 21, 23]);
+  for (const l of lines) assert.ok(l === 0 || doc[l].trim(), `line ${l} is blank`);
+  const measure = (meta) => +renderDeck(`---\ndocumentclass: article\n${meta}\n---\n# a`).match(/data-jb-measure="([\d.]+)em"/)[1];
+  assert.equal(measure(''), 34.5);
+  assert.equal(measure('fontsize: 12pt'), 32.5);
+  assert.ok(Math.abs(measure('geometry: [a4paper, margin=2cm]') - 170 / 0.3515 / 10) < 0.1);
+  assert.match(renderDeck('---\ndocumentclass: article\n---\n![x](f.png){width=30mm}'), /data-jb-width="24.74cqw"/); // 30 mm of a 121 mm text
+});
+
+test('the outline (Ctrl+P, #): headings as jimbeamer reads them, without their attributes', () => {
+  const doc = '---\ndocumentclass: article\n---\n# Introduction {#intro}\n\n## Details[^n] {.unnumbered}\n\n```\n# not one\n```\n<!--\n# parked\n-->\n===\ntitle: A slide\n---\n\nText\n----\n\n# Appendix {.part}\n';
+  assert.deepEqual(jimbeamerOutline(doc), [
+    { text: 'Introduction', level: 1, line: 3, slug: 'intro' },
+    { text: 'Details', level: 2, line: 5, slug: '' },
+    { text: 'Text', level: 2, line: 17, slug: '' },
+    { text: 'Appendix', level: 1, line: 20, slug: '' },
+  ]);
+  const deck = '---\ntitle: T\n---\n# Part {.section}\n# First {#f .fragile}\nx\n\n===\ntitle: Second\n---\n\ny\n\n---\n\nuntitled\n# Sub {.subsection}\n# Third\n';
+  assert.deepEqual(jimbeamerOutline(deck), [
+    { text: 'Part', level: 1, line: 3, slug: '' },
+    { text: 'First', level: 2, line: 4, slug: 'f' },
+    { text: 'Second', level: 2, line: 7, slug: '' },
+    { text: 'Sub', level: 2, line: 16, slug: '' },
+    { text: 'Third', level: 3, line: 17, slug: '' },
+  ]);
+});
+
+test('a title or date shaped like a list item is still text: 3. prosince 2026', () => {
+  assert.match(renderDeck('---\ntitle: T\ndate: 3. prosince 2026\n---\n# a'), /<div class="jb-date">3\. prosince 2026<\/div>/);
+  assert.match(renderDeck('# 1) First'), /<div class="jb-frametitle">1\) First<\/div>/);
+  assert.match(renderDeck('# - dash'), /<div class="jb-frametitle">- dash<\/div>/);
+});
+
 // ---- safety
 
 const TAGS = new Set(('a b blockquote br code dd del div dl dt em figcaption figure h1 h2 h3 h4 h5 h6 hr i img input '
@@ -391,7 +730,7 @@ const TAGS = new Set(('a b blockquote br code dd del div dl dt em figcaption fig
   + 'ins kbd mark picture q rp rt ruby s samp small source strike summary details tfoot tt var wbr svg path').split(' '));
 const ATTRS = new Set(('abbr align alt border cite class colspan datetime dir height href hreflang id lang media '
   + 'name open rowspan scope span src srcset start summary title type valign width checked disabled reversed '
-  + 'viewbox d fill aria-hidden aria-label role data-line data-path rel target data-jb-width data-jb-height data-jb-ratio').split(' '));
+  + 'viewbox d fill aria-hidden aria-label role data-line data-path rel target data-jb-width data-jb-height data-jb-ratio data-jb-measure').split(' '));
 const TAG = /^<\/?([a-z][a-z0-9]*)((?:\s+[a-z-]+(?:="[^"<>]*")?)*)\s*\/?>/;
 const ATTR = /\s+([a-z-]+)(?:="([^"]*)")?/g;
 
@@ -442,6 +781,10 @@ const PLACES = [
   (v) => `# F\n![${v.replace(/\n/g, ' ')}](${v.replace(/[\s()]/g, '')}){width=${v.replace(/\s/g, '')}}`,
   (v) => `===\ntitle: ${v.replace(/\n/g, ' ')}\nlabel: ${v.replace(/\s/g, '')}\n---\nx`,
   (v) => `# F {#${v.replace(/[^\w-]/g, '')}}\n(a) ${v}`,
+  (v) => `# F\nx[^a] =+=${v.replace(/\n/g, ' ')}== ===${v.replace(/\n/g, ' ')}==\n\n[^a]: ${v.replace(/\n/g, ' ')}\n\n    ${v.replace(/\n/g, ' ')}`,
+  (v) => `# F\n[^${v.replace(/[\s\]]/g, '')}] @note ${v.replace(/\n/g, ' ')}\n@note ${v.replace(/\n/g, ' ')}\nx\n@end`,
+  (v) => `---\ndocumentclass: article\ntitle: '${v.replace(/'/g, "''").replace(/\n/g, ' ')}'\ninstitute: x\nlang: ${v.replace(/\s/g, '')}\ntoc: true\n---\n@abstract\n${v}\n@end\n# ${v.replace(/\n/g, ' ')} {#${v.replace(/[^\w-]/g, '')}}\n${v}[^a]\n\n===\ntitle: ${v.replace(/\n/g, ' ')}\n---\n\n[^a]: ${v.replace(/\n/g, ' ')}`,
+  (v) => `---\ndocumentclass: book\ngeometry: margin=${v.replace(/\s/g, '')}\n---\n# a\n![${v.replace(/\n/g, ' ')}](x.png){width=${v.replace(/\s/g, '')}}\n@theorem ${v.replace(/\n/g, ' ')}\nx\n@end`,
 ];
 
 test('neutralised: every XSS vector in every place a deck takes text', () => {
@@ -479,10 +822,18 @@ test('linear time: a long deck, and inputs built to make a careless scanner quad
     '==a '.repeat(n), '$a '.repeat(n), '[a]'.repeat(n), '[a'.repeat(n), '\\foo{'.repeat(n), '{'.repeat(n), '`a '.repeat(n),
     '~~a '.repeat(n), '"'.repeat(n), '-- '.repeat(n), '\\('.repeat(n), '@x\n'.repeat(n / 10), '\\begin{x}\n'.repeat(n / 10),
     '(a) x\n'.repeat(n / 10), '![a](b){'.repeat(n / 10), '\\textbf{\\emph{'.repeat(n / 10), '$\\frac{'.repeat(n / 10) + '$',
+    '=+=a '.repeat(n), '===a '.repeat(n), '[^a] '.repeat(n), '[^a]: x\n'.repeat(n / 10), '<!-- a\n'.repeat(n / 10),
   ]) {
     t = performance.now();
     renderDeck(`# F\n${evil}`);
+    renderDeck(`---\ndocumentclass: article\n---\n# F\n${evil}\n[^a]: x`);
     const took = performance.now() - t;
     assert.ok(took < 3000, `${JSON.stringify(evil.slice(0, 12))}… took ${took} ms`);
   }
+  // a long document
+  const doc = `---\ndocumentclass: article\ntoc: true\n---\n${Array.from({ length: 1500 }, (_, k) => frame(k).replace(/^# /, k % 3 ? '## ' : '# ')).join('\n')}`;
+  t = performance.now();
+  const out = renderDeck(doc);
+  assert.equal((out.match(/class="jb-h /g) || []).length, 1500);
+  assert.ok(performance.now() - t < 4000, `a 1,500-section document took ${performance.now() - t} ms`);
 });
