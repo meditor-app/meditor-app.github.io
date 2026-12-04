@@ -419,7 +419,7 @@ async function navigate(url) {
 }
 
 async function key(k, { ctrl = false } = {}) {
-  const map = { Enter: [13, 'Enter', '\r'], p: [80, 'KeyP', 'p'] };
+  const map = { Enter: [13, 'Enter', '\r'], p: [80, 'KeyP', 'p'], s: [83, 'KeyS', 's'] };
   const [code, phys, text] = map[k];
   const modifiers = ctrl ? 2 : 0;
   await cdp.send('Input.dispatchKeyEvent', { type: ctrl ? 'rawKeyDown' : 'keyDown', key: k, code: phys, windowsVirtualKeyCode: code, modifiers, ...(ctrl ? {} : { text }) });
@@ -431,6 +431,9 @@ async function typeInEditor(text, { replace = false } = {}) {
   await evaluate(`(() => { const t = document.getElementById('src'); t.focus(); ${replace ? 't.select()' : 't.setSelectionRange(t.value.length, t.value.length)'}; })()`);
   await cdp.send('Input.insertText', { text });
 }
+
+// the file the fake launch opens (a .jimd: a deck by its name alone)
+const LAUNCHED = '# A talk\n\nIts first slide.\n';
 
 const draftKey = (path) => `meditor:draft:${OWNER}/${REPO}@main:${path}`;
 
@@ -520,6 +523,31 @@ async function main() {
   // so the policy does not stop it)
   await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
     source: `addEventListener('securitypolicyviolation', (e) => console.error('CSP violation: ' + e.violatedDirective + ' ' + (e.blockedURI || '') + ' ' + (e.sourceFile || '') + ':' + e.lineNumber), true);`,
+  });
+  // on /?launch, the installed app launched with a file from the operating system: a fake
+  // launch queue hands the page a fake FileSystemFileHandle of talk.jimd, its "disk" in
+  // window.smokeDisk (what Chrome gives an app with manifest "file_handlers")
+  await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
+    source: `if (location.search === '?launch') {
+      const disk = window.smokeDisk = { text: ${JSON.stringify(LAUNCHED)}, lastModified: 1000, writes: 0, asked: 0 };
+      const handle = {
+        kind: 'file', name: 'talk.jimd',
+        getFile: async () => new File([disk.text], 'talk.jimd', { lastModified: disk.lastModified }),
+        queryPermission: async () => (disk.asked ? 'granted' : 'prompt'),
+        requestPermission: async () => { disk.asked++; return 'granted'; },
+        createWritable: async () => {
+          let buf = '';
+          return {
+            write: async (d) => { buf += d; },
+            close: async () => { disk.text = buf; disk.lastModified += 1000; disk.writes++; },
+            abort: async () => {},
+          };
+        },
+      };
+      Object.defineProperty(window, 'launchQueue', { configurable: true, value: {
+        setConsumer(fn) { setTimeout(() => fn({ targetURL: location.href, files: [handle] }), 0); },
+      } });
+    }`,
   });
 
   // 1 ----------------------------------------------------------------
@@ -665,6 +693,46 @@ async function main() {
     [text, selected] = await tab();
     assert(text === '| a   |   b |\n| --- | --: |\n| one |   2 |\n|     |     |\n' && selected === '', `after the second Tab: ${JSON.stringify(text)}`);
     await waitFor('the new row in the preview', `document.querySelectorAll('#preview tbody tr').length === 2`);
+  }, ['scratchpad']);
+
+  // 3d ---------------------------------------------------------------
+  await check('launched with a file: talk.jimd opens as a deck; Ctrl+S saves it back, asking first if it changed on disk', async () => {
+    await typeInEditor('Scratchpad text before the launch.\n', { replace: true });
+    await waitFor('the scratchpad to be stored', `(localStorage.getItem('meditor:scratch') || '').includes('before the launch')`);
+    await navigate(`${origin}/?launch`);
+    await waitFor('talk.jimd to open', `document.getElementById('src').value === ${JSON.stringify(LAUNCHED)} && document.getElementById('docPath').textContent.includes('talk.jimd')`);
+    assert(await evaluate('document.title') === 'talk.jimd — meditor', `the title is ${await evaluate('document.title')}`);
+    // the name makes it a deck, though its text has nothing of one
+    await waitFor('the deck renderer', `document.getElementById('renderer').value === 'jimbeamer'`);
+    await waitFor('the button to say save', `document.getElementById('commit').textContent === 'save' && !document.getElementById('commit').disabled && document.getElementById('dirty').hidden`);
+    // what the scratchpad held is kept as an earlier version
+    const kept = await waitFor('the scratchpad text kept as a version', `new Promise((ok) => {
+      const r = indexedDB.open('meditor');
+      r.onsuccess = () => {
+        const q = r.result.transaction('versions').objectStore('versions').getAll();
+        q.onsuccess = () => { r.result.close(); ok(q.result.some((v) => v.key === 'meditor:scratch' && v.text.includes('before the launch') && /talk\.jimd/.test(v.why))); };
+        q.onerror = () => ok(false);
+      };
+      r.onerror = () => ok(false);
+    })`);
+    assert(kept, 'no version');
+
+    await typeInEditor('\nSaved by the smoke test.\n');
+    await waitFor('the unsaved mark', `!document.getElementById('dirty').hidden`);
+    await key('s', { ctrl: true });
+    await waitFor('the file to be written', `smokeDisk.writes === 1 && document.getElementById('dirty').hidden`);
+    const disk = await evaluate('smokeDisk');
+    assert(disk.text === `${LAUNCHED}\nSaved by the smoke test.\n`, `the file holds ${JSON.stringify(disk.text)}`);
+    assert(disk.asked === 1, `permission to write was asked for ${disk.asked} times`);
+
+    // changed meanwhile by another program: asked before it is overwritten
+    await evaluate(`(() => { smokeDisk.text = 'Changed elsewhere.\\n'; smokeDisk.lastModified += 5000; })()`);
+    await typeInEditor('And more.\n');
+    await key('s', { ctrl: true });
+    await waitFor('the question', `!document.getElementById('banner').hidden && document.getElementById('banner').textContent.includes('changed on disk')`);
+    assert(await evaluate('smokeDisk.writes') === 1, 'written without asking');
+    await evaluate(`[...document.querySelectorAll('#banner button')].find((b) => b.textContent === 'overwrite it').click()`);
+    await waitFor('the file to be overwritten', `smokeDisk.writes === 2 && smokeDisk.text.endsWith('And more.\\n') && document.getElementById('dirty').hidden`);
   }, ['scratchpad']);
 
   // 4 ----------------------------------------------------------------

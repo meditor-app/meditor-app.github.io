@@ -21,6 +21,27 @@ test('the manifest is valid and its icons exist', () => {
   for (const i of m.icons) assert.ok(existsSync(new URL(i.src, root)), i.src);
 });
 
+test('the installed app opens Markdown files from the operating system', async () => {
+  const m = JSON.parse(read('manifest.webmanifest'));
+  const { LOCAL_TYPES, LOCAL_ACCEPT } = await import('../src/localfile.js');
+  assert.equal(m.file_handlers.length, 1);
+  const h = m.file_handlers[0];
+  // the action must lie within the app's scope (or Chrome ignores the handler)
+  const base = 'https://meditor-app.github.io/';
+  assert.ok(new URL(h.action, base).href.startsWith(new URL(m.scope, base).href), h.action);
+  // what the picker and the file input take, too
+  const want = Object.assign({}, ...LOCAL_TYPES.map((t) => t.accept));
+  assert.deepEqual(h.accept, want);
+  for (const [mime, exts] of Object.entries(h.accept)) {
+    assert.match(mime, /^[a-z]+\/[-+.a-z0-9]+$/, mime);
+    for (const e of exts) assert.match(e, /^\.[a-z0-9]+$/, e);
+  }
+  assert.ok(h.accept['text/markdown'].includes('.jimd'));
+  assert.equal(read('index.html').match(/id="localFile" accept="([^"]+)"/)[1], LOCAL_ACCEPT);
+  // a file opened while meditor is open goes to that window (ui.js, "local files")
+  assert.equal([m.launch_handler.client_mode].flat()[0], 'focus-existing');
+});
+
 test('Pages publishes everything the page refers to', () => {
   const wf = read('.github/workflows/pages.yml');
   for (const f of ['index.html', 'manifest.webmanifest', 'sw.js', 'icons', 'src', 'meditor']) assert.match(wf, new RegExp(`cp -r .*\\b${f.replace('.', '\\.')}\\b`));
