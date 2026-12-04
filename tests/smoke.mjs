@@ -802,16 +802,6 @@ async function main() {
     await evaluate(`[...document.querySelectorAll('#banner button')].find((b) => b.textContent === 'overwrite it').click()`);
     await waitFor('the file to be overwritten', `smokeDisk.writes === 2 && smokeDisk.text.endsWith('And more.\\n') && document.getElementById('dirty').hidden`);
 
-    // the open… dialog opens a file from this computer too (the picker faked: a handle of notes.md)
-    await evaluate(`window.showOpenFilePicker = async () => [{
-      kind: 'file', name: 'notes.md',
-      getFile: async () => new File(['# Notes from disk\\n'], 'notes.md', { lastModified: 1 }),
-      queryPermission: async () => 'granted', requestPermission: async () => 'granted',
-    }]`);
-    await evaluate(`document.getElementById('openRepo').click()`);
-    await waitFor('the open… dialog', `document.getElementById('repoDlg').open`);
-    await evaluate(`document.getElementById('repoLocal').click()`);
-    await waitFor('notes.md to open', `document.getElementById('src').value === '# Notes from disk\\n' && document.getElementById('docPath').textContent.includes('notes.md') && !document.getElementById('repoDlg').open`);
   }, ['scratchpad']);
 
   // 3e' --------------------------------------------------------------
@@ -910,6 +900,22 @@ async function main() {
       if (tab) await cdp.send('Target.closeTarget', { targetId: tab }).catch(() => {});
     }
   }, ['save as']);
+
+  // 3e'''' -----------------------------------------------------------
+  await check('the open… dialog opens a file from this computer too, which saves back', async () => {
+    // (the picker faked: a handle of opened.md on the smoke test's disk)
+    await evaluate(`smokeDisk.put('opened.md', '# Notes from disk\\n').then(() => {
+      window.showOpenFilePicker = async () => [await smokeDisk.file('opened.md')];
+    })`);
+    await evaluate(`document.getElementById('openRepo').click()`);
+    await waitFor('the open… dialog', `document.getElementById('repoDlg').open`);
+    await evaluate(`document.getElementById('repoLocal').click()`);
+    await waitFor('opened.md to open', `document.getElementById('src').value === '# Notes from disk\\n' && document.getElementById('docPath').textContent.includes('opened.md') && !document.getElementById('repoDlg').open && document.getElementById('commit').textContent === 'save'`);
+    await typeInEditor('Saved from the dialog’s file.\n');
+    await key('s', { ctrl: true });
+    await waitFor('opened.md to be written', `smokeDisk.read('opened.md').then((t) => t === '# Notes from disk\\nSaved from the dialog’s file.\\n')`);
+    await waitFor('opened.md kept', `${keptFile}.then((k) => k && k.name === 'opened.md')`);
+  }, ['scratchpad']);
 
   // 3f ---------------------------------------------------------------
   // The page left (into the back/forward cache) while its first open of IndexedDB was under way
