@@ -706,12 +706,18 @@ async function main() {
     await waitFor('the deck renderer', `document.getElementById('renderer').value === 'jimbeamer'`);
     await waitFor('the button to say save', `document.getElementById('commit').textContent === 'save' && !document.getElementById('commit').disabled && document.getElementById('dirty').hidden`);
     // what the scratchpad held is kept as an earlier version
+    // (never the first to open the database: an open with no version would create it empty, at
+    // version 1, and its connection would block the page's own upgrade to the real schema)
     const kept = await waitFor('the scratchpad text kept as a version', `new Promise((ok) => {
       const r = indexedDB.open('meditor');
+      r.onupgradeneeded = () => r.transaction.abort();
       r.onsuccess = () => {
-        const q = r.result.transaction('versions').objectStore('versions').getAll();
-        q.onsuccess = () => { r.result.close(); ok(q.result.some((v) => v.key === 'meditor:scratch' && v.text.includes('before the launch') && /talk\.jimd/.test(v.why))); };
-        q.onerror = () => ok(false);
+        const db = r.result;
+        try {
+          const q = db.transaction('versions').objectStore('versions').getAll();
+          q.onsuccess = () => { db.close(); ok(q.result.some((v) => v.key === 'meditor:scratch' && v.text.includes('before the launch') && /talk\.jimd/.test(v.why))); };
+          q.onerror = () => { db.close(); ok(false); };
+        } catch { db.close(); ok(false); }
       };
       r.onerror = () => ok(false);
     })`);
@@ -748,6 +754,7 @@ async function main() {
     const idb = await evaluate(`new Promise((ok) => {
       const t = setTimeout(() => ok('no answer in 5 s'), 5000);
       const r = indexedDB.open('meditor');
+      r.onupgradeneeded = () => r.transaction.abort(); // (the page creates it, not this)
       r.onsuccess = () => { clearTimeout(t); r.result.close(); ok('open'); };
       r.onerror = () => { clearTimeout(t); ok('error: ' + r.error); };
     })`);
