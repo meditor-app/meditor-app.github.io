@@ -1075,6 +1075,7 @@ function mtable(rows, { open = '', close = '', align = 'c', style, kind, label =
 
 /**
  * TeX maths as MathML: `<math>…</math>`, or `<math display="block">…</math>` with `display`.
+ * Its one child is <semantics>: the formula (an <mrow>), then the TeX in an <annotation>.
  * Lines (`\\`) outside an environment are gathered (centred), or aligned at their `&`.
  */
 export function texToMathML(tex, { display = false } = {}) {
@@ -1109,7 +1110,10 @@ export function texToMathML(tex, { display = false } = {}) {
     const aligned = rows.some((r) => r.length > 1);
     body = nodeXml(mtable(rows, { align: aligned ? 'rl' : 'c', style, kind: aligned ? 'aligned' : 'gathered' }), style);
   }
-  return display ? `<math display="block">${body}</math>` : `<math>${body}</math>`;
+  // the TeX goes along, unseen, as the standard says (and MathJax and KaTeX do): what copies
+  // the formula copies it too, and a paste (htmlmd.js) gets the TeX back
+  const sem = `<semantics><mrow>${body}</mrow><annotation encoding="application/x-tex">${esc(tex)}</annotation></semantics>`;
+  return display ? `<math display="block">${sem}</math>` : `<math>${sem}</math>`;
 }
 
 /** The names of every symbol, function and command known (for tests). */

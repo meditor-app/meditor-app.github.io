@@ -7,8 +7,10 @@
 // Markdown: headings, paragraphs, emphasis (also when only a style says bold, italic or
 // struck, as in Google Docs and Word), code spans and blocks (with the language their class
 // names), links, images, nested, ordered and task lists (Word's paragraph lists too), block
-// quotes, tables, rules and line breaks. Scripts, styles, comments, forms and Word's
-// conditional bits are dropped. Text is escaped so that it stays text.
+// quotes, tables, rules and line breaks, and maths (MathML, as `$…$` or `$$…$$`: its TeX from
+// the annotation that meditor's own, MathJax's, KaTeX's and Wikipedia's carry). Scripts,
+// styles, comments, forms and Word's conditional bits are dropped. Text is escaped so that it
+// stays text (but not TeX: maths is not Markdown).
 //
 // The result is never put into the page as HTML: it goes into the editor as text, and the
 // Markdown renderer (which sanitises) renders it like any other.
@@ -181,7 +183,7 @@ const hasClass = (node, re) => re.test(node.attrs?.class || '');
 function hasBlock(node, memo = new Map()) {
   if (typeof node === 'string') return false;
   if (memo.has(node)) return memo.get(node);
-  const r = node.children.some((c) => typeof c !== 'string' && !DROP.has(c.tag) && (BLOCK.has(c.tag) || hasBlock(c, memo)));
+  const r = node.children.some((c) => typeof c !== 'string' && (isDisplayMath(c) || (!DROP.has(c.tag) && (BLOCK.has(c.tag) || hasBlock(c, memo)))));
   memo.set(node, r);
   return r;
 }
@@ -222,7 +224,8 @@ const KEEP_OPEN = '\u0002';
 const KEEP_CLOSE = '\u0003';
 
 class Writer {
-  constructor() {
+  constructor(deck = false) {
+    this.deck = deck; // the paste goes into a jimbeamer deck
     this.kept = [];
     this.formatted = false; // anything beyond plain paragraphs
   }
@@ -265,7 +268,10 @@ class Writer {
       return this.esc(node.replace(/[\s\u00a0]+/g, ' '), ctx);
     }
     const tag = node.tag;
-    if (DROP.has(tag) || node.attrs['aria-hidden'] === 'true' || hasClass(node, /(?:^|\s)anchor(?:\s|$)/)) return '';
+    // (KaTeX's visual copy of a formula, beside its <math>, is aria-hidden and katex-html)
+    if (node.attrs['aria-hidden'] === 'true' || hasClass(node, /(?:^|\s)(?:anchor|katex-html)(?:\s|$)/)) return '';
+    if (tag === 'math') return this.math(node, ctx);
+    if (DROP.has(tag)) return '';
     const st = styled(node);
     if (st.ignore) return '';
     if (tag === 'br') return ctx.heading ? ' ' : BR;
@@ -301,6 +307,15 @@ class Writer {
     if (st.bold === false) sub.bold = sub.bold && !!ctx.bold;
     const inner = this.inline(node.children, sub);
     return marks ? this.wrap(inner, marks) : inner;
+  }
+
+  /** A formula, inline: `$tex$` (display maths too, where only a line may go). */
+  math(node, ctx) {
+    const tex = mathTex(node);
+    if (!tex) return '';
+    this.formatted = true;
+    const md = mathMarkdown(tex, false, this.deck);
+    return this.keep(ctx.table ? md.replace(/\|/g, '\\|') : md);
   }
 
   /** `inner` between the markers, with its edge spaces outside them ("** x**" is not bold). */
@@ -385,8 +400,17 @@ class Writer {
         out.push({ kind: 'list', md: this.wordList(items, ctx) });
         continue;
       }
+      if (typeof c !== 'string' && isDisplayMath(c)) {
+        flush();
+        const tex = mathTex(c);
+        if (tex) {
+          this.formatted = true;
+          out.push({ kind: 'math', md: this.keep(mathMarkdown(tex, true, this.deck)) });
+        }
+        continue;
+      }
       if (typeof c === 'string' || (!BLOCK.has(c.tag) && !hasBlock(c)) || DROP.has(c.tag)) {
-        if (typeof c === 'string' || !DROP.has(c.tag)) run.push(c);
+        if (typeof c === 'string' || !DROP.has(c.tag) || c.tag === 'math') run.push(c);
         continue;
       }
       flush();
@@ -399,7 +423,7 @@ class Writer {
   block(node, ctx) {
     const tag = node.tag;
     const st = styleOf(node);
-    if (node.attrs['aria-hidden'] === 'true') return [];
+    if (node.attrs['aria-hidden'] === 'true' || hasClass(node, /(?:^|\s)katex-html(?:\s|$)/)) return [];
     if (/^h[1-6]$/.test(tag)) {
       const t = this.para(this.inline(node.children, { ...ctx, line: true, heading: true }));
       if (!t) return [];
@@ -591,12 +615,76 @@ function ignoredText(n) {
 
 const textOf = (n) => (typeof n === 'string' ? n : n.children.map(textOf).join(''));
 
+// ---------------------------------------------------------------- maths
+
+const isDisplayMath = (n) => n.tag === 'math' && (n.attrs.display || '').toLowerCase() === 'block'
+  && n.attrs['aria-hidden'] !== 'true';
+
+const TEX_ENCODING = /^(?:application\/x-tex|text\/x-tex|tex|latex)$/i;
+
+/**
+ * The TeX of a <math>: its TeX annotation's (`<semantics>…<annotation
+ * encoding="application/x-tex">`), else, for MathML without one, its text.
+ */
+function mathTex(node) {
+  const find = (n) => {
+    for (const c of n.children) {
+      if (typeof c === 'string') continue;
+      if (c.tag === 'annotation' && TEX_ENCODING.test((c.attrs.encoding || '').trim())) return textOf(c);
+      const t = find(c);
+      if (t !== null) return t;
+    }
+    return null;
+  };
+  const tex = find(node);
+  if (tex !== null) return unwrapStyle(tex.trim());
+  const text = (n) => (typeof n === 'string' ? n : n.tag === 'annotation' || n.tag === 'annotation-xml' ? '' : n.children.map(text).join(''));
+  return text(node).replace(/\s+/g, ' ').trim();
+}
+
+/** Wikipedia's TeX is `{\displaystyle …}` (or \textstyle): the … */
+function unwrapStyle(tex) {
+  const m = tex.match(/^\{\\(?:display|text)style(?![a-zA-Z])\s*/);
+  if (!m || !tex.endsWith('}')) return tex;
+  let depth = 0;
+  for (let k = 0; k < tex.length; k++) {
+    const c = tex[k];
+    if (c === '\\') { k++; continue; }
+    if (c === '{') depth++;
+    else if (c === '}' && --depth === 0 && k < tex.length - 1) return tex; // {…}…{…}: not one group
+  }
+  return depth === 0 ? tex.slice(m[0].length, -1).trim() : tex;
+}
+
+/**
+ * TeX as Markdown maths: `$tex$` inline, `$$` lines around it for display. In Markdown, TeX that
+ * `$…$` cannot hold (a `$` in it, a `\` last) is `` $`…`$ `` (GitHub's other spelling), and
+ * display TeX with `$$` in it a math fence; a deck (jimbeamer) has `$…$` only. The TeX is
+ * not escaped: maths is not Markdown.
+ */
+export function mathMarkdown(tex, display = false, deck = false) {
+  tex = String(tex).replace(/\r\n?/g, '\n').trim();
+  if (display) {
+    tex = tex.replace(/\n[ \t]*(?=\n)/g, ''); // a blank line would end the maths
+    if (deck || !tex.includes('$$')) return `$$\n${tex}\n$$`;
+    const runs = tex.match(/^[ \t]*`{3,}/gm) || [];
+    const fence = '`'.repeat(Math.max(3, ...runs.map((r) => r.trim().length + 1)));
+    return `${fence}math\n${tex}\n${fence}`;
+  }
+  // on one line: TeX's comments (to the end of a line) go first
+  if (tex.includes('\n')) tex = tex.replace(/((?:^|[^\\])(?:\\\\)*)%.*$/gm, '$1').replace(/\s+/g, ' ').trim();
+  if (deck || !(tex.includes('$') || tex.endsWith('\\'))) return `$${tex}$`;
+  const ticks = '`'.repeat(Math.max(0, ...(tex.match(/`+/g) || []).map((r) => r.length)) + 1);
+  const pad = tex.startsWith('`') || tex.endsWith('`') ? ' ' : '';
+  return `$${ticks}${pad}${tex}${pad}${ticks}$`;
+}
+
 /**
  * `html` as Markdown, and whether it has formatting at all (if not, a plain paste does as
- * well): {markdown, formatted}.
+ * well): {markdown, formatted}. `deck`: for a jimbeamer deck (whose maths is `$…$` only).
  */
-export function convertHtml(html) {
-  const w = new Writer();
+export function convertHtml(html, { deck = false } = {}) {
+  const w = new Writer(deck);
   const root = parseHtml(html);
   const blocks = w.blocks(root.children, {});
   const md = w.restore(join(blocks));
@@ -613,12 +701,12 @@ const norm = (s) => s.replace(/\r\n?/g, '\n').replace(/[ \t\u00a0]+/g, ' ').repl
 
 /**
  * What to paste for a clipboard holding `html` and `plain`: the Markdown, or null when the
- * plain text does as well (the HTML is only text, or comes to the same).
+ * plain text does as well (the HTML is only text, or comes to the same). `opts`: convertHtml's.
  */
-export function markdownToPaste(html, plain = '') {
+export function markdownToPaste(html, plain = '', opts = {}) {
   if (!html || !/<[a-zA-Z]/.test(html)) return null;
   let r;
-  try { r = convertHtml(html); } catch { return null; }
+  try { r = convertHtml(html, opts); } catch { return null; }
   if (!r.formatted || !r.markdown) return null;
   if (norm(r.markdown) === norm(plain)) return null;
   return r.markdown;

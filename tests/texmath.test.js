@@ -6,14 +6,16 @@ import { assertLinear } from './timing.js';
 
 const inline = (tex) => texToMathML(tex);
 const display = (tex) => texToMathML(tex, { display: true });
-/** The MathML inside <math>. */
-const body = (tex, opts) => texToMathML(tex, opts).replace(/^<math[^>]*>|<\/math>$/g, '');
+/** The formula's MathML: inside <math><semantics><mrow>, without the TeX's <annotation>. */
+const body = (tex, opts) => texToMathML(tex, opts)
+  .replace(/^<math[^>]*><semantics><mrow>|<\/mrow><annotation encoding="application\/x-tex">[^<]*<\/annotation><\/semantics><\/math>$/g, '');
+const SEM = (x, tex) => `<semantics><mrow>${x}</mrow><annotation encoding="application/x-tex">${tex}</annotation></semantics>`;
 const REL = (op) => `<mo lspace="0.2778em" rspace="0.2778em">${op}</mo>`;
 const BIN = (op) => `<mo lspace="0.2222em" rspace="0.2222em">${op}</mo>`;
 
 test('letters, numbers, operators, with TeX\'s spacing', () => {
-  assert.equal(inline('x'), '<math><mi>x</mi></math>');
-  assert.equal(display('x'), '<math display="block"><mi>x</mi></math>');
+  assert.equal(inline('x'), `<math>${SEM('<mi>x</mi>', 'x')}</math>`);
+  assert.equal(display('x'), `<math display="block">${SEM('<mi>x</mi>', 'x')}</math>`);
   // a word is letters side by side, each italic, as in TeX
   assert.equal(body('ab'), '<mi>a</mi><mi>b</mi>');
   assert.equal(body('3.14 + 12'), `<mn>3.14</mn>${BIN('+')}<mn>12</mn>`);
@@ -211,8 +213,11 @@ test('escaped: no markup of the input\'s choosing, and only MathML of its own', 
   assert.equal(body('\\foo<script>'), `<mtext class="tex-unknown">\\foo</mtext>${REL('&lt;')}<mi>s</mi><mi>c</mi><mi>r</mi><mi>i</mi><mi>p</mi><mi>t</mi><mo lspace="0.2778em" rspace="0">&gt;</mo>`);
   assert.match(body('\\begin{<x>}y\\end{<x>}'), /\\begin\{&lt;x&gt;\}/);
   assert.match(body('\\unicode{60}'), /<mi>&lt;<\/mi>/);
-  const TAGS = new Set('math mi mn mo mtext mspace mrow msub msup msubsup munder mover munderover mfrac msqrt mroot mtable mtr mtd mphantom mpadded'.split(' '));
-  const ATTRS = new Set(('display lspace rspace stretchy largeop movablelimits fence symmetric minsize maxsize mathvariant accent accentunder '
+  // the TeX that goes along, unseen, is escaped too
+  assert.equal(inline('a<b & "c" </annotation><img src=x>'), `<math>${SEM(body('a<b & "c" </annotation><img src=x>'),
+    'a&lt;b &amp; &quot;c&quot; &lt;/annotation&gt;&lt;img src=x&gt;')}</math>`);
+  const TAGS = new Set('math mi mn mo mtext mspace mrow msub msup msubsup munder mover munderover mfrac msqrt mroot mtable mtr mtd mphantom mpadded semantics annotation'.split(' '));
+  const ATTRS = new Set(('encoding display lspace rspace stretchy largeop movablelimits fence symmetric minsize maxsize mathvariant accent accentunder '
     + 'linethickness displaystyle scriptlevel columnalign class width height depth').split(' '));
   const tricky = [...VECTORS, '\\text{<math><maction actiontype="statusline" xlink:href="javascript:__xss()">x</maction></math>}',
     '\\begin{array}{l"onclick="x} a \\end{array}', '\\hspace{1em" onclick="x}', '\\operatorname{<img src=x onerror=__xss()>}',
@@ -224,7 +229,8 @@ test('escaped: no markup of the input\'s choosing, and only MathML of its own', 
         assert.ok(TAGS.has(m[1]), `<${m[1]}> from ${v}`);
         for (const [, a, val] of m[2].matchAll(/\s([^\s=]+)="([^"]*)"/g)) {
           assert.ok(ATTRS.has(a), `${a} from ${v}`);
-          assert.match(val, /^[\w .-]*$/, `${a}="${val}" from ${v}`);
+          if (a === 'encoding') assert.equal(val, 'application/x-tex');
+          else assert.match(val, /^[\w .-]*$/, `${a}="${val}" from ${v}`);
         }
       }
       // every tag closed, in order

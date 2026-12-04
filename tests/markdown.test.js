@@ -144,7 +144,7 @@ test('inline math follows GitHub\'s rules for what counts as a delimiter', () =>
   // set as MathML (texmath.js), the TeX in the tooltip
   const m = (tex) => `<span class="math math-inline" title="$${escapeHtml(tex)}$">${texToMathML(tex)}</span>`;
   assert.equal(md('Euler: $e^{i\\pi} + 1 = 0$.'), `<p>Euler: ${m('e^{i\\pi} + 1 = 0')}.</p>`);
-  assert.match(md('Euler: $e^{i\\pi} + 1 = 0$.'), /<math><msup><mi>e<\/mi><mrow><mi>i<\/mi><mi>π<\/mi><\/mrow><\/msup><mo [^>]*>\+<\/mo><mn>1<\/mn><mo [^>]*>=<\/mo><mn>0<\/mn><\/math>/);
+  assert.match(md('Euler: $e^{i\\pi} + 1 = 0$.'), /<math><semantics><mrow><msup><mi>e<\/mi><mrow><mi>i<\/mi><mi>π<\/mi><\/mrow><\/msup><mo [^>]*>\+<\/mo><mn>1<\/mn><mo [^>]*>=<\/mo><mn>0<\/mn><\/mrow><annotation encoding="application\/x-tex">[^<]*<\/annotation><\/semantics><\/math>/);
   assert.equal(md('$$a$$ and $`b < c`$'), `<p>${m('a')} and ${m('b < c')}</p>`);
   assert.equal(md('$`a\\$b`$'), `<p>${m('a\\$b')}</p>`);
   // what stays prose
@@ -161,13 +161,13 @@ test('display math: $$ blocks and math fences, set apart', () => {
   const d = (tex, at = '') => `<div class="math math-display"${at} title="${escapeHtml(tex)}">${texToMathML(tex, { display: true })}</div>`;
   assert.equal(md('$$\n\\sum_i x_i < 1\n$$'), d('\\sum_i x_i < 1'));
   // the limits of a sum under it, in display
-  assert.match(md('$$\n\\sum_i x_i < 1\n$$'), /<math display="block"><munder><mo [^>]*largeop="true"[^>]*>∑<\/mo><mi>i<\/mi><\/munder>/);
+  assert.match(md('$$\n\\sum_i x_i < 1\n$$'), /<math display="block"><semantics><mrow><munder><mo [^>]*largeop="true"[^>]*>∑<\/mo><mi>i<\/mi><\/munder>/);
   assert.equal(md('```math\na^2 + b^2\n```'), d('a^2 + b^2'));
   assert.equal(md('$$\na\nb$$\n\nnext'), `${d('a\nb')}\n<p>next</p>`);
   assert.equal(md('> $$\n> x\n> $$'), `<blockquote>\n${d('x')}\n</blockquote>`);
   // unclosed, or broken by a blank line: a paragraph, as on GitHub
   assert.equal(md('$$\nx\n\ny'), '<p>$$\nx</p>\n<p>y</p>');
-  assert.match(renderMarkdown('$$\nx\n$$\n\ntext'), /^<div class="math math-display" data-line="0" title="x"><math display="block"><mi>x<\/mi><\/math><\/div>\n<p data-line="4">/);
+  assert.match(renderMarkdown('$$\nx\n$$\n\ntext'), /^<div class="math math-display" data-line="0" title="x"><math display="block"><semantics><mrow><mi>x<\/mi><\/mrow><annotation encoding="application\/x-tex">[^<]*<\/annotation><\/semantics><\/math><\/div>\n<p data-line="4">/);
 });
 
 test('Mermaid diagrams show their source and point to GitHub\'s renderer', () => {

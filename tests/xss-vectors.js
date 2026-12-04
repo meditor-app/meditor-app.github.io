@@ -119,8 +119,8 @@ export const VECTORS = [
 
 // The MathML the page writes itself (texmath.js): its tags and attributes.
 export const MATHML_TAGS = new Set(('math mi mn mo mtext mspace mrow msub msup msubsup munder mover munderover mfrac msqrt '
-  + 'mroot mtable mtr mtd mphantom mpadded').split(' '));
-export const MATHML_ATTRS = new Set(('display lspace rspace stretchy largeop movablelimits fence symmetric minsize maxsize '
+  + 'mroot mtable mtr mtd mphantom mpadded semantics annotation').split(' '));
+export const MATHML_ATTRS = new Set(('encoding display lspace rspace stretchy largeop movablelimits fence symmetric minsize maxsize '
   + 'mathvariant accent accentunder linethickness displaystyle scriptlevel columnalign class width height depth').split(' '));
 
 /**
@@ -137,7 +137,7 @@ export function withoutOwnMath(html) {
       if (!MATHML_TAGS.has(m[1])) wrong.push(`tag <${m[1]}> in maths`);
       for (const [, a, v] of m[2].matchAll(/\s([a-z-]+)="([^"]*)"/g)) {
         if (!MATHML_ATTRS.has(a)) wrong.push(`attribute ${a} in maths`);
-        if (!/^[\w .-]*$/.test(v)) wrong.push(`${a}="${v}" in maths`);
+        if (a === 'encoding' ? v !== 'application/x-tex' : !/^[\w .-]*$/.test(v)) wrong.push(`${a}="${v}" in maths`);
       }
     }
     return open;

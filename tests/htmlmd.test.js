@@ -120,6 +120,65 @@ test('dropped: scripts, styles, comments, forms, hidden anchors', () => {
   assert.equal(md('<h2><a class="anchor" aria-hidden="true" href="#x"><svg class="octicon"><path d="M0"/></svg></a>Heading</h2>'), '## Heading');
 });
 
+// ---------------------------------------------------------------- maths
+
+test('maths: MathML with a TeX annotation is $…$, or $$…$$ on lines of its own; the TeX unescaped', () => {
+  const ann = (tex, display = false) => `<math${display ? ' display="block"' : ''}><semantics><mrow><mi>x</mi></mrow>`
+    + `<annotation encoding="application/x-tex">${tex}</annotation></semantics></math>`;
+  // Markdown's characters in the TeX stay as they are; entities are decoded
+  assert.equal(md(`<p>Let ${ann('\\frac{a_1}{b} &lt; c*d*e [x](y) &lt;b&gt;')} be.</p>`), 'Let $\\frac{a_1}{b} < c*d*e [x](y) <b>$ be.');
+  assert.equal(md(`<p>a</p><div class="math math-display">${ann('\\sum_i x_i', true)}</div><p>b</p>`), 'a\n\n$$\n\\sum_i x_i\n$$\n\nb');
+  // a <math display="block"> on its own (what copying just the formula gives), in a paragraph's run, in a list
+  assert.equal(md(ann('x^2', true)), '$$\nx^2\n$$');
+  assert.equal(md(`<p>see ${ann('x', true)} here</p>`), 'see\n\n$$\nx\n$$\n\nhere');
+  assert.equal(md(`<ul><li>item ${ann('a \\\\\n\nb', true)}</li></ul>`), '- item\n\n  $$\n  a \\\\\n  b\n  $$');
+  // TeX that $…$ cannot hold: $`…`$, a math fence
+  assert.equal(md(`<p>${ann('\\text{$a$}')}</p>`), '$`\\text{$a$}`$');
+  assert.equal(md(`<p>${ann('x\\')}</p>`), '$`x\\`$');
+  assert.equal(md(ann('a$$b', true)), '```math\na$$b\n```');
+  // inline TeX on one line, its comments gone first
+  assert.equal(md(`<p>${ann('a + % note\n b')}</p>`), '$a + b$');
+  // in a table cell: pipes escaped, which the table takes out again
+  const table = md(`<table><tr><th>h</th></tr><tr><td>${ann('\\|x\\| | y')}</td></tr></table>`);
+  assert.equal(table, '| h              |\n| -------------- |\n| $\\\\|x\\\\| \\| y$ |');
+  assert.match(renderMarkdown(table), /<annotation encoding="application\/x-tex">\\\|x\\\| \| y<\/annotation>/);
+  // a deck (jimbeamer) has $…$ only
+  assert.equal(convertHtml(`<p>${ann('\\text{$a$}')}</p>`, { deck: true }).markdown, '$\\text{$a$}$');
+  // formatted, so pasted as Markdown
+  assert.equal(markdownToPaste(`<span>${ann('x^2')}</span>`, 'x\n2'), '$x^2$');
+});
+
+test('maths: what the preview shows comes back as the Markdown it was rendered from', () => {
+  for (const src of ['Euler: $e^{i\\pi} + 1 = 0$, and $a < b$.', 'Sum\n\n$$\n\\sum_{i=1}^{n} i = \\frac{n(n+1)}{2}\n$$',
+    '$$\n\\begin{aligned}\na &= b \\\\\nc &= d\n\\end{aligned}\n$$', 'Odd: $`\\text{$x$}`$ and $\\{x \\mid x > 0\\}$.']) {
+    assert.equal(md(renderMarkdown(src)), src);
+  }
+  // a math fence comes back as $$ lines
+  assert.equal(md(renderMarkdown('```math\nx^2\n```')), '$$\nx^2\n$$');
+});
+
+test('maths from elsewhere: KaTeX, MathJax, Wikipedia; MathML without TeX as its text', () => {
+  // KaTeX: the <math> (with the TeX) and an aria-hidden visual copy: the formula once
+  const katex = '<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>x</mi><mn>2</mn></msup></mrow>'
+    + '<annotation encoding="application/x-tex">x^2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="mord mathnormal">x</span>'
+    + '<span class="msupsub"><span class="mord mtight">2</span></span></span></span></span>';
+  assert.equal(md(`<p>is ${katex}.</p>`), 'is $x^2$.');
+  assert.equal(md(`<p>is ${katex.replace(' aria-hidden="true"', '')}.</p>`), 'is $x^2$.');
+  assert.equal(md(`<p>a</p><span class="katex-display">${katex.replace('<math ', '<math display="block" ')}</span>`), 'a\n\n$$\nx^2\n$$');
+  // Wikipedia: a hidden <math>, its TeX in {\displaystyle …}, and an aria-hidden image
+  assert.equal(md('<p>so <span class="mwe-math-element"><span class="mwe-math-mathml-inline" style="display: none;"><math><semantics><mrow><mi>x</mi></mrow>'
+    + '<annotation encoding="application/x-tex">{\\displaystyle x^{2}+y}</annotation></semantics></math></span>'
+    + '<img src="https://wikimedia.org/x.svg" class="mwe-math-fallback-image-inline" aria-hidden="true" alt="{\\displaystyle x^{2}}"></span> is</p>'), 'so $x^{2}+y$ is');
+  assert.equal(md('<p><math><semantics><mi>x</mi><annotation encoding="application/x-tex">{\\displaystyle a}{b}</annotation></semantics></math></p>'), '${\\displaystyle a}{b}$');
+  // MathJax 3's assistive MathML, without TeX: its text; its visual copy is aria-hidden
+  assert.equal(md('<p>x <mjx-container class="MathJax"><mjx-math aria-hidden="true"><mjx-mi>q</mjx-mi></mjx-math>'
+    + '<mjx-assistive-mml><math><mi>x</mi><mo>+</mo><mn>1</mn></math></mjx-assistive-mml></mjx-container> y</p>'), 'x $x+1$ y');
+  // other annotations are not TeX; an aria-hidden <math> is not there
+  assert.equal(md('<p><math><semantics><mi>y</mi><annotation encoding="text/plain">why</annotation><annotation-xml encoding="MathML-Content"><ci>z</ci></annotation-xml></semantics></math></p>'), '$y$');
+  assert.equal(md('<p>a <math aria-hidden="true"><mi>x</mi></math>b</p>'), 'a b');
+  assert.equal(md('<p>a <math></math>b</p>'), 'a b');
+});
+
 // ---------------------------------------------------------------- what clipboards hold
 
 test('a copy from a GitHub README', () => {
