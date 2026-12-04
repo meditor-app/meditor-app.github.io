@@ -89,8 +89,8 @@ test('draft keys are read back strictly', () => {
   assert.equal(validPath('.github/workflows/a.yml'), true);
 });
 
-test('the keys are those ui.js stores drafts under', () => {
-  const ui = readFileSync(new URL('../src/ui.js', import.meta.url), 'utf8');
+test('the keys are those the page stores drafts under', () => {
+  const ui = readFileSync(new URL('../src/ui/context.js', import.meta.url), 'utf8');
   assert.ok(ui.includes(`draft: '${DRAFT_PREFIX}'`));
   assert.ok(ui.includes(`scratch: '${SCRATCH_KEY}'`));
 });
