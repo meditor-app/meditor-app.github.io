@@ -10,9 +10,8 @@ import { proposeChange } from '../fork.js';
 import { referencedPaths, formatSize } from '../images.js';
 import { listDrafts, commitRows, commitMessage, baseProblem, commitList } from '../drafts.js';
 import { saveButton } from '../localfile.js';
-import {
-  auth, installUrl, openSignin, go, routing, notTextReason, when, showBanner, hideBanner, showDoc,
-} from '../ui.js';
+import { go, routing, notTextReason, when, showBanner, hideBanner, showDoc } from '../ui.js';
+import { auth, installUrl, openSignin } from './account.js';
 import { $, IS_MAC, store, drafts, state, toast, status, busy, draftWarning } from './context.js';
 import { draftKey, src, isDirty, local, localDirty } from './document.js';
 import { updateDirty } from './editor.js';
