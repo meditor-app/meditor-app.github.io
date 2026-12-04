@@ -14,6 +14,7 @@ const SHELL = [
   'src/ui.js',
   'src/ui/context.js',
   'src/ui/document.js',
+  'src/ui/findbar.js',
   'src/ui/highlighting.js',
   'src/ui/idb.js',
   'src/ui/paste.js',
