@@ -14,6 +14,7 @@ import {
 import {
   wrap, togglePrefix, orderedList, taskList, heading, link, codeBlock, table, rule, indent,
   continueList, toggleTask, countWords, indentUnit, newlineIndent, inCode, pasteLink, insertMarkdown,
+  isSubstitution,
 } from './edit.js';
 import { markdownToPaste, mathMarkdown } from './htmlmd.js';
 import { exportCss, exportTitle, exportBody, standaloneHtml, exportFileName } from './export.js';
@@ -623,9 +624,10 @@ function applyEdit(r) {
   ta.focus();
   ta.setSelectionRange(p, old.length - s);
   let ok = false;
+  ownEdit = true; // not a substitution, whatever the selection
   try {
     ok = ins ? document.execCommand('insertText', false, ins) : (p === old.length - s || document.execCommand('delete'));
-  } catch { ok = false; }
+  } catch { ok = false; } finally { ownEdit = false; }
   if (!ok || ta.value !== r.text) {
     ta.value = r.text;
   }
@@ -635,6 +637,71 @@ function applyEdit(r) {
 }
 
 const sel = () => ({ text: src().value, start: src().selectionStart, end: src().selectionEnd });
+
+// ---------------------------------------------------------------- autocorrect
+//
+// With *autocorrect* off, what is typed stays as typed: no smart quotes or dashes, no text
+// replacements, no autocorrection (macOS above all; the Markdown and LaTeX they corrupt).
+// The attributes stop what the browser honours them for (Chrome on macOS: all of it, through
+// autocorrect="off"); the rest is cancelled as it arrives (isSubstitution, edit.js). Spelling
+// is still underlined.
+
+let ownEdit = false; // applyEdit is editing
+const subst = {
+  on: true, // substitutions allowed (the browser's and system's default)
+  sel: [0, 0], // the selection last seen made by the user
+  picked: false, // the context menu was opened since the user last typed
+};
+
+function applySubstitution() {
+  const ta = src();
+  if (subst.on) {
+    ta.removeAttribute('autocorrect');
+    ta.removeAttribute('writingsuggestions');
+  } else {
+    ta.setAttribute('autocorrect', 'off');
+    ta.setAttribute('writingsuggestions', 'false');
+  }
+}
+
+function initSubstitution() {
+  const ta = src();
+  const seen = () => { subst.sel = [ta.selectionStart, ta.selectionEnd]; };
+  // what the user does to the selection; a substitution's selection comes with none of these
+  ta.addEventListener('keydown', () => { subst.picked = false; seen(); });
+  ta.addEventListener('input', seen);
+  ta.addEventListener('pointerup', seen);
+  ta.addEventListener('select', seen);
+  ta.addEventListener('focus', seen);
+  document.addEventListener('selectionchange', () => { if (document.activeElement === ta) seen(); });
+  ta.addEventListener('contextmenu', () => { subst.picked = true; });
+  ta.addEventListener('beforeinput', (e) => {
+    if (subst.on || ownEdit) return;
+    const [s, t] = [ta.selectionStart, ta.selectionEnd];
+    if (!isSubstitution({
+      inputType: e.inputType,
+      data: e.data,
+      composing: e.isComposing,
+      replaced: ta.value.slice(s, t),
+      chosen: s === subst.sel[0] && t === subst.sel[1],
+      picked: subst.picked,
+    })) return;
+    e.preventDefault();
+    // Chrome selected what it meant to replace, Safari may move the caret once it has given
+    // up: back to where the user left it
+    const [a, b] = subst.sel;
+    const value = ta.value;
+    ta.setSelectionRange(a, b);
+    setTimeout(() => {
+      if (ta.value === value && (ta.selectionStart !== a || ta.selectionEnd !== b)) ta.setSelectionRange(a, b);
+    });
+  });
+  $('substitute').addEventListener('change', (e) => {
+    subst.on = e.target.checked;
+    savePrefs();
+    applySubstitution();
+  });
+}
 
 const COMMANDS = {
   bold: (s) => wrap(s, '**', '**', 'bold text'),
@@ -4519,6 +4586,7 @@ function savePrefs() {
     deckRenderer: state.deckRenderer,
     sync: state.sync,
     highlight: hl.on,
+    substitute: subst.on,
     mdOnly: state.mdOnly,
     theme,
   });
@@ -4724,6 +4792,9 @@ export async function boot() {
   $('syncScroll').checked = state.sync;
   hl.on = prefs.highlight !== false;
   $('highlight').checked = hl.on;
+  subst.on = prefs.substitute !== false;
+  $('substitute').checked = subst.on;
+  applySubstitution();
   state.mdOnly = prefs.mdOnly === true;
   $('mdOnly').setAttribute('aria-pressed', String(state.mdOnly));
   state.wideView = ['edit', 'split', 'preview'].includes(prefs.view) ? prefs.view : 'split';
@@ -4777,6 +4848,7 @@ export async function boot() {
     savePrefs();
     drawSource();
   });
+  initSubstitution();
   initFind();
   initSuggest();
   initQuick();

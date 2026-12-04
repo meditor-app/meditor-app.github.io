@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   wrap, togglePrefix, orderedList, taskList, heading, link, table, indent, continueList, toggleTask, countWords,
-  indentUnit, newlineIndent, pasteLink,
+  indentUnit, newlineIndent, pasteLink, isSubstitution,
 } from '../src/edit.js';
 import { lineDiff } from '../src/diff.js';
 
@@ -226,4 +226,42 @@ test('line diff shows changes with context', () => {
     { op: ' ', line: 'e' }, { op: '…', line: '' },
   ]);
   assert.deepEqual(lineDiff('x', 'x'), [{ op: '…', line: '' }]);
+});
+
+test('isSubstitution: what Chrome on macOS substitutes (insertText over a selection nobody made) is stopped', () => {
+  // smart quotes and dashes, a text replacement, double space to full stop
+  assert.equal(isSubstitution({ inputType: 'insertText', data: '“', replaced: '"', chosen: false }), true);
+  assert.equal(isSubstitution({ inputType: 'insertText', data: '’', replaced: "'", chosen: false }), true);
+  assert.equal(isSubstitution({ inputType: 'insertText', data: '—', replaced: '--', chosen: false }), true);
+  assert.equal(isSubstitution({ inputType: 'insertText', data: 'On my way!', replaced: 'omw', chosen: false }), true);
+  assert.equal(isSubstitution({ inputType: 'insertText', data: '. ', replaced: '  ', chosen: false }), true);
+});
+
+test('isSubstitution: what the user types, pastes, drops, deletes or composes goes through', () => {
+  // typed at the caret, or over the user's own selection
+  assert.equal(isSubstitution({ inputType: 'insertText', data: '"', replaced: '' }), false);
+  assert.equal(isSubstitution({ inputType: 'insertText', data: '"', replaced: '', chosen: false }), false);
+  assert.equal(isSubstitution({ inputType: 'insertText', data: 'x', replaced: 'word', chosen: true }), false);
+  // Edit > Transformations > Make Upper Case, on the user's selection
+  assert.equal(isSubstitution({ inputType: 'insertText', data: 'WORD', replaced: 'word', chosen: true }), false);
+  for (const inputType of ['insertFromPaste', 'insertFromDrop', 'deleteContentBackward', 'insertLineBreak', 'historyUndo', 'insertFromDictation']) {
+    assert.equal(isSubstitution({ inputType, data: '“', replaced: '"', chosen: false }), false, inputType);
+  }
+  // an input method (Japanese, dead keys), even when it replaces text
+  assert.equal(isSubstitution({ inputType: 'insertText', data: '日本', replaced: 'nihon', chosen: false, composing: true }), false);
+  assert.equal(isSubstitution({ inputType: 'insertCompositionText', data: '日', replaced: 'n', chosen: false }), false);
+  assert.equal(isSubstitution({ inputType: 'insertReplacementText', data: 'x', composing: true }), false);
+  // press-and-hold "e", then "é": an accent on the letter just typed
+  assert.equal(isSubstitution({ inputType: 'insertText', data: 'é', replaced: 'e', chosen: false }), false);
+  assert.equal(isSubstitution({ inputType: 'insertText', data: 'é', replaced: 'e', chosen: false }), false);
+  // the same text again changes nothing
+  assert.equal(isSubstitution({ inputType: 'insertText', data: 'a', replaced: 'a', chosen: false }), false);
+});
+
+test('isSubstitution: insertReplacementText (Safari substitutions, autocorrect) only from the context menu', () => {
+  assert.equal(isSubstitution({ inputType: 'insertReplacementText', data: '“' }), true);
+  assert.equal(isSubstitution({ inputType: 'insertReplacementText', data: 'the', replaced: '' }), true);
+  assert.equal(isSubstitution({ inputType: 'insertReplacementText', data: null }), true);
+  // a spelling suggestion picked from the context menu
+  assert.equal(isSubstitution({ inputType: 'insertReplacementText', data: 'the', picked: true }), false);
 });

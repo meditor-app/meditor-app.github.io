@@ -667,6 +667,44 @@ async function main() {
     await waitFor('the new row in the preview', `document.querySelectorAll('#preview tbody tr').length === 2`);
   }, ['scratchpad']);
 
+  // 3d ---------------------------------------------------------------
+  await check('autocorrect: off, the attributes are set and substitutions are cancelled; typing still works', async () => {
+    await typeInEditor('say "', { replace: true });
+    // what Chrome on macOS does for a smart quote: select what was typed, insert over it
+    const substitute = (inputType, data) => evaluate(`(() => {
+      const t = document.getElementById('src');
+      const p = t.selectionEnd;
+      if (${JSON.stringify(inputType)} === 'insertText') t.setSelectionRange(p - 1, p);
+      const ev = new InputEvent('beforeinput', { inputType: ${JSON.stringify(inputType)}, data: ${JSON.stringify(data)}, bubbles: true, cancelable: true });
+      t.dispatchEvent(ev);
+      const r = [ev.defaultPrevented, t.selectionStart, t.selectionEnd];
+      t.setSelectionRange(p, p);
+      return r;
+    })()`);
+    const attrs = () => evaluate(`(() => { const t = document.getElementById('src'); return [t.getAttribute('autocorrect'), t.getAttribute('writingsuggestions')]; })()`);
+    let a = await attrs();
+    assert(a[0] === null && a[1] === null, `on, the attributes are ${a}`);
+    let r = await substitute('insertReplacementText', '“');
+    assert(!r[0], 'on, insertReplacementText was cancelled');
+    r = await substitute('insertText', '“');
+    assert(!r[0], 'on, a substitution was cancelled');
+    await evaluate(`document.getElementById('substitute').click()`);
+    a = await attrs();
+    assert(a[0] === 'off' && a[1] === 'false', `off, the attributes are ${a}`);
+    const prefs = await evaluate(`localStorage.getItem('meditor:prefs')`);
+    assert(JSON.parse(prefs || '{}').substitute === false, `the preference stored: ${prefs}`);
+    r = await substitute('insertReplacementText', '“');
+    assert(r[0], 'off, insertReplacementText went through');
+    r = await substitute('insertText', '“');
+    assert(r[0] && r[1] === 5 && r[2] === 5, `off, a substitution went through, or left the selection at ${r.slice(1)}`);
+    await cdp.send('Input.insertText', { text: 'hi"' });
+    const text = await evaluate(`document.getElementById('src').value`);
+    assert(text === 'say "hi"', `typed with autocorrect off: ${JSON.stringify(text)}`);
+    await evaluate(`document.getElementById('substitute').click()`);
+    a = await attrs();
+    assert(a[0] === null && a[1] === null, `on again, the attributes are ${a}`);
+  }, ['scratchpad']);
+
   // 4 ----------------------------------------------------------------
   await check('repository: open a file from the address, file list, preview, draft, Ctrl+P', async () => {
     // a fake sign-in, as auth.js stores a personal access token
