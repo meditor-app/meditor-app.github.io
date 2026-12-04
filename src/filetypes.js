@@ -26,7 +26,7 @@ export const isMarkdown = (path) => MARKDOWN_EXT.test(baseName(path));
 // that means nothing in Markdown and something in a deck, in the first 80 lines outside fenced
 // code (so that a document *about* the format is not taken for one): a line-opening
 // `@directive` or `@end`, a `===` line (a slide's own metadata), or `\pausex` / `\xpause`.
-// A jimbeamer document (`documentclass: article`, jimbeamer 0.5) is told the same way, its
+// A jimbeamer document (`documentclass: article`, jimbeamer 0.5 and later) is told the same way, its
 // `@abstract` being a directive; the vim files have no other rule for one, and pandoc reads
 // `documentclass:` too, so that key alone does not make a file jimbeamer's.
 

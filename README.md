@@ -106,7 +106,7 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   github.com shows (math and diagrams included) but costs one API request per pause in typing.
 - **jimbeamer decks and documents** — Markdown for LaTeX Beamer slides, or (with
   `documentclass: article`, `report`, `book`, …) for a LaTeX document, written for
-  [jimbeamer](https://github.com/ondrik/jimbeamer) (0.5) — are told by their name (`.jimd`),
+  [jimbeamer](https://github.com/ondrik/jimbeamer) (0.6) — are told by their name (`.jimd`),
   by the modeline `<!-- vim: set filetype=jimbeamer: -->`, or by what only jimbeamer has in
   the first 80 lines outside code: a line opening with an `@directive` or `@end` (a
   document's `@abstract` among them), a `===` line, a `\pausex` (as jimbeamer's own vim files
@@ -118,15 +118,17 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   (`aspectratio: 16:9` or `169`) and type size its metadata asks for: the title page, the
   outline, section slides, frame titles, blocks and theorems, columns, notes, footnotes at
   the foot of the slide, the branch of `@if` / `@ifnot` the metadata selects (the other one
-  dimmed), maths typeset as Markdown's is, and the common LaTeX macros and environments (tables,
-  lists, `align`). Everything is shown at once: `\pausex` and overlays (`@only<2->`) are
+  dimmed), maths typeset as Markdown's is, pipe tables ruled as booktabs rules them (across
+  the line, wrapping, when a row is wider than 72 characters), and the common LaTeX macros and
+  environments (tables, lists, `align`). Everything is shown at once: `\pausex` and overlays (`@only<2->`) are
   marked where they are, not played. A document is shown as Markdown is (the preview's
   colours, type and width; printed, on portrait pages), with what its class makes of it:
   `\maketitle`'s block, the `@abstract`, the contents (`toc: true`),
-  numbered sections (chapters in a book), numbered theorems and figures, columns one after
-  the other, footnotes at the end, and the words of its `lang:` ("Obsah", "Obrázek 1"). What
-  jimbeamer refuses or reports is marked where it is: a `===` slide block in a document (the
-  conversion would stop there), a footnote with no definition, one in a heading (left out).
+  numbered sections (chapters in a book), numbered theorems and figures, columns side by side,
+  `@note` as a box, footnotes at the end, and the words of its `lang:` ("Obsah", "Obrázek 1"). What
+  jimbeamer refuses or reports is marked where it is: a `===` slide block in a document, and
+  what only a slide means there (`\pause`, `\alert`, `@only`, an overlay such as `\item<2>`,
+  `\begin{frame}`; the conversion would stop at them, writing nothing), a footnote with no definition, one in a heading (left out).
   LaTeX it does not know (a macro of the deck's own, a `tikzpicture`) is shown as it is
   written; a slide whose content would not fit is marked. It approximates what
   `jimbeamer --pdf` makes — the PDF is the judge.
