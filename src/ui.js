@@ -3,8 +3,8 @@
 
 import { escapeHtml } from './markdown.js';
 import { GitHub, PLAIN_FORMAT } from './github.js';
-import { Auth, AUTH_KEY, credentialStore, keepSignIn, signInReturn } from './auth.js';
-import { GITHUB_APP, buildLabel } from './config.js';
+import { AUTH_KEY, keepSignIn } from './auth.js';
+import { buildLabel } from './config.js';
 import { parseFragment, formatFragment, githubUrl, basename } from './links.js';
 import { findShortcut, shortcutText, commandHeld, quickOpenShortcut } from './find.js';
 import { notTextKind, MAX_TEXT_BYTES } from './filetypes.js';
@@ -12,6 +12,10 @@ import { formatSize } from './images.js';
 import { newFileText } from './drafts.js';
 import { loadLocation, latest, NotTextError } from './nav.js';
 import { LOCAL_ACCEPT, localTitle, launchPick } from './localfile.js';
+import {
+  credStore, auth, useCredentials, signInWithToken, signInWithGitHub, finishSignIn, signOut, accountChanged,
+  showAccount, openSignin,
+} from './ui/account.js';
 import {
   backups, showBackupStatus, openBackupDialog, onBackupSwitch, setBackup, deleteOwnBackup, checkOtherDevices,
 } from './ui/backups.js';
@@ -35,7 +39,7 @@ import { find, openFind, step, initFind } from './ui/findbar.js';
 import { hl, drawSource, fitHl, scrollHl } from './ui/highlighting.js';
 import { lifecycle, closeIdb } from './ui/idb.js';
 import { initInstall } from './ui/install.js';
-import { saveDraftNow, showKeepState, askKeep, onStorage } from './ui/keepdrafts.js';
+import { saveDraftNow, askKeep, onStorage } from './ui/keepdrafts.js';
 import { dropLocal, syncLocal, openLocal, pickLocal, saveAs, saveLocal } from './ui/localfiles.js';
 import { menuFor, closeMenu, onMenuKey } from './ui/menus.js';
 import { mergeDraft } from './ui/merge.js';
@@ -44,160 +48,13 @@ import { renderPreview } from './ui/preview.js';
 import { onPreviewClick, onPreviewCopy, onPreviewDblClick } from './ui/previewevents.js';
 import { openQuick, initQuick } from './ui/quickswitch.js';
 import { rememberRecent, onRecentClick } from './ui/recent.js';
-import {
-  repoList, forgetRepos, refreshRepos, openRepoDialog, renderRepoList, openByUrl,
-} from './ui/repos.js';
+import { refreshRepos, openRepoDialog, renderRepoList, openByUrl } from './ui/repos.js';
 import { sync, syncFrom } from './ui/scrollsync.js';
 import { initSuggest } from './ui/suggest.js';
 import { renderTree, onTreeClick, renderBranches } from './ui/tree.js';
 import {
   setView, applyView, setFilesVisible, closeDrawer, savePrefs, initSplits, initViewport, initTheme,
 } from './ui/view.js';
-
-// ---------------------------------------------------------------- account
-
-const credStore = credentialStore(() => localStorage, () => sessionStorage);
-export const auth = new Auth(GITHUB_APP, credStore);
-export const installUrl = () => `https://github.com/apps/${GITHUB_APP.slug}/installations/new`;
-
-/** Whoever the stored credentials say, checked with GitHub. */
-async function useCredentials() {
-  const gh = new GitHub(auth);
-  state.user = await gh.user();
-  state.gh = gh;
-  // keep the cached repository list: it is checked against the user, and refreshed anyway
-  state.repos = null;
-  repoList.reposFresh = false;
-  showAccount();
-}
-
-async function signInWithToken(token, remember) {
-  const user = await new GitHub(token).user();
-  credStore.remember = remember;
-  auth.usePat(token);
-  state.gh = new GitHub(auth);
-  state.user = user;
-  forgetRepos();
-  showAccount();
-}
-
-async function signInWithGitHub() {
-  saveDraftNow();
-  const { url, pending } = await auth.begin(location.href);
-  sessionStorage.setItem(K.pending, JSON.stringify({ ...pending, hash: location.hash }));
-  location.assign(url);
-}
-
-/**
- * Back from github.com: either signed in (?code=…&state=…), or meditor was installed on more
- * repositories (?installation_id=…&setup_action=…). Returns where to go next.
- */
-async function finishSignIn() {
-  if (!signInReturn(location.search, null)) return;
-  let pending = null;
-  try { pending = JSON.parse(sessionStorage.getItem(K.pending) || 'null'); sessionStorage.removeItem(K.pending); } catch { /* none */ }
-  const back = signInReturn(location.search, pending);
-  // drop the query: the code is single-use and should not stay in the address or history
-  history.replaceState(null, '', location.pathname + (pending?.hash || location.hash));
-  if (back.kind === 'ignore') return; // an error that answers no sign-in of this tab
-  if (back.kind === 'error') {
-    toast(`GitHub did not sign you in: ${escapeHtml(back.message)}`, 8000);
-    return;
-  }
-  if (back.kind === 'code') {
-    let issued = false;
-    try {
-      credStore.remember = true;
-      await auth.complete(back.code, back.state, pending);
-      issued = true;
-      forgetRepos();
-      await useCredentials();
-      const inst = await state.gh.request('GET', '/user/installations?per_page=1').catch(() => null);
-      if (inst && inst.total_count === 0) {
-        toast(`Signed in as <b>${escapeHtml(state.user.login)}</b>. Now <a href="${escapeHtml(installUrl())}">choose the repositories</a> meditor may edit.`, 15000);
-      } else {
-        toast(`Signed in as <b>${escapeHtml(state.user.login)}</b>.`);
-      }
-    } catch (e) {
-      // A code GitHub would not take leaves things as they were. After it, an outage keeps the
-      // new token (boot tries the user check again); GitHub refusing it revokes it.
-      if (issued && !keepSignIn(e)) auth.signOut();
-      toast(escapeHtml(e.message), 8000);
-    }
-    return;
-  }
-  // setup_action=install|update: meditor can see a different set of repositories now
-  forgetRepos();
-  toast(auth.kind === 'app'
-    ? 'meditor can now see the repositories you chose. Open one with “open…”.'
-    : 'meditor is installed. Sign in with GitHub to use it.', 8000);
-}
-
-function signOut() {
-  const was = auth.signOut();
-  signedOut();
-  toast(was?.kind === 'pat'
-    ? 'Signed out. The token is forgotten by this browser; revoke it on GitHub if you no longer need it.'
-    : 'Signed out.');
-}
-
-function signedOut() {
-  state.gh = new GitHub(null);
-  state.user = null;
-  forgetRepos();
-  for (const url of state.images.values()) URL.revokeObjectURL(url);
-  state.images.clear();
-  showAccount();
-}
-
-/** Another tab signed out, or signed in as someone else: follow it. */
-async function accountChanged() {
-  const was = state.user;
-  signedOut(); // at once, so nothing is committed under the old name meanwhile
-  if (!auth.creds) {
-    if (was) toast('Signed out in another tab.');
-    return;
-  }
-  try {
-    await useCredentials();
-  } catch (e) {
-    if (keepSignIn(e)) state.gh = new GitHub(auth);
-  }
-}
-
-function showAccount() {
-  const b = $('account');
-  if (state.user) {
-    b.innerHTML = `<img src="${escapeHtml(state.user.avatar_url)}&amp;s=40" alt=""> <span class="login">${escapeHtml(state.user.login)}</span>`;
-    b.title = 'signed in to GitHub; click to sign out';
-  } else {
-    b.textContent = 'sign in';
-    b.title = 'sign in to GitHub';
-  }
-  updateCommitButton();
-  renderTree(); // whether files can be renamed or deleted
-  if (state.user) backups.kick();
-}
-
-export function openSignin() {
-  $('tokenInput').value = '';
-  $('signinError').hidden = true;
-  $('signout').hidden = !state.user;
-  const who = $('whoBox');
-  who.hidden = !state.user;
-  if (state.user) {
-    const how = auth.kind === 'app'
-      ? `with GitHub · <a href="${escapeHtml(installUrl())}" target="_blank" rel="noopener">choose repositories ↗</a>`
-      : 'with a personal access token';
-    who.innerHTML = `<img src="${escapeHtml(state.user.avatar_url)}&amp;s=56" alt=""><span>Signed in as <b>${escapeHtml(state.user.login)}</b> ${how}</span>`;
-  }
-  $('appBox').hidden = !auth.enabled || !!state.user;
-  $('installLink').href = installUrl();
-  $('patBox').open = !auth.enabled && !state.user;
-  $('patBox').hidden = !!state.user;
-  showKeepState();
-  $('signinDlg').showModal();
-}
 
 // ---------------------------------------------------------------- navigation
 
