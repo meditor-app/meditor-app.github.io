@@ -229,8 +229,15 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   that device is still in use, it writes its backup again when it next starts); or
   delete the ref yourself (`git push origin --delete refs/meditor/drafts/<id>`). GitHub may
   keep the commits until it collects them.
-- **Without a repository** the editor is a scratchpad kept in the browser; open a local file
-  into it and download the result.
+- **Without a repository** the editor is a scratchpad kept in the browser. *Open a local
+  file* (below the file list) opens a file from your computer into it, keeping what the
+  scratchpad held among its earlier versions; the file's name then names the document (a
+  `.jimd` file is shown as a jimbeamer deck). In Chrome and Edge, **save** (where *commit* is)
+  or Ctrl+S (⌘S) writes your changes back to the file, in its own line endings: the browser
+  asks once whether meditor may change it, and meditor asks before it overwrites a file that
+  another program changed meanwhile. A ● marks changes not saved yet, and closing the window
+  asks first. In other browsers, download the result. Opening a repository's file lets go of
+  the local file (your text stays in the scratchpad), and so does reloading the page.
 - The address names the open file (`#repo=owner/name&ref=main&path=README.md`), so it can be
   bookmarked or shared.
 
@@ -247,6 +254,33 @@ scratchpad, drafts and recent files work offline; opening and committing files n
 
 The installed app is the same site: it updates itself whenever it starts online, and shares
 the sign-in, drafts and recent files with the page in the same browser.
+
+### Opening files from your computer
+
+Installed with Chrome or Edge (desktop, version 102 or later), meditor is one of the apps
+that open Markdown files (`.md`, `.markdown`, `.mdx`, jimbeamer's `.jimd`) and text files
+(`.txt`). It is offered, not made the default: choose it when you want it.
+
+- **macOS**: `open -a meditor README.md` in a terminal, or in the Finder *Open With →
+  meditor* (*Get Info → Open with → Change All…* makes it the default for that kind).
+- **Windows**: *Open with → meditor* in the Explorer's context menu.
+- **Linux**: *Open With → meditor* in the file manager, or `xdg-open` once it is the
+  default for the type.
+
+The first time, Chrome asks whether meditor may open files of that kind (*Allow*; it
+remembers the answer), and the first save whether it may change the file. The file opens
+into the scratchpad, as *open a local file* does, and saves back with **save** or Ctrl+S
+(see *Without a repository* above). With meditor already open, the file goes to the open
+window (Chrome 110 and later; older ones open another window): if that window holds a
+local file with unsaved changes, meditor asks whether to save it first. Given several files
+at once, meditor opens the first and says so.
+
+An app installed before meditor handled files learns of it by itself: when the app starts,
+Chrome reads its manifest again (at most once a day, or after Chrome restarts), and applies
+the change once every meditor window is closed. So start meditor, close it, and the next
+time it is among the apps for Markdown files (`chrome://web-app-internals` shows the
+update). Reinstalling it does the same at once. Safari and Firefox do not let web apps
+open files from the system; there, use *open a local file*.
 
 ## Signing in
 
@@ -357,6 +391,7 @@ same files are what GitHub Pages serves.
 | `src/history.js` | when a draft's earlier version is kept, how long versions and the bin last; draft keys |
 | `src/transfer.js` | exporting the drafts to a file, and reading one back strictly |
 | `src/fork.js` | proposing a change through a fork: fork, branch, commit, pull request |
+| `src/localfile.js` | files from your computer: the kinds opened, saving back, a launch's files |
 | `src/ui.js` | everything on the page; the only module that touches the DOM |
 | `src/app.css` | the look, shared with [quedit](https://quantum.fit.vut.cz/quedit/) |
 | `manifest.webmanifest`, `sw.js` | installing as an app, and starting offline |
