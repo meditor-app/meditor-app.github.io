@@ -875,3 +875,20 @@ test('maths: relations side by side (::=, :=, <=) are one operator, as typed, sp
   assert.ok(html.includes(`<mi>a</mi>${rel('≔')}<mi>b</mi>`)); // spelt out, it is the one glyph
   assert.equal(html.match(/≔/g).length, 1);
 });
+
+test('maths environments as directives (@equation … @end equation) are display maths, numbered as LaTeX numbers them', () => {
+  const doc = (body) => renderDeck(`---\ndocumentclass: article\n---\n${body}`);
+  const html = doc('@equation\n\\int_x^y v(x) dt\n@end equation\n\n@align\na &= b \\\\\n&= c\n@end align\n\n\\begin{equation}\nE = mc^2\n\\end{equation}\n\n@equation\nx \\nonumber\n@end equation\n');
+  const displays = html.match(/<div[^>]*class="jb-math jb-math-display[^>]*>/g);
+  assert.equal(displays.length, 4);
+  assert.match(displays[0], /jb-numbered" data-line="3"/);
+  assert.doesNotMatch(html, /jb-tag">equation|<code class="jb-tex"[^>]*>\\int/);
+  assert.match(html, /<msubsup>|<munderover>/);
+  assert.match(html, /<mtable/);
+  assert.deepEqual([...html.matchAll(/jb-eqno">\((\d+)\)/g)].map((m) => m[1]), ['1', '2']);
+  // a deck numbers them too, across slides
+  const deck = renderDeck('# A\n\n@equation\nx\n@end equation\n\n# B\n\n@equation\ny\n@end equation\n');
+  assert.deepEqual([...deck.matchAll(/jb-eqno">\((\d+)\)/g)].map((m) => m[1]), ['1', '2']);
+  // the TeX is escaped, in the tooltip and the annotation
+  assert.doesNotMatch(doc('@equation\na < b & "c"\n@end equation\n'), /a < b|& "c"/);
+});
