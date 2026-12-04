@@ -3,27 +3,29 @@
 
 import { renderMarkdown, sanitizeHtml, escapeHtml, isExternalLink, ID_PREFIX } from './markdown.js';
 import {
-  GitHub, GitHubError, MARKDOWN_EXT, bytesToBase64, base64ToBytes, recordCommit, encodeFile, decodeFile, PLAIN_FORMAT,
+  GitHub, GitHubError, MARKDOWN_EXT, bytesToBase64, base64ToBytes, recordCommit, encodeFile, decodeFile,
+  PLAIN_FORMAT,
 } from './github.js';
 import { Auth, AUTH_KEY, credentialStore, keepSignIn, signInReturn } from './auth.js';
 import { GITHUB_APP, buildLabel } from './config.js';
 import {
-  parseFragment, formatFragment, parseGitHubUrl, splitRefPath, resolveRef, githubUrl, rawUrl,
-  dirname, basename, joinPath, addRecent, removeRecent, renameRecent, ago,
+  parseFragment, formatFragment, parseGitHubUrl, splitRefPath, resolveRef, githubUrl, rawUrl, dirname,
+  basename, joinPath, addRecent, removeRecent, renameRecent, ago,
 } from './links.js';
 import {
-  wrap, togglePrefix, orderedList, taskList, heading, link, codeBlock, table, rule, indent,
-  continueList, toggleTask, countWords, indentUnit, newlineIndent, inCode, pasteLink, insertMarkdown,
-  isSubstitution,
+  wrap, togglePrefix, orderedList, taskList, heading, link, codeBlock, table, rule, indent, continueList,
+  toggleTask, countWords, indentUnit, newlineIndent, inCode, pasteLink, insertMarkdown, isSubstitution,
 } from './edit.js';
 import { markdownToPaste, mathMarkdown } from './htmlmd.js';
 import { exportCss, exportTitle, exportBody, standaloneHtml, exportFileName } from './export.js';
-import { formatTable, nextCell, tableEnter, addRow, removeRow, addColumn, removeColumn, inTable } from './table.js';
+import {
+  formatTable, nextCell, tableEnter, addRow, removeRow, addColumn, removeColumn, inTable,
+} from './table.js';
 import { lineDiff, merge3, findConflicts, theirsLabel, draftLabel } from './diff.js';
 import {
-  findAll, matchFrom, matchBefore, replaceOne, replaceAll, escapeRegExp, MAX_MATCHES,
-  anchorAfter, findShortcut, findOptionKey, shortcutText, commandHeld, quickOpenShortcut,
-  findWordInLines, findWordInText, wordOrdinal,
+  findAll, matchFrom, matchBefore, replaceOne, replaceAll, escapeRegExp, MAX_MATCHES, anchorAfter,
+  findShortcut, findOptionKey, shortcutText, commandHeld, quickOpenShortcut, findWordInLines, findWordInText,
+  wordOrdinal,
 } from './find.js';
 import { retokenize, rangesByLine, lineHtml, syntaxFor } from './mdsyntax.js';
 import { isMarkdown, isDeck, notTextKind, fileLanguage, newFilePath, MAX_TEXT_BYTES } from './filetypes.js';
@@ -31,7 +33,7 @@ import { renderDeck, deckLabels, jimbeamerOutline } from './jimbeamer.js';
 import { proposeChange } from './fork.js';
 import { proposeImagePath, imageMarkdown, referencedPaths, formatSize } from './images.js';
 import {
-  Drafts, newFileText, listDrafts, commitRows, commitMessage, baseProblem, commitList, shouldAskPersist,
+  newFileText, listDrafts, commitRows, commitMessage, baseProblem, commitList, shouldAskPersist,
 } from './drafts.js';
 import { loadLocation, latest, NotTextError } from './nav.js';
 import {
@@ -44,29 +46,13 @@ import { suggest, brokenLinks, headingAnchors } from './linkassist.js';
 import { parseQuery, rankFiles, highlightHtml, outline, filterHeadings } from './quickopen.js';
 import { Backups, backupRef, backupPolicy, warningText } from './backup.js';
 import {
-  LOCAL_TYPES, LOCAL_ACCEPT, localTitle, saveButton, changedOnDisk, launchPick, asHint, restoreRule, suggestedName, saveOptions, noSaveBackText,
+  LOCAL_TYPES, LOCAL_ACCEPT, localTitle, saveButton, changedOnDisk, launchPick, asHint, restoreRule,
+  suggestedName, saveOptions, noSaveBackText,
 } from './localfile.js';
-
-const $ = (id) => document.getElementById(id);
-const IS_MAC = /mac|iphone|ipad/i.test(navigator.userAgentData?.platform || navigator.platform || '');
-/** What the shortcut functions of find.js look at in a key event. */
-const keyInfo = (e) => ({
-  key: e.key, code: e.code, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, shiftKey: e.shiftKey,
-  altGraph: !!e.getModifierState?.('AltGraph'),
-});
-const K = {
-  oldToken: 'meditor:token',
-  pending: 'meditor:signin',
-  scratch: 'meditor:scratch',
-  draft: 'meditor:draft:',
-  persist: 'meditor:persist',
-  panels: 'meditor:panels',
-  prefs: 'meditor:prefs',
-  recent: 'meditor:recent',
-  repos: 'meditor:repos',
-  local: 'meditor:local', // the scratchpad's file on this computer (localfile.js asHint)
-};
-const PIXEL = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
+import {
+  $, IS_MAC, keyInfo, K, PIXEL, store, onDraftStored, drafts, state, narrow, phone, toast, status, busy,
+  draftWarning, el,
+} from './ui/context.js';
 
 const WELCOME = `# Welcome to meditor
 
@@ -97,106 +83,12 @@ request.
 > \`Enter\` continues a list.
 `;
 
-const store = {
-  get(k, fallback = null) {
-    try { const v = localStorage.getItem(k); return v === null ? fallback : JSON.parse(v); } catch { return fallback; }
-  },
-  /** False when storage refused it (private mode, or full). */
-  set(k, v) {
-    try { localStorage.setItem(k, JSON.stringify(v)); } catch { return false; }
-    if (k.startsWith(K.draft)) draftStored(k);
-    return true;
-  },
-  del(k) {
-    try { localStorage.removeItem(k); } catch { /* ignore */ }
-    if (k.startsWith(K.draft)) draftStored(k);
-  },
-};
-/** A draft was stored or deleted, by this tab (its backup, if on, follows: see "backups"). */
-let draftStored = () => {};
-
 // The theme chosen with ◐ ('light' or 'dark'; null follows the system), kept in the prefs. It
 // is set the moment this module runs, before boot() and, as a rule, before the page is first
 // drawn (index.html loads main.js from <head>; the Content Security Policy allows no inline
 // script that could do it sooner). app.css makes native controls follow it (color-scheme).
 let theme = ((t) => (t === 'light' || t === 'dark' ? t : null))(store.get(K.prefs, {})?.theme);
 if (theme) document.documentElement.dataset.theme = theme;
-
-const drafts = new Drafts(store);
-
-const state = {
-  gh: new GitHub(null),
-  user: null,
-  repos: null,
-  repo: null, // slimRepo of the open repository
-  branches: [],
-  tree: null, // { truncated, entries }
-  open: new Set(), // expanded directories
-  loc: null, // { owner, name, ref, path } of the open file, or null for the scratchpad
-  doc: { base: '', sha: null, isNew: false },
-  renderer: 'local', // how Markdown is rendered: 'local', 'github' or 'jimbeamer' (slides, or a document)
-  deckRenderer: 'jimbeamer', // and a jimbeamer deck (each kind keeps the choice made for it)
-  view: 'split', // what is shown: edit, split or preview
-  wideView: 'split', // the view chosen on wider screens
-  phoneView: 'edit', // and on a phone, which shows one panel at a time
-  filesPref: true, // the file list shown beside the panels on wider screens
-  mdOnly: false, // the file list shows only the Markdown files
-  notText: new Map(), // repo path -> why it is not opened (binary, too large), found on opening
-  sync: true,
-  images: new Map(), // repo image path -> object URL (private repositories)
-  pending: new Map(), // pasted images of the open document, not committed yet (see loadPending)
-  loading: 0,
-};
-
-// The screen sizes at which the layout changes (app.css asks the same questions): narrow
-// screens show the file list as a drawer, phones one panel at a time.
-const narrow = matchMedia('(max-width: 900px), (max-height: 500px) and (max-width: 960px)');
-const phone = matchMedia('(max-width: 640px)');
-
-// ---------------------------------------------------------------- small helpers
-
-let toastTimer;
-/** A message for a moment; `action`: [label, fn], a button after it (an undo, say). */
-function toast(html, ms = 4000, action = null) {
-  const t = $('toast');
-  t.innerHTML = html;
-  if (action) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.textContent = action[0];
-    b.addEventListener('click', () => {
-      t.hidden = true;
-      action[1]();
-    });
-    t.append(' ', b);
-  }
-  t.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.hidden = true; }, ms);
-}
-
-function status(text, kind = '') {
-  const s = $('status');
-  s.textContent = text;
-  s.className = `status ${kind}`;
-}
-
-async function busy(label, fn) {
-  state.loading++;
-  status(label + '…');
-  try {
-    return await fn();
-  } catch (e) {
-    status(e.message || String(e), 'bad');
-    throw e;
-  } finally {
-    state.loading--;
-    if (!state.loading && $('status').textContent === label + '…') {
-      status('');
-      draftWarning(); // what is only in this tab, said again
-    }
-  }
-}
 
 /** The open document is Markdown (the scratchpad is): rendered beside its source, with the toolbar. */
 const isMdDoc = () => !state.loc || isMarkdown(state.loc.path);
@@ -915,25 +807,6 @@ async function askKeep() {
   store.set(K.persist, { at: Date.now(), app: installedApp() });
   await showKeepState();
   if (!ok) toast('The browser did not agree to keep them (Chrome decides by how much you use the site; installing meditor as an app helps).', 8000);
-}
-
-// Text that could not be stored stays in this tab; say so for as long as it is the case,
-// whichever document is open (the page also asks before it is closed).
-const DRAFT_WARN = {
-  full: () => 'This browser’s storage is full: your changes are not kept as a draft. Commit or download them before you leave.',
-  held: () => 'Your changes are not kept as a draft until you restore or discard the older one above.',
-  other: () => {
-    const names = [...drafts.memory.keys()].filter((k) => k !== drafts.key)
-      .map((k) => (k === K.scratch ? 'the scratchpad' : k.slice(k.indexOf(':', K.draft.length) + 1)));
-    return `Your changes to ${names.join(', ')} are only in this tab: they could not be kept as a draft. Open ${names.length > 1 ? 'them' : 'it'} again to commit or download them before you leave.`;
-  },
-};
-let draftWarned = '';
-function draftWarning() {
-  const why = drafts.unstored;
-  if (why) status((draftWarned = DRAFT_WARN[why]()), 'bad');
-  else if (draftWarned && $('status').textContent === draftWarned) status('');
-  if (!why) draftWarned = '';
 }
 
 /** Another tab stored a draft: show it in the file list, and offer it if it is of this document. */
@@ -2102,13 +1975,6 @@ async function pruneKept() {
   if (gone.length) await idbDo('readwrite', (s) => { for (const id of gone) s.delete(id); }, IDB.versions);
   const binned = pruneBin(await binEntries(), now);
   if (binned.length) await idbDo('readwrite', (s) => { for (const id of binned) s.delete(id); }, IDB.bin);
-}
-
-function el(tag, cls = '', text = '') {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text) e.textContent = text;
-  return e;
 }
 
 function tinyButton(label, fn, cls = '') {
@@ -3991,7 +3857,7 @@ const backups = new Backups({
   onStatus: () => showBackupStatus(),
   nav: navigator,
 });
-draftStored = (key) => backups.changedKey(key);
+onDraftStored((key) => backups.changedKey(key));
 
 /** The open repository's backups can be offered: signed in, and it can be pushed to. */
 const canBackUp = () => !!state.repo && !!state.user && state.repo.canPush;
