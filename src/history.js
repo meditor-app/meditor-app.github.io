@@ -1,5 +1,5 @@
 // Earlier versions of the drafts, and a bin for the discarded ones, so that a draft is not
-// lost to a slip: a discard, a merge, another tab's text taken over this one's. Pure; ui.js
+// lost to a slip: a discard, a merge, another tab's text taken over this one's. Pure; src/ui/
 // keeps both in IndexedDB (local storage, a few megabytes in all, holds only the drafts).
 //
 // A version is the stored draft as it was before a save replaced it, kept at most every five
@@ -10,7 +10,7 @@
 
 import { isOwner, isRepoName, isSafePath, isSafeRef } from './github.js';
 
-/** Where the drafts are kept in local storage (ui.js K.draft, K.scratch). */
+/** Where the drafts are kept in local storage (src/ui/context.js K.draft, K.scratch). */
 export const DRAFT_PREFIX = 'meditor:draft:';
 export const SCRATCH_KEY = 'meditor:scratch';
 

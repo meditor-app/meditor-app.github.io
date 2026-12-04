@@ -1,5 +1,5 @@
 // Exporting the rendered page as a web page of its own: one .html file, to send to someone who
-// does not use GitHub. Pure (no DOM), so it is tested headless; ui.js hands it the preview's
+// does not use GitHub. Pure (no DOM), so it is tested headless; src/ui/download.js hands it the preview's
 // HTML, app.css, and how to turn the editor's links and images into ones that work anywhere.
 //
 // The file has no scripts (its own policy forbids them, too), only the page's HTML (already

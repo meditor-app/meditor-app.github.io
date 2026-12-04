@@ -1,5 +1,5 @@
 // Find and replace in the source: where a query matches a text, and what replacing the
-// matches gives. Pure, so tested headless; the find bar in ui.js only shows the result.
+// matches gives. Pure, so tested headless; the find bar (src/ui/findbar.js) only shows the result.
 //
 // A query is plain text or a regular expression (JavaScript's), optionally matching case
 // and only whole words. Replacements in regular-expression mode may use $1, $<name>, $&

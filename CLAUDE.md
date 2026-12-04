@@ -15,8 +15,11 @@ after quedit (`~/quedit`), whose palette and panel layout it shares.
 - `node --test tests/*.test.js` must pass with **zero `node_modules`**. So must
   `node tests/smoke.mjs` (CI's `smoke` job): the site as pages.yml's copy step builds it, in
   headless Chrome, with GitHub's API faked.
-- **Only `ui.js` touches the DOM.** Rendering, API calls, auth, routing, edit commands and
-  diffing are pure modules with headless tests; so is the relay (`tests/relay.test.js`).
+- **Only `src/ui.js` and `src/ui/*.js` touch the DOM.** `ui.js` is `boot()`, which wires the
+  page's controls to the modules in `src/ui/`, one per part of the page (shared state and
+  helpers in `ui/context.js`; the open document in `ui/document.js`). Rendering, API calls,
+  auth, routing, edit commands and diffing are pure modules with headless tests; so is the
+  relay (`tests/relay.test.js`).
 - Raw HTML from documents (and from GitHub's renderer) goes through `sanitizeHtml` before it
   reaches `innerHTML`. It must check URLs *after* decoding entities, prefix ids and names with
   `user-content-`, and keep only GitHub's classes; `tests/sanitize.test.js` runs a corpus of

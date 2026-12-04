@@ -20,7 +20,7 @@ function storage() {
 let clock = 1000;
 const now = () => ++clock;
 
-// a tab: the drafts and the editor's text, as ui.js drives them
+// a tab: the drafts and the editor's text, as the page (src/ui/) drives them
 function tab(store) {
   const d = new Drafts(store, now);
   const t = {
@@ -180,7 +180,7 @@ test('when storage is full the text is reported unsaved and kept in memory', () 
   a.open(X, fileX);
   s.full = true;
   assert.deepEqual(a.type('big edit\n'), { action: 'set', ok: false });
-  assert.equal(a.d.pending, true); // ui.js asks before the page is left
+  assert.equal(a.d.pending, true); // the page asks before the page is left
   a.open('meditor:draft:o/r@main:Y.md', { base: 'y', sha: 'sy', isNew: false });
   const back = a.open(X, fileX);
   assert.equal(back.text, 'big edit\n');
@@ -215,7 +215,7 @@ test('commit, move and a newer base', () => {
   a.type('more\n');
   assert.equal(s.get(X).sha, 's2');
   const Z = 'meditor:draft:o/r@main:Z.md';
-  s.set(Z, s.get(X)); // ui.js moves the stored draft
+  s.set(Z, s.get(X)); // the page moves the stored draft
   s.del(X);
   a.d.rename(Z);
   a.type('more, moved\n');
@@ -236,7 +236,7 @@ test('text only in memory keeps the tab asking after another document is opened'
   a.type('big edit\n');
   assert.equal(a.d.unstored, 'full');
   a.open(Y, fileY);
-  assert.equal(a.d.pending, true); // ui.js asks before the page is left
+  assert.equal(a.d.pending, true); // the page asks before the page is left
   assert.equal(a.d.unstored, 'other'); // and keeps the warning up
   a.scratch();
   assert.equal(a.d.pending, true);

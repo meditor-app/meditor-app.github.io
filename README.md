@@ -433,7 +433,31 @@ same files are what GitHub Pages serves.
 | `src/transfer.js` | exporting the drafts to a file, and reading one back strictly |
 | `src/fork.js` | proposing a change through a fork: fork, branch, commit, pull request |
 | `src/localfile.js` | files from your computer: the kinds opened, saving back, a launch's files |
-| `src/ui.js` | everything on the page; the only module that touches the DOM |
+| `src/ui.js` | `boot()`: starts the page and wires its controls; with `src/ui/`, the only modules that touch the DOM |
+| `src/ui/context.js` | what the page's modules share: the state, local storage, the drafts, the status bar, toasts |
+| `src/ui/document.js` | the open document: which file it is, what it was opened as, its kind, name and draft key |
+| `src/ui/navigation.js` | the address: opening a repository's file or the scratchpad, showing it, the banner |
+| `src/ui/account.js` | signing in to GitHub and out |
+| `src/ui/repos.js` | the user's repositories in the open… dialog, a repository opened by its URL |
+| `src/ui/tree.js`, `src/ui/recent.js` | the file list and the branches; the recent files |
+| `src/ui/quickswitch.js` | the quick switcher (`Ctrl+P`) |
+| `src/ui/editor.js` | the editor: edits, what follows each, its keys, the toolbar's commands, autocorrect |
+| `src/ui/highlighting.js` | the source's colours and find marks |
+| `src/ui/findbar.js` | find and replace |
+| `src/ui/suggest.js`, `src/ui/brokenlinks.js` | link completion; the broken links' count |
+| `src/ui/paste.js` | pasting and dropping: images (kept with the draft), links, formatted text |
+| `src/ui/menus.js` | the small menu under a toolbar button |
+| `src/ui/preview.js`, `src/ui/previewevents.js` | rendering the preview; clicks, copies and double-clicks in it |
+| `src/ui/scrollsync.js` | where the source's lines are drawn: scroll sync, the caret kept in sight |
+| `src/ui/keepdrafts.js` | storing drafts as they are typed, persistent storage, other tabs' drafts |
+| `src/ui/drafthistory.js`, `src/ui/draftexport.js` | the drafts' earlier versions and the bin; their export and import |
+| `src/ui/idb.js` | the IndexedDB database (images, versions, the bin, the scratchpad's file) |
+| `src/ui/commit.js`, `src/ui/merge.js` | the commit dialog and committing; merging with GitHub's latest version |
+| `src/ui/backups.js` | backups of the drafts on GitHub, and other devices' drafts |
+| `src/ui/fileops.js` | renaming, moving, deleting files, and new ones |
+| `src/ui/download.js` | download, and export as a web page or print |
+| `src/ui/localfiles.js` | files on this computer, opened into the scratchpad and saved back |
+| `src/ui/view.js`, `src/ui/install.js` | the panels, their sizes, the theme; installing as an app |
 | `src/app.css` | the look, shared with [quedit](https://quantum.fit.vut.cz/quedit/) |
 | `manifest.webmanifest`, `sw.js` | installing as an app, and starting offline |
 | `icons/` | the logo (`icon.svg`) and its PNG renderings for app icons |

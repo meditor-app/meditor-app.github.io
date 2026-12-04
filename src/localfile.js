@@ -1,6 +1,6 @@
 // A file on the user's computer, opened into the scratchpad: from the operating system (the
-// installed app is a handler for Markdown files: manifest.webmanifest "file_handlers", ui.js
-// "local files"), or with "open a local file". With a FileSystemFileHandle (Chrome, Edge) the
+// installed app is a handler for Markdown files: manifest.webmanifest "file_handlers",
+// src/ui/localfiles.js), or with "open a local file". With a FileSystemFileHandle (Chrome, Edge) the
 // scratchpad's text can be saved back to the file; without one (the <input type=file> other
 // browsers have) only its name is known, and the text is downloaded.
 //
@@ -63,7 +63,7 @@ export function launchPick(files) {
 
 // ---------------------------------------------------------------- kept over a reload
 //
-// The scratchpad's file is kept for the next visit (ui.js "local files"): its handle, name,
+// The scratchpad's file is kept for the next visit (src/ui/localfiles.js): its handle, name,
 // format and `known` in IndexedDB (a record), and in local storage a small hint, {id, name,
 // at}, that other tabs see change ('storage' events) and that says, without opening the
 // database, whether there is a file to look for at all. `at` is the time of the scratchpad's

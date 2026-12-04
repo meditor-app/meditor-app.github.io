@@ -1,6 +1,6 @@
 // Drafts carried from one browser to another, or kept aside: one JSON file with every draft,
 // the scratchpad and the pasted images (base64), and never anything of the sign-in. Pure:
-// ui.js gathers what is stored, downloads the file, and applies what an import decides.
+// src/ui/draftexport.js gathers what is stored, downloads the file, and applies what an import decides.
 //
 // A file to import is untrusted input: it is read strictly (its size, every value's shape,
 // keys that must be draft keys meditor itself would write, nothing that could reach an
