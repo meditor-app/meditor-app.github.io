@@ -3,9 +3,9 @@
 
 import { retokenize, rangesByLine, lineHtml, syntaxFor } from '../mdsyntax.js';
 import { isDeck, fileLanguage } from '../filetypes.js';
-import { find } from '../ui.js';
 import { $, state } from './context.js';
 import { docName, src } from './document.js';
+import { find } from './findbar.js';
 
 // ---------------------------------------------------------------- highlighting
 //
