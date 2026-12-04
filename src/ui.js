@@ -1,7 +1,7 @@
 // The page: account, repository and file navigation, the editor, the preview, commits.
 // The only module that touches the DOM.
 
-import { renderMarkdown, sanitizeHtml, escapeHtml, isExternalLink, ID_PREFIX } from './markdown.js';
+import { escapeHtml } from './markdown.js';
 import {
   GitHub, GitHubError, MARKDOWN_EXT, bytesToBase64, base64ToBytes, recordCommit, encodeFile, decodeFile,
   PLAIN_FORMAT,
@@ -9,14 +9,13 @@ import {
 import { Auth, AUTH_KEY, credentialStore, keepSignIn, signInReturn } from './auth.js';
 import { GITHUB_APP, buildLabel } from './config.js';
 import {
-  parseFragment, formatFragment, parseGitHubUrl, splitRefPath, resolveRef, githubUrl, rawUrl, dirname,
-  basename, joinPath, addRecent, removeRecent, renameRecent, ago,
+  parseFragment, formatFragment, parseGitHubUrl, splitRefPath, githubUrl, dirname, basename, joinPath,
+  addRecent, removeRecent, renameRecent, ago,
 } from './links.js';
 import {
   wrap, togglePrefix, orderedList, taskList, heading, link, codeBlock, table, rule, indent, continueList,
-  toggleTask, countWords, indentUnit, newlineIndent, isSubstitution,
+  countWords, indentUnit, newlineIndent, isSubstitution,
 } from './edit.js';
-import { mathMarkdown } from './htmlmd.js';
 import { exportCss, exportTitle, exportBody, standaloneHtml, exportFileName } from './export.js';
 import {
   formatTable, nextCell, tableEnter, addRow, removeRow, addColumn, removeColumn, inTable,
@@ -24,11 +23,10 @@ import {
 import { lineDiff, merge3, findConflicts, theirsLabel, draftLabel } from './diff.js';
 import {
   findAll, matchFrom, matchBefore, replaceOne, replaceAll, escapeRegExp, MAX_MATCHES, anchorAfter,
-  findShortcut, findOptionKey, shortcutText, commandHeld, quickOpenShortcut, findWordInLines, findWordInText,
-  wordOrdinal,
+  findShortcut, findOptionKey, shortcutText, commandHeld, quickOpenShortcut,
 } from './find.js';
 import { isMarkdown, notTextKind, fileLanguage, newFilePath, MAX_TEXT_BYTES } from './filetypes.js';
-import { renderDeck, deckLabels, jimbeamerOutline } from './jimbeamer.js';
+import { deckLabels, jimbeamerOutline } from './jimbeamer.js';
 import { proposeChange } from './fork.js';
 import { referencedPaths, formatSize } from './images.js';
 import {
@@ -62,6 +60,8 @@ import {
   imageId, imagesOf, forgetImages, clearPending, pendingEntry, loadPending, imagesToCommit, paste, onPaste,
   onDragOver, onDrop, movePending,
 } from './ui/paste.js';
+import { renderPreview } from './ui/preview.js';
+import { onPreviewClick, onPreviewCopy, onPreviewDblClick } from './ui/previewevents.js';
 import {
   sync, mirror, prepareMirror, measureLines, syncFrom, caretBox, keepCaretInView,
 } from './ui/scrollsync.js';
@@ -345,13 +345,13 @@ function showFile(loc, file) {
   $('previewScroll').scrollTop = 0;
 }
 
-const notTextKey = (loc) => `${loc.owner}/${loc.name}@${loc.ref}:${loc.path}`;
+export const notTextKey = (loc) => `${loc.owner}/${loc.name}@${loc.ref}:${loc.path}`;
 
 /**
  * Why the file at `path` is not opened in the editor, or '' when it is: `found` is what
  * opening it found ('binary', 'encoding', 'large'), else its name and `size` tell.
  */
-function notTextReason(path, size, found) {
+export function notTextReason(path, size, found) {
   const name = basename(path);
   const kind = found || notTextKind(path, size);
   if (kind === 'binary') return `${name} is not a text file, so meditor does not edit it.`;
@@ -673,7 +673,7 @@ function onMenuKey(e) {
 }
 
 let draftTimer;
-let renderTimer;
+export let renderTimer;
 function onTextChanged() {
   sync.lineTops = null;
   if (find.open) searchText(false);
@@ -805,7 +805,7 @@ function updateDirty() {
   if (local && was !== $('dirty').hidden) updateCommitButton();
 }
 
-function updateStats() {
+export function updateStats() {
   const ta = src();
   const text = ta.value;
   const before = text.slice(0, ta.selectionStart);
@@ -1759,320 +1759,6 @@ async function doImport() {
   toast(failed.length
     ? `Imported ${n} of ${plan.put.length} drafts: this browser’s storage is full.${binned}`
     : `Imported ${n} draft${n === 1 ? '' : 's'}${plan.images.length ? ` and ${plan.images.length} image${plan.images.length === 1 ? '' : 's'}` : ''}.${binned}`, 10000);
-}
-
-// ---------------------------------------------------------------- the preview
-
-function resolveImage(url) {
-  const loc = state.loc;
-  if (!loc) return { src: url };
-  const r = resolveRef(url, loc);
-  if (r.kind !== 'repo') return { src: url };
-  if (state.pending.has(r.path)) return { src: state.pending.get(r.path).url };
-  if (state.repo && !state.repo.private) return { src: rawUrl(loc, r.path) };
-  const key = `${loc.owner}/${loc.name}@${loc.ref}:${r.path}`;
-  return { src: state.images.get(key) || PIXEL, path: r.path };
-}
-
-function resolveLink(url) {
-  const loc = state.loc;
-  if (!loc) return url;
-  const r = resolveRef(url, loc);
-  // above the repository's root: on github.com, never relative to the editor's page (#31)
-  if (r.kind === 'outside') return r.url;
-  if (r.kind !== 'repo') return url;
-  // Markdown, and other text files of the repository, open here; the rest on GitHub
-  if (MARKDOWN_EXT.test(r.path)) return formatFragment({ ...loc, path: r.path });
-  const entry = state.tree?.entries.find((e) => e.path === r.path && e.type === 'file');
-  if (entry && !notTextReason(r.path, entry.size, state.notText.get(notTextKey({ ...loc, path: r.path })))) {
-    return formatFragment({ ...loc, path: r.path });
-  }
-  const isDir = state.tree?.entries.some((e) => e.type === 'dir' && e.path === r.path) || url.endsWith('/') || r.path === '';
-  return githubUrl(loc, r.path, isDir ? 'tree' : 'blob') + (r.hash ? '#' + r.hash : '');
-}
-
-let renderSeq = 0;
-export async function renderPreview(now = false) {
-  clearTimeout(renderTimer);
-  const text = src().value;
-  const out = $('preview');
-  const seq = ++renderSeq;
-  if (!isMdDoc()) {
-    // nothing to render (and a repository's HTML is never shown as a page): the panel is hidden
-    out.replaceChildren();
-    out.dataset.rendered = '';
-    $('renderNote').textContent = '';
-    sync.previewBlocks = null;
-    return;
-  }
-  const by = renderer();
-  if ($('renderer').value !== by) $('renderer').value = by; // the document's kind may have changed
-  if (by === 'github') {
-    if (!now && text === out.dataset.rendered) return;
-    $('renderNote').textContent = 'rendering on GitHub…';
-    try {
-      const ctx = state.loc ? `${state.loc.owner}/${state.loc.name}` : undefined;
-      const html = await state.gh.renderMarkdown(text, ctx);
-      if (seq !== renderSeq) return;
-      out.innerHTML = sanitizeHtml(html);
-      fixRelative(out);
-      out.dataset.rendered = text;
-      const rate = state.gh.rate;
-      $('renderNote').textContent = rate ? `${rate.remaining} renders left this hour` : '';
-    } catch (e) {
-      if (seq !== renderSeq) return;
-      $('renderNote').textContent = '';
-      status(`GitHub could not render it: ${e.message}. Showing meditor's rendering.`, 'warn');
-      setRenderer(isDeckDoc() ? 'jimbeamer' : 'local');
-      $('renderer').value = renderer();
-      renderPreview(true);
-    }
-    return;
-  }
-  $('renderNote').textContent = '';
-  let html;
-  try {
-    html = by === 'jimbeamer' ? renderDeck(text, { resolveImage, resolveLink }) : renderMarkdown(text, { resolveImage, resolveLink });
-  } catch (e) {
-    // a renderer bug must not leave a stale preview looking current
-    status(`meditor could not render this: ${e.message}`, 'warn');
-    return;
-  }
-  out.innerHTML = html;
-  out.dataset.rendered = text;
-  for (const box of out.querySelectorAll('input.task-list-item-checkbox[data-line]')) box.disabled = false;
-  for (const img of out.querySelectorAll('img')) img.addEventListener('error', () => img.classList.add('missing'), { once: true });
-  fixRelative(out);
-  sync.previewBlocks = null;
-  if (by === 'jimbeamer') sizeSlides(out);
-}
-
-// The sizes a deck asks for (an image's width, a column's) come as data-jb-width / -height
-// (CSS lengths, checked again here): the page's CSP allows no style attributes in HTML.
-const CSS_LENGTH = /^\d+(?:\.\d+)?(?:%|cqw|em)$/;
-
-/**
- * Size a deck's or a document's images and columns; count a deck's slides, and mark those their
- * content overflows.
- */
-function sizeSlides(root) {
-  for (const el of root.querySelectorAll('[data-jb-width], [data-jb-height]')) {
-    const w = el.dataset.jbWidth;
-    const h = el.dataset.jbHeight;
-    if (w && CSS_LENGTH.test(w)) {
-      if (el.classList.contains('jb-column')) el.style.flex = `0 1 ${w}`;
-      else el.style.width = w;
-    }
-    if (h && CSS_LENGTH.test(h)) {
-      el.style.height = h;
-      if (!w) el.style.width = 'auto';
-    }
-  }
-  const paper = root.querySelector('.jb-paper');
-  if (paper) $('renderNote').textContent = 'document';
-  const deck = root.querySelector('.jb-deck');
-  const frames = root.querySelectorAll('.jb-frame');
-  if (!paper) $('renderNote').textContent = `${frames.length} slide${frames.length === 1 ? '' : 's'}`;
-  const ratio = Number(deck?.dataset.jbRatio) || 4 / 3;
-  const mark = () => {
-    for (const f of frames) f.classList.toggle('jb-overflow', f.offsetHeight > f.offsetWidth / ratio + 2);
-  };
-  requestAnimationFrame(mark);
-  // images change the height when they arrive
-  for (const img of root.querySelectorAll('.jb-frame img')) if (!img.complete) img.addEventListener('load', mark, { once: true });
-}
-
-/** Raw HTML in the document, and GitHub's renderer, leave relative links and images as written. */
-function fixRelative(root) {
-  for (const a of root.querySelectorAll('a[href]')) {
-    let href = a.getAttribute('href');
-    if (!/^[a-z][a-z0-9+.-]*:|^\/\/|^#/i.test(href)) {
-      href = resolveLink(href);
-      a.setAttribute('href', href);
-    }
-    if (isExternalLink(href)) {
-      // never navigate the editor away (or hand the new page a handle on it)
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer nofollow';
-    }
-  }
-  for (const img of root.querySelectorAll('img[src]')) {
-    const s = img.getAttribute('src');
-    if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(s)) continue;
-    const r = resolveImage(s);
-    img.setAttribute('src', r.src);
-    if (r.path) img.dataset.path = r.path;
-  }
-  loadPrivateImages(root);
-}
-
-function loadPrivateImages(root) {
-  const loc = state.loc;
-  if (!loc) return;
-  for (const img of root.querySelectorAll('img[data-path]')) {
-    const key = `${loc.owner}/${loc.name}@${loc.ref}:${img.dataset.path}`;
-    if (state.images.has(key)) {
-      img.src = state.images.get(key);
-      continue;
-    }
-    state.images.set(key, PIXEL); // one request per image, however often we re-render
-    state.gh.getRaw(loc.owner, loc.name, img.dataset.path, loc.ref).then((blob) => {
-      const url = URL.createObjectURL(blob);
-      state.images.set(key, url);
-      for (const i of $('preview').querySelectorAll('img[data-path]')) {
-        if (i.dataset.path === img.dataset.path) i.src = url;
-      }
-    }).catch(() => {
-      img.classList.add('missing');
-      state.images.delete(key);
-    });
-  }
-}
-
-function onPreviewClick(e) {
-  const box = e.target.closest('input.task-list-item-checkbox[data-line]');
-  if (box) {
-    e.preventDefault();
-    const line = +box.dataset.line;
-    const keep = $('previewScroll').scrollTop;
-    const ta = src();
-    const { selectionStart, selectionEnd } = ta;
-    applyEdit({ text: toggleTask(ta.value, line), start: selectionStart, end: selectionEnd });
-    renderPreview(true);
-    $('previewScroll').scrollTop = keep;
-    return;
-  }
-  // "switch the renderer to GitHub (exact)" under a Mermaid diagram's source
-  const sw = e.target.closest('button.mermaid-switch[data-renderer]');
-  if (sw) {
-    $('renderer').value = sw.dataset.renderer;
-    $('renderer').dispatchEvent(new Event('change'));
-    return;
-  }
-  const a = e.target.closest('a[href]');
-  if (!a) return;
-  const href = a.getAttribute('href');
-  if (href.startsWith('#') && !href.startsWith('#repo=')) {
-    e.preventDefault();
-    // ids in the document all carry the prefix (see ID_PREFIX); links to them may or may not
-    let id;
-    try { id = decodeURIComponent(href.slice(1)); } catch { id = href.slice(1); }
-    const bare = id.startsWith(ID_PREFIX) ? id.slice(ID_PREFIX.length) : id;
-    const t = $('preview').querySelector(`[id="${CSS.escape(ID_PREFIX + bare)}"]`);
-    if (t) t.scrollIntoView({ block: 'start', behavior: 'smooth' });
-  }
-}
-
-// Copying from the rendered page, maths and all: the browser leaves out what is not shown, so
-// a formula's TeX (its <annotation>, texmath.js) would not go along. With maths in the
-// selection (a formula partly selected counts whole), the copy is made here: the HTML as it
-// is, TeX included, which a paste here turns back into $…$ (htmlmd.js); and as text, each
-// formula as its Markdown.
-function onPreviewCopy(e) {
-  const s = getSelection();
-  if (!e.clipboardData || !s.rangeCount || s.isCollapsed) return;
-  const r = s.getRangeAt(0).cloneRange();
-  const mathAt = (n) => (n.nodeType === 1 ? n : n.parentElement)?.closest('math');
-  const a = mathAt(r.startContainer);
-  const b = mathAt(r.endContainer);
-  if (a) r.setStartBefore(a);
-  if (b) r.setEndAfter(b);
-  const box = document.createElement('div');
-  box.append(r.cloneContents());
-  if (!box.querySelector('math')) return; // the browser's own copy
-  // in the element the selection is in (a paragraph, a list, a table), as the browser does
-  const outer = r.commonAncestorContainer;
-  let html = box.innerHTML;
-  if (outer.nodeType === 1 && outer !== $('preview')) {
-    const w = outer.cloneNode(false);
-    w.append(...box.cloneNode(true).childNodes);
-    html = w.outerHTML;
-  }
-  // the text: as the browser would make it (rendered, so out of sight), the maths as Markdown
-  for (const m of box.querySelectorAll('math')) {
-    const tex = m.querySelector('annotation[encoding="application/x-tex"]')?.textContent;
-    if (tex === undefined) continue;
-    const md = mathMarkdown(tex, m.getAttribute('display') === 'block').split('\n');
-    m.replaceWith(...md.flatMap((l, k) => (k ? [document.createElement('br'), l] : [l])));
-  }
-  box.className = 'sr-only';
-  document.body.append(box);
-  const text = box.innerText;
-  box.remove();
-  e.clipboardData.setData('text/html', html);
-  e.clipboardData.setData('text/plain', text);
-  e.preventDefault();
-}
-
-// A double-click in the rendered page puts the caret on the same place in the source: in
-// the block clicked (its data-line, up to the next block's), on the word clicked if it is
-// found there (find.js, findWordInLines), else at the block's start; with GitHub's rendering,
-// which has no data-line, the word is looked for in the whole document. The word is selected
-// there instead of on the page. A single click still follows links and ticks task boxes, and
-// a double-click on a link, a box or a button is theirs.
-function onPreviewDblClick(e) {
-  if (!(e.target instanceof Element) || e.target.closest('a[href], button, input, select, textarea, summary, label')) return;
-  const root = $('preview');
-  // GitHub's rendering says nothing of source lines: the word is looked for in the whole
-  // document instead, by its place among its occurrences on the page (findWordInText)
-  const whole = renderer() === 'github';
-  const block = whole ? root : e.target.closest('[data-line]:not(input)');
-  if (!block || !root.contains(block)) return;
-  const a = whole ? 0 : +block.dataset.line;
-  // the lines up to the next block that is not inside this one (a list item holds its sub-items)
-  let b = Infinity;
-  if (!whole) {
-    for (const el of root.querySelectorAll('[data-line]:not(input)')) {
-      const l = +el.dataset.line;
-      if (l > a && l < b && !block.contains(el)) b = l;
-    }
-  }
-  // the word double-clicked, and which of its occurrences in the block (or page) it is
-  const s = getSelection();
-  let word = '';
-  let ordinal = 0;
-  let wordTop = null;
-  if (s.rangeCount && block.contains(s.anchorNode)) {
-    const raw = s.toString();
-    const w = raw.trim();
-    if (w && !/\s/.test(w) && w.length <= 100) {
-      word = w;
-      const r = s.getRangeAt(0);
-      const before = document.createRange();
-      before.selectNodeContents(block);
-      before.setEnd(r.startContainer, r.startOffset);
-      ordinal = wordOrdinal(block.textContent, word, before.toString().length + raw.length - raw.trimStart().length);
-      const rect = r.getBoundingClientRect();
-      if (rect.height) wordTop = rect.top;
-    }
-  }
-  const ta = src();
-  const text = ta.value;
-  const hit = !word ? null : whole ? findWordInText(text, word, ordinal) : findWordInLines(text, a, b, word, ordinal);
-  if (whole && !hit) return; // nothing to go by
-  let start = hit ? hit.start : 0;
-  if (!hit) for (let k = 0; k < a && start >= 0; k++) start = text.indexOf('\n', start) + 1 || -1;
-  if (start < 0) return;
-  const end = hit ? hit.end : start;
-  // where the place is on screen now, to bring the source level with it
-  const pv = $('previewScroll');
-  const y = (wordTop ?? block.getBoundingClientRect().top) - pv.getBoundingClientRect().top;
-  // only the page is shown (a phone shows one panel at a time): the source instead
-  if (state.view === 'preview') setView(phone.matches ? 'edit' : 'split');
-  s.removeAllRanges();
-  ta.focus({ preventScroll: true });
-  ta.setSelectionRange(start, end);
-  if (state.view === 'split') {
-    // the rendered page stays where it is: sync scroll is held off while the source moves
-    sync.syncSource = 'preview';
-    sync.syncLock = performance.now() + 200;
-    const { top, bottom } = caretBox(start);
-    const off = Math.min(Math.max(0, y), Math.max(0, ta.clientHeight - (bottom - top) - 8));
-    ta.scrollTop = Math.max(0, top - off);
-  } else {
-    keepCaretInView();
-  }
-  updateStats();
 }
 
 // ---------------------------------------------------------------- the file tree
@@ -4241,7 +3927,7 @@ async function writeLocal(l, force) {
 
 // A phone shows one panel at a time and does not offer "both"; what is chosen there is kept
 // apart from the choice for wider screens, which the same browser may also have.
-function setView(v) {
+export function setView(v) {
   if (!phone.matches) state.wideView = v;
   else if (v !== 'split') state.phoneView = v;
   savePrefs();
