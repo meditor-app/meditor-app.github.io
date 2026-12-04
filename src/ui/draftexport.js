@@ -6,13 +6,14 @@ import { textSize } from '../history.js';
 import {
   exportData, exportName, parseImport, planImport, planSummary, applyImport, MAX_FILE, IMAGE_TYPES,
 } from '../transfer.js';
-import { renderTree, diffHtml } from '../ui.js';
+import { diffHtml } from '../ui.js';
 import { $, K, store, toast, el } from './context.js';
 import { docId } from './document.js';
 import { asStored, toBin, reopenDoc, toggleButton } from './drafthistory.js';
 import { idbDo } from './idb.js';
 import { saveDraftNow } from './keepdrafts.js';
 import { imageId } from './paste.js';
+import { renderTree } from './tree.js';
 
 // ---------------------------------------------------------------- export and import
 //
