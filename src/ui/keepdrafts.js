@@ -5,11 +5,11 @@ import { formatSize } from '../images.js';
 import { shouldAskPersist } from '../drafts.js';
 import { asHint } from '../localfile.js';
 import {
-  when, showBanner, hideBanner, asStored, versionBeforeSave, keepVersion, renderTree, backups,
-  showBackupStatus, suggestBackup, keptDraftAt, syncLocal,
+  when, showBanner, hideBanner, renderTree, backups, showBackupStatus, suggestBackup, keptDraftAt, syncLocal,
 } from '../ui.js';
 import { $, K, store, drafts, state, toast, draftWarning } from './context.js';
 import { src, docId, local } from './document.js';
+import { asStored, versionBeforeSave, keepVersion } from './drafthistory.js';
 import { setText, draftTimer } from './editor.js';
 
 /** Stores the text as a draft, if the user changed it in this tab (see drafts.js). */
