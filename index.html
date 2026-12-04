@@ -38,8 +38,9 @@
 
   <nav class="toolbar" aria-label="document">
     <div class="group nav">
+      <!-- above the file list it shows and hides -->
+      <button id="toggleFiles" type="button" title="show / hide the file list" aria-label="file list" aria-pressed="true"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.75" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6 3v10" stroke="currentColor" stroke-width="1.5"/><path class="fill" d="M2.5 3.5h3.5v9H2.5z" fill="currentColor"/></svg></button>
       <button id="openRepo" type="button" title="open a repository (Ctrl+O)">open…</button>
-      <button id="toggleFiles" type="button" title="show / hide the file list" aria-pressed="true">files</button>
       <button id="quickOpen" type="button" title="go to a file, or to a heading of this document (Ctrl+P)" aria-label="go to…" aria-keyshortcuts="Control+P"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.25" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M9.8 9.8 14 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span class="lbl">go to…</span></button>
     </div>
     <div class="fmtbar">
