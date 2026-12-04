@@ -762,7 +762,7 @@ function bodyTree(lines) {
  * @returns {string}
  */
 export function renderDeck(source, opts = {}) {
-  let lines = String(source).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/[\uE000-\uE004\u0000]/g, '').split('\n');
+  let lines = String(source).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/[\uE000-\uE005\u0000]/g, '').split('\n');
   const fm = frontMatter(lines);
   const meta = fm ? fm.meta : {};
   const start = fm ? fm.end : 0;
