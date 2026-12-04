@@ -12,6 +12,7 @@ const SHELL = [
   'src/app.css',
   'src/main.js',
   'src/ui.js',
+  'src/ui/brokenlinks.js',
   'src/ui/context.js',
   'src/ui/document.js',
   'src/ui/findbar.js',

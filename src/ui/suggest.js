@@ -2,7 +2,8 @@
 // while a link is typed.
 
 import { suggest, headingAnchors } from '../linkassist.js';
-import { applyEdit, linkCheck } from '../ui.js';
+import { applyEdit } from '../ui.js';
+import { linkCheck } from './brokenlinks.js';
 import { $, store, state } from './context.js';
 import { isMdDoc, draftKey, src, docId } from './document.js';
 import { hl } from './highlighting.js';
