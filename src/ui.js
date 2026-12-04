@@ -6,7 +6,6 @@ import { GitHub, encodeFile, decodeFile, PLAIN_FORMAT } from './github.js';
 import { Auth, AUTH_KEY, credentialStore, keepSignIn, signInReturn } from './auth.js';
 import { GITHUB_APP, buildLabel } from './config.js';
 import { parseFragment, formatFragment, githubUrl, basename } from './links.js';
-import { exportCss, exportTitle, exportBody, standaloneHtml, exportFileName } from './export.js';
 import { findShortcut, shortcutText, commandHeld, quickOpenShortcut } from './find.js';
 import { notTextKind, MAX_TEXT_BYTES } from './filetypes.js';
 import { formatSize } from './images.js';
@@ -22,12 +21,13 @@ import {
 import { nextBrokenLink } from './ui/brokenlinks.js';
 import { commitSet, openCommitDialog, showDiff, doCommit, updateCommitButton } from './ui/commit.js';
 import {
-  $, IS_MAC, keyInfo, K, PIXEL, store, drafts, state, narrow, phone, toast, status, busy, draftWarning,
+  $, IS_MAC, keyInfo, K, store, drafts, state, narrow, phone, toast, status, busy, draftWarning,
 } from './ui/context.js';
 import {
   active, WELCOME, isMdDoc, isDeckDoc, renderer, setRenderer, draftKey, src, local, localGen, setLocal,
   localDirty,
 } from './ui/document.js';
+import { download, onDownloadClick } from './ui/download.js';
 import { exportDrafts, importDrafts, doImport } from './ui/draftexport.js';
 import {
   asStored, keepVersion, toBin, draftsToLose, restoreBinned, pruneKept, openHistory,
@@ -41,7 +41,7 @@ import { find, openFind, step, initFind } from './ui/findbar.js';
 import { hl, drawSource, fitHl, scrollHl } from './ui/highlighting.js';
 import { IDB, lifecycle, closeIdb, idbDo } from './ui/idb.js';
 import { saveDraftNow, showKeepState, askKeep, onStorage } from './ui/keepdrafts.js';
-import { menuFor, openMenu, closeMenu, onMenuKey } from './ui/menus.js';
+import { menuFor, closeMenu, onMenuKey } from './ui/menus.js';
 import { mergeDraft } from './ui/merge.js';
 import { forgetImages, clearPending, loadPending, onPaste, onDragOver, onDrop } from './ui/paste.js';
 import { renderPreview } from './ui/preview.js';
@@ -449,114 +449,6 @@ function showDocKind() {
   drawSource(); // a rename may have changed the language
 }
 
-function download() {
-  const name = suggestedName({ local: state.loc ? null : local, path: state.loc?.path, deck: isDeckDoc() });
-  const blob = new Blob([src().value], { type: `${isMdDoc() ? 'text/markdown' : 'text/plain'};charset=utf-8` });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-}
-
-// ---------------------------------------------------------------- export: web page, print
-
-function onDownloadClick(e) {
-  const md = isMdDoc();
-  const items = [{ label: md ? 'Markdown (.md)' : 'the file', title: 'the source, as it is, into your downloads', run: download }];
-  // where the browser has it, a file of one's choosing (and, for the scratchpad, kept as its file)
-  if (hasSavePicker()) {
-    items.push({
-      label: 'save as…',
-      title: state.loc ? 'save a copy of this file on this computer, where you choose'
-        : shortcutText('save the scratchpad as a file on this computer, where you choose: Ctrl+S then saves it there', IS_MAC),
-      run: saveAs,
-    });
-  }
-  if (md) {
-    items.push(
-      { label: 'web page (.html)', title: 'the rendered page as one HTML file, images included, to open in any browser', run: () => exportHtml().catch((err) => status(`Could not export the page: ${err.message}`, 'warn')) },
-      { label: 'print or PDF…', title: 'print the rendered page, or save it as a PDF (in the print dialog)', run: printPage },
-    );
-  }
-  if (!state.loc && local) {
-    items.push({ label: `forget ${local.name}`, title: `the scratchpad keeps its text, but is no longer ${local.name}’s (nor saves to it)`, run: forgetLocal });
-  }
-  if (items.length === 1) {
-    download();
-    return;
-  }
-  openMenu($('download'), items, e.detail === 0);
-}
-
-/** The preview, rendered from the text as it is now. */
-async function renderedNow() {
-  if ($('preview').dataset.rendered !== src().value) await renderPreview(true);
-}
-
-const blobToDataUrl = (blob) => new Promise((ok, fail) => {
-  const r = new FileReader();
-  r.onload = () => ok(r.result);
-  r.onerror = () => fail(r.error);
-  r.readAsDataURL(blob);
-});
-
-/**
- * Downloads the rendered page as one .html file (export.js): links into the repository go to
- * github.com, images of a private repository and pasted ones not yet committed are put into
- * the file itself (data: URLs), a public repository's are its raw.githubusercontent.com URLs.
- */
-async function exportHtml() {
-  await renderedNow();
-  const out = $('preview');
-  const loc = state.loc;
-  const name = loc ? basename(loc.path) : local?.name ?? 'scratchpad.md';
-  status('Making the web page…');
-  const css = await fetch('src/app.css').then((r) => (r.ok ? r.text() : '')).catch(() => '');
-  const data = new Map();
-  const jobs = [];
-  for (const img of out.querySelectorAll('img')) {
-    const s = img.getAttribute('src') || '';
-    const path = img.dataset.path;
-    if (path && loc && !data.has(`path:${path}`)) {
-      data.set(`path:${path}`, null);
-      jobs.push([`path:${path}`, () => state.gh.getRaw(loc.owner, loc.name, path, loc.ref)]);
-    } else if (s.startsWith('blob:') && !data.has(s)) {
-      const pending = [...state.pending.values()].find((p) => p.url === s);
-      data.set(s, null);
-      if (pending) jobs.push([s, async () => pending.blob]);
-    }
-  }
-  let missing = 0;
-  await Promise.all(jobs.map(async ([k, get]) => {
-    try { data.set(k, await blobToDataUrl(await get())); } catch { missing++; }
-  }));
-  const body = exportBody(out.innerHTML, {
-    link: (href) => {
-      if (!href.startsWith('#repo=')) return href;
-      const to = parseFragment(href);
-      return to ? githubUrl(to, to.path || '', to.path ? 'blob' : 'tree') : null;
-    },
-    // (a relative image left, as in the scratchpad, is one of this site's: its full address)
-    image: (src, path) => data.get(path ? `path:${path}` : src) || (src.startsWith('blob:') || src === PIXEL ? null : new URL(src, document.baseURI).href),
-  });
-  const html = standaloneHtml({ title: exportTitle(out.innerHTML, name.replace(/\.[^.]*$/, '')), body, css: exportCss(css) });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
-  a.download = exportFileName(name);
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  status(missing
-    ? `Saved ${a.download}; ${missing} image${missing === 1 ? '' : 's'} could not be fetched, and ${missing === 1 ? 'is' : 'are'} left out.`
-    : `Saved ${a.download}: the rendered page, with no scripts.`, missing ? 'warn' : '');
-}
-
-/** Prints the rendered page alone (app.css, "print"): the browser's print dialog also saves PDFs. */
-async function printPage() {
-  await renderedNow();
-  print();
-}
-
 // ---------------------------------------------------------------- local files
 //
 // A file on this computer is opened into the scratchpad (state.loc stays null): with "open a
@@ -675,7 +567,7 @@ export async function syncLocal(otherTab = false) {
 }
 
 /** "forget" in the download menu: the scratchpad keeps its text, but is no longer the file's. */
-function forgetLocal() {
+export function forgetLocal() {
   if (!local) return;
   const { name } = local;
   const hint = keptHint();
@@ -785,7 +677,7 @@ const isBrave = () => !!navigator.brave;
  * file's (Ctrl+S saves it there); a repository's file is saved as a copy, and stays the
  * repository's. A dialog cancelled does nothing. Resolves with whether it was written.
  */
-async function saveAs() {
+export async function saveAs() {
   if (!hasSavePicker()) {
     download();
     // (a file opened from this computer, downloaded instead: say why, once per file)
