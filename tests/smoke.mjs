@@ -237,9 +237,10 @@ class CDP {
     });
   }
 
-  send(method, params = {}) {
+  /** (`sessionId`: to a tab of its own, attached with Target.attachToTarget, flatten) */
+  send(method, params = {}, sessionId = undefined) {
     const id = ++this.id;
-    this.ws.send(JSON.stringify({ id, method, params }));
+    this.ws.send(JSON.stringify({ id, method, params, sessionId }));
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject, method });
       setTimeout(() => { if (this.pending.delete(id)) reject(new Error(`${method}: no answer`)); }, WAIT).unref();
@@ -333,6 +334,7 @@ const api = { calls: [], unmocked: [], made: 0, commit: null };
 const checks = [];
 let cdp;
 let site;
+const otherSites = new Set(); // origins of their own some checks serve the site at too
 const problems = []; // what went wrong in the page since the last check took them
 
 function take() {
@@ -477,7 +479,7 @@ async function main() {
   cdp.on('Fetch.requestPaused', async ({ requestId, request }) => {
     const url = new URL(request.url);
     try {
-      if (url.origin === origin) {
+      if (url.origin === origin || otherSites.has(url.origin)) {
         await cdp.send('Fetch.continueRequest', { requestId });
         return;
       }
@@ -777,6 +779,72 @@ async function main() {
     assert(await evaluate('smokeDisk.writes') === 1, 'written without asking');
     await evaluate(`[...document.querySelectorAll('#banner button')].find((b) => b.textContent === 'overwrite it').click()`);
     await waitFor('the file to be overwritten', `smokeDisk.writes === 2 && smokeDisk.text.endsWith('And more.\\n') && document.getElementById('dirty').hidden`);
+  }, ['scratchpad']);
+
+  // 3f ---------------------------------------------------------------
+  // The page left (into the back/forward cache) while its first open of IndexedDB was under way
+  // was frozen with it, and every later open, in every page of the site, waited behind it (as
+  // on a CI runner's cold first Chrome, its disk slow). An open waits here until another tab
+  // lets go of the database; on a fresh origin, so that the database is not there yet.
+  await check('IndexedDB: a page left while its open waits does not hold up the next page’s', async () => {
+    const other = await serve(dir);
+    otherSites.add(other.origin);
+    let tab = null;
+    try {
+      ({ targetId: tab } = await cdp.send('Target.createTarget', { url: `${other.origin}/manifest.webmanifest` }));
+      const { sessionId } = await cdp.send('Target.attachToTarget', { targetId: tab, flatten: true });
+      const inTab = async (expression) => (await cdp.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sessionId)).result.value;
+      for (const until = Date.now() + WAIT; await inTab('document.readyState') !== 'complete';) {
+        if (Date.now() > until) throw new Error('the other tab did not load');
+        await sleep(50);
+      }
+      const held = await inTab(`new Promise((ok) => {
+        const r = indexedDB.open('meditor', 1);
+        r.onsuccess = () => { window.held = r.result; ok('held'); };
+        r.onerror = () => ok('error: ' + r.error);
+      })`);
+      assert(held === 'held', `the other tab: ${held}`);
+      await navigate(`${other.origin}/`);
+      await waitFor('the scratchpad', `document.getElementById('docPath').textContent === 'scratchpad'`);
+      await typeInEditor('Kept as a version.\n', { replace: true });
+      await waitFor('the scratchpad to be stored', `(localStorage.getItem('meditor:scratch') || '').includes('Kept as')`);
+      // the next save keeps that as a version: the page's first open, which waits, and is left
+      await evaluate(`(() => {
+        const open = indexedDB.open.bind(indexedDB);
+        indexedDB.open = (...a) => {
+          indexedDB.open = open;
+          const r = open(...a);
+          r.addEventListener('blocked', () => { location.href = '/?launch'; });
+          return r;
+        };
+      })()`);
+      await typeInEditor('Replaced.\n', { replace: true });
+      // the next page (a file launched into the scratchpad keeps what was there as a version)
+      await waitFor('the page to be left', `location.search === '?launch' && document.readyState === 'complete'`);
+      assert(await inTab(`(held.close(), 'closed')`) === 'closed', 'the other tab did not let go');
+      await waitFor('the next page’s version of the scratchpad', `new Promise((ok) => {
+        const t = setTimeout(() => ok(false), 2000);
+        const r = indexedDB.open('meditor');
+        r.onupgradeneeded = () => r.transaction.abort();
+        r.onsuccess = () => {
+          clearTimeout(t);
+          const db = r.result;
+          try {
+            const q = db.transaction('versions').objectStore('versions').getAll();
+            q.onsuccess = () => { db.close(); ok(q.result.some((v) => v.text === 'Replaced.\\n' && /talk\\.jimd/.test(v.why))); };
+            q.onerror = () => { db.close(); ok(false); };
+          } catch { db.close(); ok(false); }
+        };
+        r.onerror = () => { clearTimeout(t); ok(false); };
+      })`);
+    } finally {
+      if (tab) await cdp.send('Target.closeTarget', { targetId: tab }).catch(() => {});
+      // (the checks after this one begin on the site's origin)
+      await navigate(`${origin}/`).then(() => settle(), () => {}).catch(() => {});
+      other.srv.closeAllConnections?.();
+      other.srv.close();
+      other.missing.splice(0);
+    }
   }, ['scratchpad']);
 
   // 4 ----------------------------------------------------------------
