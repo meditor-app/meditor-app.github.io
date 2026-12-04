@@ -12,6 +12,7 @@ const SHELL = [
   'src/app.css',
   'src/main.js',
   'src/ui.js',
+  'src/ui/account.js',
   'src/ui/backups.js',
   'src/ui/brokenlinks.js',
   'src/ui/commit.js',
