@@ -62,8 +62,7 @@ export const state = {
   branches: [],
   tree: null, // { truncated, entries }
   open: new Set(), // expanded directories
-  loc: null, // { owner, name, ref, path } of the open file, or null for the scratchpad
-  doc: { base: '', sha: null, isNew: false },
+  // (loc, doc and pending: the open document's, see document.js)
   renderer: 'local', // how Markdown is rendered: 'local', 'github' or 'jimbeamer' (slides, or a document)
   deckRenderer: 'jimbeamer', // and a jimbeamer deck (each kind keeps the choice made for it)
   view: 'split', // what is shown: edit, split or preview
@@ -74,7 +73,6 @@ export const state = {
   notText: new Map(), // repo path -> why it is not opened (binary, too large), found on opening
   sync: true,
   images: new Map(), // repo image path -> object URL (private repositories)
-  pending: new Map(), // pasted images of the open document, not committed yet (see loadPending)
   loading: 0,
 };
 

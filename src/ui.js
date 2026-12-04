@@ -53,35 +53,10 @@ import {
   $, IS_MAC, keyInfo, K, PIXEL, store, onDraftStored, drafts, state, narrow, phone, toast, status, busy,
   draftWarning, el,
 } from './ui/context.js';
-
-const WELCOME = `# Welcome to meditor
-
-This is the **scratchpad**: it lives only in this browser. Type on the left, see the page on
-the right.
-
-To edit a file on GitHub, choose **open repository…** above, pick a repository and a file,
-edit, and **commit…** (\`Ctrl+S\`). You can commit straight to the branch or open a pull
-request.
-
-- Public repositories open without signing in.
-- For private ones, and to commit, **sign in** (top right).
-- Unsaved changes are kept in this browser as drafts, file by file, until you commit them.
-
-## Markdown, quickly
-
-| you type | you get |
-| --- | --- |
-| \`**bold**\`, \`*italic*\`, \`~~struck~~\` | **bold**, *italic*, ~~struck~~ |
-| \`[a link](https://github.com)\` | [a link](https://github.com) |
-| \`- [ ] a task\` | a box you can tick, here too |
-
-- [x] write the README
-- [ ] proof-read it
-
-> [!TIP]
-> \`Ctrl+B\`, \`Ctrl+I\`, \`Ctrl+K\` format the selection; \`Tab\` indents a list item;
-> \`Enter\` continues a list.
-`;
+import {
+  active, WELCOME, isMdDoc, docName, isDeckDoc, renderer, setRenderer, draftKey, src, sel, isDirty, docId,
+  local, localGen, setLocal, localDirty,
+} from './ui/document.js';
 
 // The theme chosen with ◐ ('light' or 'dark'; null follows the system), kept in the prefs. It
 // is set the moment this module runs, before boot() and, as a rule, before the page is first
@@ -89,26 +64,6 @@ request.
 // script that could do it sooner). app.css makes native controls follow it (color-scheme).
 let theme = ((t) => (t === 'light' || t === 'dark' ? t : null))(store.get(K.prefs, {})?.theme);
 if (theme) document.documentElement.dataset.theme = theme;
-
-/** The open document is Markdown (the scratchpad is): rendered beside its source, with the toolbar. */
-const isMdDoc = () => !state.loc || isMarkdown(state.loc.path);
-
-/** The open document's name: its path, or the local file's in the scratchpad (if any). */
-const docName = () => (state.loc ? state.loc.path : local?.name ?? null);
-
-/** The open document is a jimbeamer deck (filetypes.js isDeck: by its name or its text). */
-const isDeckDoc = () => isMdDoc() && isDeck(docName(), src().value);
-
-/** How the open document is rendered: the choice made for its kind (Markdown, or a deck). */
-const renderer = () => (isDeckDoc() ? state.deckRenderer : state.renderer);
-
-/** Remember `r` as the renderer of the open document's kind. */
-function setRenderer(r) {
-  if (isDeckDoc()) state.deckRenderer = r;
-  else state.renderer = r;
-}
-
-const draftKey = (loc) => `${K.draft}${loc.owner}/${loc.name}@${loc.ref}:${loc.path}`;
 
 // ---------------------------------------------------------------- account
 
@@ -429,9 +384,6 @@ function discardDraft() {
   draftWarning();
 }
 
-/** The GitHub version (sha) the banner shows a merge with; null: it shows something else. */
-let merging = null;
-
 function showBanner(text, actions = [], kind = '') {
   const b = $('banner');
   b.dataset.kind = kind; // 'restored': a banner that asks nothing, which another may replace
@@ -439,7 +391,7 @@ function showBanner(text, actions = [], kind = '') {
   const span = document.createElement('span');
   span.textContent = text;
   b.append(span);
-  merging = null; // (a merge's banner says so again, after this)
+  active.merging = null; // (a merge's banner says so again, after this)
   for (const [label, fn, cls] of actions) {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -453,7 +405,7 @@ function showBanner(text, actions = [], kind = '') {
 
 function hideBanner() {
   $('banner').hidden = true;
-  merging = null;
+  active.merging = null;
 }
 
 function showDoc() {
@@ -502,8 +454,6 @@ function showDocKind() {
 
 // ---------------------------------------------------------------- the editor
 
-const src = () => $('src');
-
 /** Replace the whole text (opening a file); `undoable` keeps it on the undo stack. */
 function setText(text, undoable = false) {
   const ta = src();
@@ -539,8 +489,6 @@ function applyEdit(r) {
   drafts.edit();
   onTextChanged();
 }
-
-const sel = () => ({ text: src().value, start: src().selectionStart, end: src().selectionEnd });
 
 // ---------------------------------------------------------------- autocorrect
 //
@@ -725,7 +673,7 @@ function onTextChanged() {
   updateDirty();
   updateStats();
   scheduleLinkCheck();
-  if (merging) showMergeBanner();
+  if (active.merging) showMergeBanner();
   clearTimeout(draftTimer);
   draftTimer = setTimeout(saveDraftNow, 400);
   clearTimeout(renderTimer);
@@ -841,8 +789,6 @@ function onStorage(e) {
     ['keep mine', () => { drafts.keepMine(d); hideBanner(); saveDraftNow(); }],
   ]);
 }
-
-const isDirty = () => !!state.loc && (state.doc.isNew || src().value !== state.doc.base);
 
 function updateDirty() {
   const was = $('dirty').hidden;
@@ -1267,7 +1213,6 @@ function initSuggest() {
 // click there goes to the next one. Checked a moment after typing stops, not at every key.
 
 const linkCheck = { timer: 0, doc: null, headings: null, broken: [] };
-const docId = () => (state.loc ? draftKey(state.loc) : K.scratch);
 
 function scheduleLinkCheck() {
   clearTimeout(linkCheck.timer);
@@ -3799,9 +3744,9 @@ function applyMerge(base, mine, theirs, sha) {
 }
 
 /** Says how many conflicts are left (the banner is kept up to date as the text changes). */
-function showMergeBanner(sha = merging) {
+function showMergeBanner(sha = active.merging) {
   const n = findConflicts(src().value).length;
-  if (merging === sha && $('banner').dataset.left === String(n)) return;
+  if (active.merging === sha && $('banner').dataset.left === String(n)) return;
   const label = theirsLabel(sha);
   if (n) {
     showBanner(`Merged your changes with GitHub’s version ${sha ? sha.slice(0, 7) : ''}. ${n === 1 ? '1 conflict is' : `${n} conflicts are`} left, `
@@ -3811,7 +3756,7 @@ function showMergeBanner(sha = merging) {
     showBanner('Merged your changes with GitHub’s version, with no conflict left. Check the result, then commit it.');
   }
   $('banner').dataset.left = String(n);
-  merging = sha;
+  active.merging = sha;
 }
 
 /** Why the text cannot be committed: the merge conflicts in it ('' if none). */
@@ -4501,19 +4446,7 @@ async function printPage() {
 // takes the other tab's text, from the banner that offers it). Tabs that show the scratchpad
 // when a file is kept all have it; saving from one, then from another, asks first in the
 // second (the file has changed on disk since it read it).
-
-/** { id, name, handle (or null), format (decodeFile's), known: {lastModified, text} as last read or written } */
-let local = null;
-let localGen = 0; // counts the changes of `local` in this tab: a restore begun before one is moot
 const SCRATCH_FILE = 'scratch'; // (the key of its record in IDB.files)
-
-function setLocal(l) {
-  local = l;
-  localGen++;
-}
-
-/** The local file open has changes not saved to it (only a file that can be saved has). */
-const localDirty = () => !!local?.handle && !state.loc && src().value !== local.known.text;
 
 /** Lets go of the local file in this tab (a repository's file is opened; another tab took it). */
 function dropLocal() {
