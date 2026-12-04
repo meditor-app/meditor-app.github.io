@@ -4,9 +4,9 @@ import { parseFragment, githubUrl, basename } from '../links.js';
 import { exportCss, exportTitle, exportBody, standaloneHtml, exportFileName } from '../export.js';
 import { shortcutText } from '../find.js';
 import { suggestedName } from '../localfile.js';
-import { forgetLocal, hasSavePicker, saveAs } from '../ui.js';
 import { $, IS_MAC, PIXEL, state, status } from './context.js';
 import { isMdDoc, isDeckDoc, src, local } from './document.js';
+import { forgetLocal, hasSavePicker, saveAs } from './localfiles.js';
 import { openMenu } from './menus.js';
 import { renderPreview } from './preview.js';
 
