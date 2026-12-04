@@ -26,6 +26,7 @@ const SHELL = [
   'src/ui/paste.js',
   'src/ui/preview.js',
   'src/ui/previewevents.js',
+  'src/ui/recent.js',
   'src/ui/scrollsync.js',
   'src/ui/suggest.js',
   'src/ui/tree.js',
