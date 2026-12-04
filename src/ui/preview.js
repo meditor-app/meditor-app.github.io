@@ -6,10 +6,10 @@ import { renderMarkdown, sanitizeHtml, isExternalLink } from '../markdown.js';
 import { MARKDOWN_EXT } from '../github.js';
 import { formatFragment, resolveRef, githubUrl, rawUrl } from '../links.js';
 import { renderDeck } from '../jimbeamer.js';
-import { notTextKey, notTextReason } from '../ui.js';
 import { $, PIXEL, state, status } from './context.js';
 import { isMdDoc, isDeckDoc, renderer, setRenderer, src } from './document.js';
 import { renderTimer } from './editor.js';
+import { notTextKey, notTextReason } from './navigation.js';
 import { sync } from './scrollsync.js';
 
 // ---------------------------------------------------------------- the preview

@@ -5,13 +5,13 @@ import { ago } from '../links.js';
 import {
   shouldKeepVersion, pruneVersions, moveVersions, pruneBin, newestFirst, describeKey, textSize, KEEP_VERSIONS,
 } from '../history.js';
-import { go, openScratch, showFile, when, hideBanner } from '../ui.js';
 import { diffHtml } from './commit.js';
 import { $, K, store, drafts, state, toast, status, el } from './context.js';
 import { WELCOME, src, docId } from './document.js';
 import { setText } from './editor.js';
 import { IDB, idbDo } from './idb.js';
 import { saveDraftNow } from './keepdrafts.js';
+import { go, openScratch, showFile, when, hideBanner } from './navigation.js';
 import { imageId, imagesOf, loadPending } from './paste.js';
 import { renderTree } from './tree.js';
 

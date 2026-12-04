@@ -3,12 +3,12 @@
 import { escapeHtml } from '../markdown.js';
 import { formatFragment, dirname, basename, joinPath, removeRecent, renameRecent } from '../links.js';
 import { newFilePath } from '../filetypes.js';
-import { go, openScratch, showDoc } from '../ui.js';
 import { $, K, store, drafts, state, toast, status, busy, draftWarning } from './context.js';
 import { draftKey, isDirty } from './document.js';
 import { asStored, moveFileVersions, toBin } from './drafthistory.js';
 import { draftTimer } from './editor.js';
 import { saveDraftNow } from './keepdrafts.js';
+import { go, openScratch, showDoc } from './navigation.js';
 import { forgetImages, movePending } from './paste.js';
 import { rememberRecent } from './recent.js';
 import { renderTree } from './tree.js';
