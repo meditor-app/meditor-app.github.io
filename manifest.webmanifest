@@ -1,5 +1,5 @@
 {
-  "name": "meditor — Markdown editor for GitHub",
+  "name": "meditor",
   "short_name": "meditor",
   "description": "Edit the Markdown files of your GitHub repositories, side by side with the rendered page.",
   "id": "./",

@@ -561,7 +561,7 @@ function showDoc() {
   const gh = $('viewOnGh');
   gh.hidden = !loc || state.doc.isNew;
   if (loc) gh.href = githubUrl(loc, loc.path);
-  document.title = loc ? `${basename(loc.path)} · ${loc.owner}/${loc.name} — meditor` : 'meditor — Markdown editor for GitHub';
+  document.title = loc ? `${basename(loc.path)} · ${loc.owner}/${loc.name} — meditor` : 'meditor';
   showDocKind();
   renderTree();
   updateDirty();
