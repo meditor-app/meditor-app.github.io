@@ -543,7 +543,7 @@ test('a document: documentclass other than beamer; headings are numbered section
   assert.equal(documentClass({ documentclass: 'article' }), 'article');
   const six = '# H1\n\n## H2\n\n### H3\n\n#### H4\n\n##### H5\n\n###### H6\n';
   const article = renderDeck(`---\ndocumentclass: article\n---\n${six}`);
-  assert.match(article, /^<div class="jb-doc jb-fs-10"><div class="jb-paper" data-jb-measure="[\d.]+em">/);
+  assert.match(article, /^<div class="jb-doc"><div class="jb-paper">/);
   assert.doesNotMatch(article, /jb-frame|jb-deck/);
   assert.deepEqual(headings(article).map((h) => `${h.tag} ${h.cmd} ${h.num}`), ['h2 section 1', 'h3 subsection 1.1', 'h4 subsubsection 1.1.1', 'h5 paragraph ', 'h6 subparagraph ', 'h6 subparagraph ']);
   const book = renderDeck(`---\ndocumentclass: book\n---\n${six}`);
@@ -688,17 +688,44 @@ test('a \'===\' slide block in a document is an error, shown where it stands; th
   assert.doesNotMatch(renderDeck('---\ndocumentclass: article\n---\n===\nfoo: bar\n---\n'), /jb-errorblock/);
 });
 
-test('a document: every heading and top-level block carries its source line; the page sizes by geometry', () => {
+test('a document: every heading and top-level block carries its source line; lengths follow geometry', () => {
   const doc = ['---', 'documentclass: article', 'title: T', '---', '', '# One', '', '* a', '* b', '', '@block x', 'in', '@end', '', '```', 'code', '```', '', '## Two', '', '1. x', '2. y', '', '- [ ] task'];
   const html = renderDeck(doc.join('\n'));
   const lines = [...html.matchAll(/data-line="(\d+)"/g)].map((m) => +m[1]);
   assert.deepEqual([...new Set(lines)], [0, 5, 7, 8, 10, 11, 14, 18, 20, 21, 23]);
   for (const l of lines) assert.ok(l === 0 || doc[l].trim(), `line ${l} is blank`);
-  const measure = (meta) => +renderDeck(`---\ndocumentclass: article\n${meta}\n---\n# a`).match(/data-jb-measure="([\d.]+)em"/)[1];
-  assert.equal(measure(''), 34.5);
-  assert.equal(measure('fontsize: 12pt'), 32.5);
-  assert.ok(Math.abs(measure('geometry: [a4paper, margin=2cm]') - 170 / 0.3515 / 10) < 0.1);
-  assert.match(renderDeck('---\ndocumentclass: article\n---\n![x](f.png){width=30mm}'), /data-jb-width="24.74cqw"/); // 30 mm of a 121 mm text
+  // lengths are of the text's width: LaTeX's for the class and type size, or what `geometry` leaves
+  const width = (meta) => +renderDeck(`---\ndocumentclass: article\n${meta}\n---\n![x](f.png){width=30mm}`).match(/data-jb-width="([\d.]+)cqw"/)[1];
+  assert.equal(width(''), 24.74); // 30 mm of a 121 mm text
+  assert.ok(Math.abs(width('fontsize: 12pt') - 3000 / (390 * 0.3515)) < 0.01);
+  assert.ok(Math.abs(width('geometry: [a4paper, margin=2cm]') - 3000 / 170) < 0.01);
+});
+
+test('a percentage width or height on an image: a fraction of the text, and still a figure', () => {
+  // jimbeamer hands `width=20%` to \includegraphics as written (where the % comments out the
+  // rest); pandoc, and the author, mean 0.2\textwidth
+  const fig = (attrs, doc = true) => {
+    const html = renderDeck(`${doc ? '---\ndocumentclass: article\n---\n' : '# S\n\n'}![A captioned figure](f.svg){${attrs}}\n`);
+    const m = html.match(/<figure class="jb-figure" data-line="\d+"><img src="f.svg" alt="A captioned figure"([^>]*)><figcaption><span class="jb-figlabel">Figure(?: 1)?:<\/span> A captioned figure<\/figcaption><\/figure>/);
+    assert.ok(m, `no figure for {${attrs}}: ${html}`);
+    return m[1];
+  };
+  for (const doc of [true, false]) {
+    assert.equal(fig('width=20%', doc), ' data-jb-width="20%"');
+    assert.equal(fig('width=20%', doc), fig('width=0.2', doc));
+    assert.equal(fig('width=12.5%', doc), ' data-jb-width="12.5%"');
+    assert.equal(fig('height=50%', doc), fig('height=0.5', doc));
+    assert.equal(fig('width=0.5\\textwidth', doc), ' data-jb-width="50%"');
+    assert.equal(fig('.plain #fig width=50% height=3cm', doc), fig('width=0.5 height=3cm', doc));
+    assert.match(fig('width=3cm', doc), /^ data-jb-width="\d+(\.\d+)?cqw"$/);
+    // what is not a length is left out, but the figure and its caption stay (as jimbeamer's do)
+    for (const bad of ['width=abc', 'width=20%%', 'width=%', 'clip', 'width= ', '.plain']) assert.equal(fig(bad, doc), '', bad);
+    assert.equal(fig('width=abc height=0.5', doc), fig('height=0.5', doc));
+  }
+  assert.equal(fig('width=3cm'), ' data-jb-width="24.74cqw"'); // 30 mm of a 121 mm text
+  // without alt text, a bare image, sized all the same; inline, in its sentence
+  assert.match(renderDeck('# S\n\n![](f.svg){width=20%}\n'), /<p data-line="2"><img src="f.svg" alt="" data-jb-width="20%"><\/p>/);
+  assert.match(renderDeck('# S\n\nSee ![x](f.svg){width=abc} here\n'), /<p data-line="2">See <img src="f.svg" alt="x"> here<\/p>/);
 });
 
 test('the outline (Ctrl+P, #): headings as jimbeamer reads them, without their attributes', () => {
@@ -732,7 +759,7 @@ const TAGS = new Set(('a b blockquote br code dd del div dl dt em figcaption fig
   + 'ins kbd mark picture q rp rt ruby s samp small source strike summary details tfoot tt var wbr svg path').split(' '));
 const ATTRS = new Set(('abbr align alt border cite class colspan datetime dir height href hreflang id lang media '
   + 'name open rowspan scope span src srcset start summary title type valign width checked disabled reversed '
-  + 'viewbox d fill aria-hidden aria-label role data-line data-path rel target data-jb-width data-jb-height data-jb-ratio data-jb-measure').split(' '));
+  + 'viewbox d fill aria-hidden aria-label role data-line data-path rel target data-jb-width data-jb-height data-jb-ratio').split(' '));
 const TAG = /^<\/?([a-z][a-z0-9]*)((?:\s+[a-z-]+(?:="[^"<>]*")?)*)\s*\/?>/;
 const ATTR = /\s+([a-z-]+)(?:="([^"]*)")?/g;
 

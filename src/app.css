@@ -816,9 +816,9 @@ a.minor:hover { color: var(--accent); }
   background: var(--plate); color: var(--ink);
   border: 1px solid var(--rule); border-radius: 3px; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
 }
-/* Slides (and a document's page) are white, like the PDF, in the dark theme too: the light
-   theme's colours inside each frame (tests/app.test.js keeps them equal to :root's) */
-.markdown-body .jb-doc .jb-paper,
+/* Slides are white, like the PDF, in the dark theme too: the light theme's colours inside each
+   frame (tests/app.test.js keeps them equal to :root's). A document is not: it takes the
+   preview's colours, as Markdown does. */
 .markdown-body .jb-deck .jb-frame {
   color-scheme: light;
   --paper: #dde4e9;
@@ -982,82 +982,59 @@ a.minor:hover { color: var(--accent); }
 
 /* ---- a jimbeamer document (documentclass: article) ------------------------
  *
- * One long page without page breaks, set as LaTeX sets an article: a serif, justified and
- * hyphenated, paragraphs indented rather than spaced, numbered headings, \maketitle's
- * block, the abstract narrower, columns one after the other (beamerarticle's choice).
- * --jb-measure (ui.js, from data-jb-measure) is the text's width for its class and type.
+ * Shown as the preview shows Markdown (its colours, type, width and spacing), with what LaTeX
+ * makes of the source: numbered headings (h2 for \section, as Markdown's ##), \maketitle's
+ * block, the abstract, the contents, theorems run in ("Theorem 1 (Name). Text …"), beamer's
+ * blocks as Markdown's alerts, columns one after the other (beamerarticle's choice), the
+ * footnotes at the end. .jb-paper is the text's box, which \textwidth is measured against.
  */
-.markdown-body .jb-doc { --jb-measure: 48em; font-size: 16px; }
-.markdown-body .jb-doc.jb-fs-11 { font-size: 17px; }
-.markdown-body .jb-doc.jb-fs-12 { font-size: 18px; }
-.markdown-body .jb-paper {
-  container-type: inline-size; box-sizing: content-box; max-width: var(--jb-measure); margin: 0 auto; padding: 3em 3.5em 4em;
-  font-family: var(--serif); line-height: 1.45; background: var(--plate); color: var(--ink);
-  border: 1px solid var(--rule); border-radius: 3px; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
-}
-.markdown-body .jb-paper p { margin: 0; text-align: justify; hyphens: auto; }
-.markdown-body .jb-paper p + p { text-indent: 1.5em; }
-.markdown-body .jb-paper :is(ul, ol, dl, pre, table, blockquote, figure, .jb-block, .jb-columns, .jb-math-display, .jb-note, .jb-overlay, .jb-env) { margin: 0.6em 0; }
-.markdown-body .jb-paper li > p { text-align: left; }
-.markdown-body .jb-paper pre, .markdown-body .jb-paper code { font-size: 0.85em; }
-.markdown-body .jb-paper .anchor { display: none; }
-.markdown-body .jb-paper a { color: var(--link); }
-.markdown-body .jb-paper hr { height: 1px; margin: 1em 0; background: var(--rule); }
-.markdown-body .jb-paper .jb-h { margin: 1.6em 0 0.6em; padding: 0; border: 0; font-weight: 700; line-height: 1.25; }
-.markdown-body .jb-paper .jb-part { margin: 2.5em 0 1.5em; font-size: 1.9em; text-align: center; }
-.markdown-body .jb-paper .jb-chapter { margin: 2.2em 0 1.2em; font-size: 1.75em; }
-.markdown-body .jb-paper :is(.jb-partname, .jb-chaptername) { display: block; margin-bottom: 0.4em; font-size: 0.8em; }
-.markdown-body .jb-paper .jb-section { font-size: 1.4em; }
-.markdown-body .jb-paper .jb-subsection { font-size: 1.18em; }
-.markdown-body .jb-paper .jb-subsubsection { font-size: 1em; }
-.markdown-body .jb-paper :is(.jb-paragraph, .jb-subparagraph) { margin: 1em 0 0.3em; font-size: 1em; }
-.markdown-body .jb-paper .jb-secnum { margin-right: 0.9em; }
-.markdown-body .jb-paper .jb-h + p, .markdown-body .jb-paper .jb-h + * p:first-child { text-indent: 0; }
-.markdown-body .jb-maketitle { margin: 1em 0 2.2em; text-align: center; }
-.markdown-body .jb-maketitle .jb-title { font-size: 1.75em; line-height: 1.25; color: inherit; }
-.markdown-body .jb-maketitle .jb-subtitle { margin-top: 0.3em; font-size: 1.2em; }
-.markdown-body .jb-maketitle .jb-author { margin-top: 1.4em; font-size: 1.2em; }
-.markdown-body .jb-maketitle .jb-author span + span::before { content: '\2003\2003'; }
-.markdown-body .jb-maketitle .jb-institute { margin-top: 0.6em; font-size: 1em; }
+.markdown-body .jb-paper { container-type: inline-size; }
+.markdown-body .jb-paper > :first-child { margin-top: 0; }
+.markdown-body .jb-paper :is(.jb-block, .jb-columns, .jb-math-display, .jb-note, .jb-overlay, .jb-env, .jb-figure, .jb-latexline) { margin: 0 0 16px; }
+.markdown-body .jb-paper .jb-secnum { margin-right: 0.6em; }
+.markdown-body .jb-paper :is(.jb-partname, .jb-chaptername) { display: block; margin-bottom: 0.2em; font-size: 0.6em; font-weight: 400; color: var(--ink-soft); }
+.markdown-body .jb-maketitle { margin: 0 0 24px; padding-bottom: 12px; border-bottom: 1px solid var(--rule-soft); }
+.markdown-body .jb-maketitle .jb-title { font-size: 2em; font-weight: 600; line-height: 1.25; color: inherit; }
+.markdown-body .jb-maketitle .jb-subtitle { margin-top: 0.2em; font-size: 1.25em; color: var(--ink-soft); }
+.markdown-body .jb-maketitle .jb-author { margin-top: 12px; font-weight: 600; }
+.markdown-body .jb-maketitle .jb-author span + span::before { content: ', '; }
+.markdown-body .jb-maketitle :is(.jb-institute, .jb-date) { font-size: 0.9em; color: var(--ink-soft); }
 .markdown-body .jb-maketitle .jb-institute span { display: block; }
 .markdown-body .jb-maketitle .jb-institute span + span::before { content: none; }
-.markdown-body .jb-maketitle .jb-date { margin-top: 0.8em; font-size: 1.2em; }
-.markdown-body .jb-abstract { margin: 0 2.5em 2em; font-size: 0.92em; }
-.markdown-body .jb-abstract-title { margin-bottom: 0.4em; font-weight: 700; text-align: center; }
-.markdown-body .jb-abstract-quote .jb-abstract-title { text-align: left; }
-.markdown-body .jb-doctoc { margin: 0 0 2em; }
-.markdown-body .jb-doctoc-title { margin: 0 0 0.6em; font-size: 1.4em; font-weight: 700; }
+.markdown-body .jb-maketitle .jb-date { margin-top: 4px; }
+.markdown-body .jb-abstract { margin: 0 0 16px; padding: 0 1em; color: var(--ink-soft); border-left: 0.25em solid var(--rule); }
+.markdown-body .jb-abstract-title { margin-bottom: 4px; font-weight: 600; color: var(--ink); }
+.markdown-body .jb-abstract > :last-child { margin-bottom: 0; }
+.markdown-body .jb-doctoc { margin: 0 0 16px; }
+.markdown-body .jb-doctoc-title { margin: 24px 0 16px; padding-bottom: 0.3em; font-size: 1.5em; font-weight: 600; line-height: 1.25; border-bottom: 1px solid var(--rule-soft); }
 .markdown-body .jb-doctoc ul { margin: 0; padding: 0; list-style: none; }
-.markdown-body .jb-doctoc a { color: inherit; text-decoration: none; }
-.markdown-body .jb-doctoc a:hover { color: var(--link); }
-.markdown-body .jb-doctoc :is(.jb-toc-part, .jb-toc-chapter) { margin-top: 0.7em; font-weight: 700; }
-.markdown-body .jb-doctoc .jb-toc-section { margin-top: 0.3em; }
-.markdown-body .jb-doctoc .jb-toc-section:first-child { margin-top: 0; }
-.markdown-body .jb-doctoc .jb-toc-subsection { padding-left: 1.5em; }
-.markdown-body .jb-doctoc .jb-toc-subsubsection { padding-left: 3.4em; }
-.markdown-body .jb-doctoc .jb-secnum { display: inline-block; min-width: 2.3em; }
-/* beamer's boxes as beamerarticle sets them: a bold title, the text below; columns stacked */
-.markdown-body .jb-paper .jb-block { background: none; overflow: visible; border-radius: 0; }
-.markdown-body .jb-paper .jb-blocktitle { padding: 0; background: none; }
-.markdown-body .jb-paper .jb-blockbody { padding: 0.2em 0 0; }
-.markdown-body .jb-paper .jb-alertblock > .jb-blocktitle { color: var(--bad); }
-.markdown-body .jb-paper .jb-theorem:not(.jb-thm-proof):not(.jb-thm-definition):not(.jb-thm-example) .jb-blockbody { font-style: italic; }
-/* a theorem's title runs in, as LaTeX sets it: "Theorem 1 (Name). Text …", "Proof. …" */
+.markdown-body .jb-doctoc li + li { margin-top: 0.25em; }
+.markdown-body .jb-doctoc :is(.jb-toc-part, .jb-toc-chapter) { margin-top: 0.6em; font-weight: 600; }
+.markdown-body .jb-doctoc :is(.jb-toc-part, .jb-toc-chapter):first-child { margin-top: 0; }
+.markdown-body .jb-doctoc .jb-toc-subsection { padding-left: 2em; }
+.markdown-body .jb-doctoc .jb-toc-subsubsection { padding-left: 4em; }
+.markdown-body .jb-doctoc .jb-secnum { display: inline-block; min-width: 2.4em; margin-right: 0.3em; color: var(--ink-soft); }
+/* beamer's blocks as Markdown's alerts: a bar down the left, the title in its colour */
+.markdown-body .jb-paper .jb-block { padding: 8px 16px; overflow: visible; background: none; border-radius: 0; border-left: 0.25em solid var(--jb-tint); --jb-tint: var(--note); }
+.markdown-body .jb-paper .jb-alertblock { --jb-tint: var(--caution); }
+.markdown-body .jb-paper .jb-exampleblock { --jb-tint: var(--tip); }
+.markdown-body .jb-paper .jb-blocktitle { margin-bottom: 6px; padding: 0; font-weight: 600; color: var(--jb-tint); background: none; }
+.markdown-body .jb-paper .jb-blockbody { padding: 0; }
+.markdown-body .jb-paper .jb-blockbody > :last-child { margin-bottom: 0; }
+/* a theorem's title runs in, as LaTeX sets it, bold (a proof's italic); its text italic */
+.markdown-body .jb-paper .jb-theorem { display: block; padding: 0; border: 0; }
 .markdown-body .jb-paper .jb-theorem > :is(.jb-blocktitle, .jb-blockbody), .markdown-body .jb-paper .jb-theorem > .jb-blockbody > p:first-child { display: inline; }
-.markdown-body .jb-paper .jb-theorem { display: block; }
-.markdown-body .jb-paper .jb-theorem > .jb-blocktitle { margin-right: 0.4em; }
+.markdown-body .jb-paper .jb-theorem > .jb-blocktitle { margin: 0 0.4em 0 0; color: inherit; }
 .markdown-body .jb-paper .jb-theorem:not(.jb-thm-proof) > .jb-blocktitle::after { content: '.'; }
+.markdown-body .jb-paper .jb-theorem:not(.jb-thm-proof):not(.jb-thm-definition):not(.jb-thm-example) .jb-blockbody { font-style: italic; }
 .markdown-body .jb-paper .jb-thm-proof > .jb-blocktitle { font-style: italic; font-weight: 400; }
 .markdown-body .jb-paper .jb-columns { display: block; }
-.markdown-body .jb-paper .jb-figure figcaption { font-size: 0.92em; }
-.markdown-body .jb-paper .jb-figlabel { color: inherit; }
-.markdown-body .jb-paper .jb-footnotes { margin-top: 2.5em; font-size: 0.85em; }
-.markdown-body .jb-paper .jb-fn { margin-bottom: 0.3em; }
-.markdown-body .jb-paper .jb-fn p { text-indent: 0; }
-@media (max-width: 640px) {
-  .markdown-body .jb-paper { padding: 1.6em 1.1em 2.2em; }
-  .markdown-body .jb-abstract { margin: 0 0.6em 1.6em; }
-}
+.markdown-body .jb-paper .jb-figure figcaption { margin-top: 4px; font-size: 0.9em; color: var(--ink-soft); }
+.markdown-body .jb-paper .jb-figlabel { font-weight: 600; color: var(--ink); }
+.markdown-body .jb-paper .jb-fnref a { color: var(--link); }
+.markdown-body .jb-paper .jb-footnotes { margin-top: 32px; padding-top: 8px; font-size: 0.85em; color: var(--ink-soft); border-top: 1px solid var(--rule-soft); }
+.markdown-body .jb-paper .jb-footnotes::before { content: none; }
+.markdown-body .jb-paper .jb-fn { margin: 0 0 0.3em; }
 
 /* ---- touch screens --------------------------------------------------------
  *
@@ -1266,12 +1243,11 @@ a.minor:hover { color: var(--accent); }
   .markdown-body .jb-frame:last-child { break-after: auto; }
   .markdown-body .jb-frame.jb-overflow { border-color: var(--rule); }
   .markdown-body .jb-frame.jb-overflow::after, .markdown-body .jb-sectionmark { display: none; }
-  /* a jimbeamer document (documentclass: article): the paper is the printed page itself, on
-     portrait pages with an article's margins (the named page "article", below), its text the
-     page's whole width; headings stay with what follows them, and a figure, theorem, block,
-     displayed formula or the title block is not split across pages where it fits on one */
+  /* a jimbeamer document (documentclass: article): on portrait pages with an article's margins
+     (the named page "article", below), its text the page's whole width; headings stay with
+     what follows them, and a figure, theorem, block, displayed formula or the title block is
+     not split across pages where it fits on one */
   .markdown-body .jb-doc { page: article; }
-  .markdown-body .jb-paper { max-width: none; margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; }
   .markdown-body .jb-paper .jb-h { break-after: avoid; break-inside: avoid; }
   .markdown-body .jb-paper :is(.jb-figure, .jb-block, .jb-theorem, .jb-math-display, .jb-columns, .jb-maketitle, .jb-abstract, .jb-fn) { break-inside: avoid; }
 }

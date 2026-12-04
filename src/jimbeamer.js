@@ -46,7 +46,7 @@
 //   code. What it does not know (a \foo{…} of the deck's own, a tikzpicture) is shown as
 //   its LaTeX, set apart, never dropped;
 // - Markdown with jimbeamer's additions: `==highlight==`, `[text]{.macro}`, lettered and
-//   roman lists (`(a)`, `ii)`), an image's `{width=0.5 height=…}`, a lone image with alt
+//   roman lists (`(a)`, `ii)`), an image's `{width=0.5 height=…}` (or `20%`), a lone image with alt
 //   text as a figure with a caption; `%` lines are comments; a single `~` is a tie.
 //
 // Every frame carries `data-line` (its first source line), and so does every top-level block
@@ -1048,8 +1048,9 @@ function documentHeading(text) {
 }
 
 /**
- * A document (`documentclass:` anything but beamer) as one long page, the way the class sets
- * it: \maketitle's title block, the abstract, the table of contents, numbered headings (by
+ * A document (`documentclass:` anything but beamer), shown as the preview shows Markdown (one
+ * page, no page breaks; .jb-paper is only the text's box, which `\textwidth` and the like are
+ * measured against), with what the class makes of it: \maketitle's title block, the abstract, the table of contents, numbered headings (by
  * their level, counted down from \section, or \chapter in book and its kind, or `top-level`),
  * the body as a deck's (columns one after another, as beamerarticle sets them; theorems and
  * figures numbered; no pauses), and the footnotes at the end.
@@ -1140,8 +1141,7 @@ function renderDocument(lines, start, meta, scan, opts) {
     }
   }
   parts.push(footnotes(ctx, 'section'));
-  const measure = `${round(textW / 0.3515 / pt)}em`;
-  return `<div class="jb-doc jb-fs-${pt}"${langAttr(meta)}><div class="jb-paper" data-jb-measure="${measure}">\n${parts.filter(Boolean).join('\n')}\n</div></div>`;
+  return `<div class="jb-doc"${langAttr(meta)}><div class="jb-paper">\n${parts.filter(Boolean).join('\n')}\n</div></div>`;
 }
 
 function roman(n) {
@@ -1267,8 +1267,9 @@ function fill(html, ctx) {
   // a lettered or roman list: its style on the <ol>
   html = html.replace(/<ol\b([^>]*)>(\s*<li\b[^>]*>(?:<p\b[^>]*>)?)\uE000([0-9a-z]+)\uE001/g,
     (all, a, li, k) => (at(k).list ? `<ol class="jb-ol-${at(k).list === at(k).list.toLowerCase() ? 'lower' : 'upper'}-${/i/i.test(at(k).list) ? 'roman' : 'alpha'}"${a}>${li}` : all));
-  // an image's attributes: on the image
-  html = html.replace(/(<img\b[^>]*?)(\s*\/?>)\uE000([0-9a-z]+)\uE001/g, (all, a, b, k) => (at(k).img ? `${a}${at(k).img}${b}` : all));
+  // an image's attributes: on the image (and the placeholder gone even when none was
+  // understood, or the image would no longer be alone in its paragraph, and lose its caption)
+  html = html.replace(/(<img\b[^>]*?)(\s*\/?>)\uE000([0-9a-z]+)\uE001/g, (all, a, b, k) => (at(k).img !== undefined ? `${a}${at(k).img}${b}` : all));
   // a token alone in a paragraph: its block form
   html = html.replace(/<p( data-line="\d+")?>\uE000([0-9a-z]+)\uE001<\/p>/g, (all, line, k) => {
     const b = at(k).block;
@@ -1652,7 +1653,10 @@ function imageAttributes(attrs, ctx) {
     const key = m[1];
     const v = m[2].replace(/^["']|["']$/g, '');
     if (key === 'width' || key === 'height') {
-      const len = cssLength(v, ctx, key === 'width' ? 'w' : 'h');
+      // `20%` as pandoc reads it, 0.2 of the text width (or height). jimbeamer itself hands
+      // it to \includegraphics as written, where the `%` comments out the rest of the line.
+      const pc = v.match(/^(\d*\.?\d+)%$/);
+      const len = cssLength(pc ? String(+pc[1] / 100) : v, ctx, key === 'width' ? 'w' : 'h');
       if (len) out += ` data-jb-${key}="${escapeHtml(len)}"`;
     }
   }
