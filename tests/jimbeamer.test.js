@@ -1090,7 +1090,8 @@ test('a pipe table\'s cells: the row split at | first, in maths and code too; \\
 // ---- macros of the deck's own (\newcommand and its kin)
 
 /** A formula's MathML, without its annotation (the TeX as written). */
-const mathml = (html) => html.replace(/<annotation[^>]*>[^<]*<\/annotation>/g, '');
+// (the formulas without their TeX, and without the class a deck's single letters may carry)
+const mathml = (html) => html.replace(/<annotation[^>]*>[^<]*<\/annotation>/g, '').replace(/<mi class="jb-v">/g, '<mi>');
 
 test('macros: from header-includes, then the @preamble blocks, in text and maths, the title too', () => {
   const deck = [
