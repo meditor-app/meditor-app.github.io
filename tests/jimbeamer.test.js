@@ -701,6 +701,33 @@ test('a document: every heading and top-level block carries its source line; len
   assert.ok(Math.abs(width('geometry: [a4paper, margin=2cm]') - 3000 / 170) < 0.01);
 });
 
+test('a percentage width or height on an image: a fraction of the text, and still a figure', () => {
+  // jimbeamer hands `width=20%` to \includegraphics as written (where the % comments out the
+  // rest); pandoc, and the author, mean 0.2\textwidth
+  const fig = (attrs, doc = true) => {
+    const html = renderDeck(`${doc ? '---\ndocumentclass: article\n---\n' : '# S\n\n'}![A captioned figure](f.svg){${attrs}}\n`);
+    const m = html.match(/<figure class="jb-figure" data-line="\d+"><img src="f.svg" alt="A captioned figure"([^>]*)><figcaption><span class="jb-figlabel">Figure(?: 1)?:<\/span> A captioned figure<\/figcaption><\/figure>/);
+    assert.ok(m, `no figure for {${attrs}}: ${html}`);
+    return m[1];
+  };
+  for (const doc of [true, false]) {
+    assert.equal(fig('width=20%', doc), ' data-jb-width="20%"');
+    assert.equal(fig('width=20%', doc), fig('width=0.2', doc));
+    assert.equal(fig('width=12.5%', doc), ' data-jb-width="12.5%"');
+    assert.equal(fig('height=50%', doc), fig('height=0.5', doc));
+    assert.equal(fig('width=0.5\\textwidth', doc), ' data-jb-width="50%"');
+    assert.equal(fig('.plain #fig width=50% height=3cm', doc), fig('width=0.5 height=3cm', doc));
+    assert.match(fig('width=3cm', doc), /^ data-jb-width="\d+(\.\d+)?cqw"$/);
+    // what is not a length is left out, but the figure and its caption stay (as jimbeamer's do)
+    for (const bad of ['width=abc', 'width=20%%', 'width=%', 'clip', 'width= ', '.plain']) assert.equal(fig(bad, doc), '', bad);
+    assert.equal(fig('width=abc height=0.5', doc), fig('height=0.5', doc));
+  }
+  assert.equal(fig('width=3cm'), ' data-jb-width="24.74cqw"'); // 30 mm of a 121 mm text
+  // without alt text, a bare image, sized all the same; inline, in its sentence
+  assert.match(renderDeck('# S\n\n![](f.svg){width=20%}\n'), /<p data-line="2"><img src="f.svg" alt="" data-jb-width="20%"><\/p>/);
+  assert.match(renderDeck('# S\n\nSee ![x](f.svg){width=abc} here\n'), /<p data-line="2">See <img src="f.svg" alt="x"> here<\/p>/);
+});
+
 test('the outline (Ctrl+P, #): headings as jimbeamer reads them, without their attributes', () => {
   const doc = '---\ndocumentclass: article\n---\n# Introduction {#intro}\n\n## Details[^n] {.unnumbered}\n\n```\n# not one\n```\n<!--\n# parked\n-->\n===\ntitle: A slide\n---\n\nText\n----\n\n# Appendix {.part}\n';
   assert.deepEqual(jimbeamerOutline(doc), [
