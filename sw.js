@@ -31,6 +31,7 @@ const SHELL = [
   'src/ui/localfiles.js',
   'src/ui/menus.js',
   'src/ui/merge.js',
+  'src/ui/navigation.js',
   'src/ui/paste.js',
   'src/ui/preview.js',
   'src/ui/previewevents.js',

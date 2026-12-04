@@ -2,9 +2,9 @@
 
 import { escapeHtml } from '../markdown.js';
 import { parseGitHubUrl, splitRefPath, ago } from '../links.js';
-import { go } from '../ui.js';
 import { auth, installUrl } from './account.js';
 import { $, K, store, state } from './context.js';
+import { go } from './navigation.js';
 import { renderRecent } from './recent.js';
 
 // ---------------------------------------------------------------- repositories

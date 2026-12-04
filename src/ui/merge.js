@@ -1,13 +1,13 @@
 // Merging the text being edited with the file's latest version on GitHub.
 
 import { merge3, findConflicts, theirsLabel } from '../diff.js';
-import { showBanner } from '../ui.js';
 import { showDiff, rebaseOnLatest } from './commit.js';
 import { $, drafts, state, status, busy, draftWarning } from './context.js';
 import { active, draftKey, src } from './document.js';
 import { keepVersion } from './drafthistory.js';
 import { setText, updateDirty } from './editor.js';
 import { saveDraftNow } from './keepdrafts.js';
+import { showBanner } from './navigation.js';
 import { measureLines } from './scrollsync.js';
 
 // ---------------------------------------------------------------- merging

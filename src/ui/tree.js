@@ -3,10 +3,10 @@
 import { escapeHtml } from '../markdown.js';
 import { MARKDOWN_EXT } from '../github.js';
 import { githubUrl, basename } from '../links.js';
-import { go, notTextKey, notTextReason } from '../ui.js';
 import { showBackupStatus } from './backups.js';
 import { $, K, state } from './context.js';
 import { openFileDialog } from './fileops.js';
+import { go, notTextKey, notTextReason } from './navigation.js';
 import { renderRecent } from './recent.js';
 import { closeDrawer } from './view.js';
 

@@ -2,8 +2,8 @@
 
 import { escapeHtml } from '../markdown.js';
 import { dirname, basename, addRecent, removeRecent, ago } from '../links.js';
-import { go } from '../ui.js';
 import { $, K, store, state } from './context.js';
+import { go } from './navigation.js';
 import { closeDrawer } from './view.js';
 
 // ---------------------------------------------------------------- recent files

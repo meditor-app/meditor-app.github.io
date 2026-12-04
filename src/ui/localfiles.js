@@ -9,7 +9,6 @@ import { formatSize } from '../images.js';
 import {
   LOCAL_TYPES, changedOnDisk, asHint, restoreRule, suggestedName, saveOptions, noSaveBackText,
 } from '../localfile.js';
-import { go, routing, showBanner, hideBanner, showDoc } from '../ui.js';
 import { updateCommitButton } from './commit.js';
 import { IS_MAC, K, store, drafts, state, toast, status } from './context.js';
 import { isDeckDoc, src, local, localGen, setLocal, localDirty } from './document.js';
@@ -18,6 +17,7 @@ import { asStored, keepVersion } from './drafthistory.js';
 import { setText, updateDirty } from './editor.js';
 import { IDB, idbDo } from './idb.js';
 import { saveDraftNow } from './keepdrafts.js';
+import { go, routing, showBanner, hideBanner, showDoc } from './navigation.js';
 
 // ---------------------------------------------------------------- local files
 //
