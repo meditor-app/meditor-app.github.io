@@ -812,7 +812,7 @@ function makeContext(meta, opts, scan, more) {
     // footnotes: the definitions; those referenced so far, by label, and in order (a slide's,
     // or the document's); how many were set; whether a heading or a note is being rendered
     notes: scan.notes, noteNums: new Map(), noteList: [], noteCount: 0, noteSeq: 0, inTitle: 0, inNote: 0, inToc: false,
-    figures: 0, theorems: 0,
+    figures: 0, theorems: 0, equations: 0,
     ...more,
   };
 }
@@ -1766,7 +1766,32 @@ function renderDirective(node, ctx) {
   if (name === 'quote' || name === 'quotation' || name === 'verse') {
     return `<blockquote class="jb-quote"${at}>${flow(node.children)}</blockquote>`;
   }
+  // @equation … @end equation and its kin hold LaTeX maths, not Markdown
+  if (MATH_ENVS.has(name)) return mathEnvironment(name, `${args}\n${directiveSource(node.children)}`, ctx, at);
   return `<div class="jb-env"${at}>${tag(`${name}${overlay}${args ? ` ${args}` : ''}`)}${flow(node.children)}</div>`;
+}
+
+/** What a directive's lines said, as written (for one whose contents are not Markdown). */
+function directiveSource(children) {
+  return children.map((c) => {
+    if (c.md !== undefined) return c.md;
+    if (c.macro !== undefined) return c.macro;
+    if (c.math !== undefined) return c.math;
+    if (c.raw !== undefined) return c.text;
+    if (c.dir !== undefined) return `${directiveSource(c.children)}`;
+    return '';
+  }).join('\n');
+}
+
+// numbered as LaTeX numbers them: one number for the whole display
+const NUMBERED_MATH = new Set(['equation', 'multline']);
+
+/** A display-maths environment, its body the TeX between \begin and \end; numbered as on paper. */
+function mathEnvironment(name, body, ctx, at = '') {
+  const html = mathHtml(`\\begin{${name}}${body}\\end{${name}}`, true);
+  const numbered = NUMBERED_MATH.has(name) && !/\\(?:nonumber|notag|tag)(?![A-Za-z])/.test(body);
+  const open = html.replace('<div class="jb-math jb-math-display"', `<div class="jb-math jb-math-display${numbered ? ' jb-numbered' : ''}"${at}`);
+  return numbered ? open.replace(/<\/div>$/, `<span class="jb-eqno">(${++ctx.equations})</span></div>`) : open;
 }
 
 // ---------------------------------------------------------------- raw LaTeX
@@ -1794,7 +1819,7 @@ function rawEnvironment(name, text, ctx) {
   if (ctx.depth > MAX_DEPTH) return latexCode(text);
   ctx.depth++;
   try {
-    if (MATH_ENVS.has(name)) return mathHtml(text, true);
+    if (MATH_ENVS.has(name)) return mathEnvironment(name, body, ctx);
     if (VERBATIM_ENVS.has(name)) {
       if (name === 'minted') body = body.replace(/^(\[[^\]]*\])?\{[^}]*\}/, '');
       return `<pre class="jb-verbatim"><code>${escapeHtml(body.replace(/^\n/, '').replace(/\n[ \t]*$/, ''))}</code></pre>`;
