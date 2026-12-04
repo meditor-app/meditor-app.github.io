@@ -14,9 +14,9 @@ import {
 } from './links.js';
 import {
   wrap, togglePrefix, orderedList, taskList, heading, link, codeBlock, table, rule, indent, continueList,
-  toggleTask, countWords, indentUnit, newlineIndent, inCode, pasteLink, insertMarkdown, isSubstitution,
+  toggleTask, countWords, indentUnit, newlineIndent, isSubstitution,
 } from './edit.js';
-import { markdownToPaste, mathMarkdown } from './htmlmd.js';
+import { mathMarkdown } from './htmlmd.js';
 import { exportCss, exportTitle, exportBody, standaloneHtml, exportFileName } from './export.js';
 import {
   formatTable, nextCell, tableEnter, addRow, removeRow, addColumn, removeColumn, inTable,
@@ -31,7 +31,7 @@ import { retokenize, rangesByLine, lineHtml, syntaxFor } from './mdsyntax.js';
 import { isMarkdown, isDeck, notTextKind, fileLanguage, newFilePath, MAX_TEXT_BYTES } from './filetypes.js';
 import { renderDeck, deckLabels, jimbeamerOutline } from './jimbeamer.js';
 import { proposeChange } from './fork.js';
-import { proposeImagePath, imageMarkdown, referencedPaths, formatSize } from './images.js';
+import { referencedPaths, formatSize } from './images.js';
 import {
   newFileText, listDrafts, commitRows, commitMessage, baseProblem, commitList, shouldAskPersist,
 } from './drafts.js';
@@ -58,6 +58,10 @@ import {
   local, localGen, setLocal, localDirty,
 } from './ui/document.js';
 import { IDB, lifecycle, closeIdb, idbDo } from './ui/idb.js';
+import {
+  imageId, imagesOf, forgetImages, clearPending, pendingEntry, loadPending, imagesToCommit, paste, onPaste,
+  onDragOver, onDrop, movePending,
+} from './ui/paste.js';
 
 // The theme chosen with ◐ ('light' or 'dark'; null follows the system), kept in the prefs. It
 // is set the moment this module runs, before boot() and, as a rule, before the page is first
@@ -468,7 +472,7 @@ function setText(text, undoable = false) {
 }
 
 /** Apply an edit computed by edit.js through the browser, so Ctrl+Z can undo it. */
-function applyEdit(r) {
+export function applyEdit(r) {
   const ta = src();
   const old = ta.value;
   let p = 0;
@@ -714,7 +718,7 @@ function saveDraftNow() {
 const installedApp = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 let keepAsked = false; // (once per visit at most)
 
-async function keepStorage() {
+export async function keepStorage() {
   const s = navigator.storage;
   if (keepAsked || !s?.persist || !s.persisted) return;
   keepAsked = true;
@@ -827,7 +831,7 @@ function updateCommitButton() {
 }
 
 /** The user cannot push to the open repository, but can fork it and propose the change. */
-const canFork = () => !!state.user && !!state.repo && !state.repo.canPush
+export const canFork = () => !!state.user && !!state.repo && !state.repo.canPush
   && state.user.login.toLowerCase() !== state.repo.owner.toLowerCase();
 
 function onKeyDown(e) {
@@ -837,8 +841,8 @@ function onKeyDown(e) {
   const md = isMdDoc();
   // Ctrl+Shift+V (⌘⇧V): the paste that follows is plain text, as it was
   if (mod && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'v') {
-    plainPaste = true;
-    setTimeout(() => { plainPaste = false; }, 500);
+    paste.plainPaste = true;
+    setTimeout(() => { paste.plainPaste = false; }, 500);
   }
   if (md && commandHeld(e, IS_MAC) && !e.altKey) {
     const k = e.key.toLowerCase();
@@ -1509,159 +1513,6 @@ function initFind() {
   });
 }
 
-// ---------------------------------------------------------------- pasted images
-//
-// An image pasted or dropped into the source goes next to the document (see images.js): its
-// link is inserted at once, the preview shows it from an object URL, and it is committed with
-// the document, in the same commit. Until then it is kept with the draft, in IndexedDB (local
-// storage holds strings, and too few of them for images), under the draft's key. Images whose
-// link is gone by the time of the commit are left out, and forgotten.
-
-const imageId = (doc, path) => `${doc}\n${path}`;
-const imagesOf = (doc) => idbDo('readonly', (s) => s.index('doc').getAll(doc)).catch(() => []);
-/** Forgets the images kept for the draft `doc` (only those at `paths`, if given). */
-const forgetImages = (doc, paths = null) => idbDo('readwrite', (s) => {
-  const req = s.index('doc').openCursor(IDBKeyRange.only(doc));
-  req.onsuccess = () => {
-    const c = req.result;
-    if (!c) return;
-    if (!paths || paths.includes(c.value.path)) c.delete();
-    c.continue();
-  };
-}).catch(() => {});
-
-/** Lets go of the open document's pending images (they stay in IndexedDB). */
-function clearPending() {
-  for (const p of state.pending.values()) URL.revokeObjectURL(p.url);
-  state.pending = new Map();
-}
-
-const pendingEntry = (blob, rel) => ({ blob, rel, url: URL.createObjectURL(blob) });
-
-/** After opening a file: its images from an earlier visit, less those its text no longer links. */
-async function loadPending(loc, draftText) {
-  const doc = draftKey(loc);
-  const recs = await imagesOf(doc);
-  if (!state.loc || draftKey(state.loc) !== doc || !recs.length) return;
-  const used = new Set([...referencedPaths(src().value, loc.path), ...referencedPaths(draftText || '', loc.path)]);
-  const gone = [];
-  for (const r of recs) {
-    if (!used.has(r.path)) gone.push(r.path);
-    else if (!state.pending.has(r.path)) state.pending.set(r.path, pendingEntry(r.blob, r.rel));
-  }
-  if (gone.length) forgetImages(doc, gone);
-  if (state.pending.size) renderPreview(true);
-}
-
-/** The pending images the text still links to, in the order they were pasted. */
-function imagesToCommit() {
-  if (!state.loc || !state.pending.size) return [];
-  const used = referencedPaths(src().value, state.loc.path);
-  return [...state.pending].filter(([path]) => used.has(path)).map(([path, p]) => ({ path, ...p }));
-}
-
-let plainPaste = false;
-
-/**
- * Pasting into a Markdown file: images are added to the repository with it; a URL over
- * selected text makes it a link; formatted text (a web page, Google Docs, Word: text/html)
- * becomes Markdown (htmlmd.js). Ctrl+Shift+V pastes the plain text, as does any paste into
- * code. Each goes in through applyEdit, so one Ctrl+Z takes it back out.
- */
-function onPaste(e) {
-  if (!isMdDoc()) return; // a picture means nothing in code: the browser does what it does
-  const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/'));
-  if (files.length) {
-    e.preventDefault();
-    addImages(files);
-    return;
-  }
-  const plain = plainPaste;
-  plainPaste = false;
-  const data = e.clipboardData;
-  if (plain || !data) return;
-  const text = data.getData('text/plain');
-  const s = sel();
-  const asLink = text && pasteLink(s, text);
-  if (asLink) {
-    e.preventDefault();
-    applyEdit(asLink);
-    return;
-  }
-  const html = data.getData('text/html');
-  if (!html || inCode(s.text, s.start)) return;
-  const md = markdownToPaste(html, text, { deck: isDeckDoc() });
-  if (md === null) return;
-  e.preventDefault();
-  applyEdit(insertMarkdown(s, md));
-  status(shortcutText('Pasted as Markdown. Ctrl+Z, then Ctrl+Shift+V, pastes the plain text instead.', IS_MAC));
-}
-
-function onDragOver(e) {
-  if (![...(e.dataTransfer?.types || [])].includes('Files')) return;
-  e.preventDefault(); // or the browser opens the file in place of the editor
-  e.dataTransfer.dropEffect = 'copy';
-}
-
-function onDrop(e) {
-  const all = [...(e.dataTransfer?.files || [])];
-  if (!all.length) return;
-  e.preventDefault();
-  const files = all.filter((f) => f.type.startsWith('image/'));
-  if (files.length && !isMdDoc()) toast('Images can be added to Markdown files only.');
-  else if (files.length) addImages(files);
-  else toast('Only images can be dropped into the text.');
-}
-
-function addImages(files) {
-  const loc = state.loc;
-  if (!loc) {
-    toast('An image goes into a repository with the document that shows it: open a file from a repository first.');
-    return;
-  }
-  if (state.repo && !state.repo.canPush) {
-    toast(canFork()
-      ? 'You cannot push to this repository: “fork and propose” will commit the image with the document in your fork.'
-      : 'You cannot push to this repository, so the image cannot be committed with the document.');
-  }
-  const inTree = new Set((state.tree?.entries || []).map((e) => e.path.toLowerCase()));
-  const taken = (p) => inTree.has(p.toLowerCase()) || [...state.pending.keys()].some((k) => k.toLowerCase() === p.toLowerCase());
-  const doc = draftKey(loc);
-  const rels = [];
-  for (const f of files) {
-    const { path, rel } = proposeImagePath(loc.path, f, taken);
-    const blob = f.slice(0, f.size, f.type); // a Blob: IndexedDB need not keep the File's name
-    state.pending.set(path, pendingEntry(blob, rel));
-    rels.push(rel);
-    idbDo('readwrite', (s) => s.put({ id: imageId(doc, path), doc, path, rel, blob, at: Date.now() }))
-      .catch(() => status('This browser cannot keep the image for later (no IndexedDB): commit it before closing the page.', 'warn'));
-  }
-  keepStorage();
-  const { text, start, end } = sel();
-  const md = imageMarkdown(rels);
-  applyEdit({ text: text.slice(0, start) + md + text.slice(end), start: start + md.length, end: start + md.length });
-  renderPreview(true);
-  status(`${rels.length === 1 ? rels[0] : `${rels.length} images`} will be committed with ${basename(loc.path)}.`);
-}
-
-/** A renamed document's images: re-keyed, and moved with it so that their links still hold. */
-async function movePending(from, to) {
-  const recs = await imagesOf(draftKey(from));
-  if (!recs.length) return;
-  const doc = draftKey(to);
-  const moved = recs.map((r) => {
-    const path = joinPath(dirname(to.path), r.rel);
-    return { ...r, doc, path, id: imageId(doc, path) };
-  });
-  await forgetImages(draftKey(from));
-  await idbDo('readwrite', (s) => { for (const r of moved) s.put(r); }).catch(() => {});
-  if (state.loc && draftKey(state.loc) === doc) {
-    clearPending();
-    for (const r of moved) state.pending.set(r.path, pendingEntry(r.blob, r.rel));
-    renderPreview(true);
-  }
-}
-
 // ---------------------------------------------------------------- draft history and the bin
 //
 // Earlier versions of each draft (history.js says when one is kept), and the drafts that were
@@ -2095,7 +1946,7 @@ function resolveLink(url) {
 }
 
 let renderSeq = 0;
-async function renderPreview(now = false) {
+export async function renderPreview(now = false) {
   clearTimeout(renderTimer);
   const text = src().value;
   const out = $('preview');
