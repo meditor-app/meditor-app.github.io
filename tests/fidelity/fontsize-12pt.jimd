@@ -1,0 +1,59 @@
+---
+title: 'Twelve Points'
+author: 'Jane Doe'
+date: '4 December 2026'
+fontsize: 12pt
+---
+
+# Bullets
+
+* a first item, with a line long enough to wrap onto a second line of the slide
+* a second item
+    * the second level
+        * the third level
+* back at the first level
+
+1. a numbered item
+2. and another
+
+# Blocks
+
+@block Block title
+A plain block with some text in it.
+@end
+
+@alertblock Alert block
+Something went wrong here.
+@end
+
+@theorem[Pumping lemma]
+For every **regular** language $L$ there is $p$.
+@end
+
+# Two columns
+
+@columns
+@column 0.45
+* left column
+* with a list
+@column 0.45
+Some *emphasis*, some **bold**, some \alert{alerted} text, and a footnote[^n].
+@end columns
+
+[^n]: The footnote.
+
+# Too much
+
+* item one of a list long enough to fill a slide
+* item two of a list long enough to fill a slide
+* item three of a list long enough to fill a slide
+* item four of a list long enough to fill a slide
+* item five of a list long enough to fill a slide
+* item six of a list long enough to fill a slide
+* item seven of a list long enough to fill a slide
+* item eight of a list long enough to fill a slide
+* item nine of a list long enough to fill a slide
+* item ten of a list long enough to fill a slide
+* item eleven of a list long enough to fill a slide
+* item twelve of a list long enough to fill a slide
+* item thirteen of a list long enough to fill a slide
