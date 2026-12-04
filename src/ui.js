@@ -14,13 +14,11 @@ import {
 import { exportCss, exportTitle, exportBody, standaloneHtml, exportFileName } from './export.js';
 import { lineDiff, merge3, findConflicts, theirsLabel, draftLabel } from './diff.js';
 import { findShortcut, shortcutText, commandHeld, quickOpenShortcut } from './find.js';
-import { isMarkdown, notTextKind, newFilePath, MAX_TEXT_BYTES } from './filetypes.js';
-import { jimbeamerOutline } from './jimbeamer.js';
+import { notTextKind, newFilePath, MAX_TEXT_BYTES } from './filetypes.js';
 import { proposeChange } from './fork.js';
 import { referencedPaths, formatSize } from './images.js';
 import { newFileText, listDrafts, commitRows, commitMessage, baseProblem, commitList } from './drafts.js';
 import { loadLocation, latest, NotTextError } from './nav.js';
-import { parseQuery, rankFiles, highlightHtml, outline, filterHeadings } from './quickopen.js';
 import { Backups, backupRef, backupPolicy, warningText } from './backup.js';
 import {
   LOCAL_TYPES, LOCAL_ACCEPT, localTitle, saveButton, changedOnDisk, launchPick, asHint, restoreRule,
@@ -54,10 +52,11 @@ import {
 } from './ui/paste.js';
 import { renderPreview } from './ui/preview.js';
 import { onPreviewClick, onPreviewCopy, onPreviewDblClick } from './ui/previewevents.js';
+import { openQuick, initQuick } from './ui/quickswitch.js';
 import { rememberRecent, renderRecent, onRecentClick } from './ui/recent.js';
-import { sync, measureLines, syncFrom, caretBox, keepCaretInView } from './ui/scrollsync.js';
-import { closeSuggest, initSuggest } from './ui/suggest.js';
-import { draftPaths, renderTree, onTreeClick, renderBranches } from './ui/tree.js';
+import { sync, measureLines, syncFrom, keepCaretInView } from './ui/scrollsync.js';
+import { initSuggest } from './ui/suggest.js';
+import { renderTree, onTreeClick, renderBranches } from './ui/tree.js';
 
 // The theme chosen with ◐ ('light' or 'dark'; null follows the system), kept in the prefs. It
 // is set the moment this module runs, before boot() and, as a rule, before the page is first
@@ -474,204 +473,6 @@ export function updateCommitButton() {
 /** The user cannot push to the open repository, but can fork it and propose the change. */
 export const canFork = () => !!state.user && !!state.repo && !state.repo.canPush
   && state.user.login.toLowerCase() !== state.repo.owner.toLowerCase();
-
-// ---------------------------------------------------------------- the quick switcher
-//
-// Ctrl+P (or "go to…"): a dialog that fuzzy-matches what is typed against the files of the
-// branch that meditor opens (those the file list does not grey out), recent ones first; or,
-// after '#' (or '@'), against the open document's headings, its outline. Without a
-// repository, the recent files of any repository stand in for the file list. The pure
-// parts are in quickopen.js.
-
-const quick = { mode: 'file', items: [], cur: -1 };
-const QUICK_MAX = 100;
-
-/** The branch's files that open as text, and the new ones that so far exist as drafts. */
-function quickFiles() {
-  const repo = state.repo;
-  const tree = state.tree;
-  if (!repo || !tree) return [];
-  const loc = { owner: repo.owner, name: repo.name, ref: tree.ref };
-  const out = [];
-  for (const e of tree.entries) {
-    if (e.type !== 'file') continue;
-    if (notTextReason(e.path, e.size, state.notText.get(notTextKey({ ...loc, path: e.path })))) continue;
-    out.push(e.path);
-  }
-  for (const d of draftPaths()) out.push(d);
-  if (state.loc?.path && state.doc.isNew) out.push(state.loc.path);
-  return out;
-}
-
-function openQuick(mode = 'file') {
-  const dlg = $('quickDlg');
-  const input = $('quickInput');
-  if (!dlg.open) {
-    if (document.querySelector('dialog[open]')) return;
-    closeSuggest();
-    input.value = mode === 'heading' ? '#' : '';
-    dlg.showModal();
-  } else if ((parseQuery(input.value).mode === 'heading') !== (mode === 'heading')) {
-    input.value = mode === 'heading' ? `#${input.value}` : input.value.replace(/^\s*[#@]/, '');
-  }
-  renderQuick();
-  input.focus();
-  input.setSelectionRange(input.value.length, input.value.length);
-}
-
-/** The list for what is typed. */
-function renderQuick() {
-  const { mode, text } = parseQuery($('quickInput').value);
-  quick.mode = mode;
-  for (const b of document.querySelectorAll('[data-quick]')) b.setAttribute('aria-pressed', String(b.dataset.quick === mode));
-  $('quickList').setAttribute('aria-label', mode === 'heading' ? 'headings' : 'files');
-  let note = '';
-  let best = 0;
-  if (mode === 'heading') {
-    const heads = !isMdDoc() ? [] : isDeckDoc() ? jimbeamerOutline(src().value) : outline(src().value);
-    const r = filterHeadings(text, heads);
-    quick.items = r.items.slice(0, 500).map((h) => ({ kind: 'heading', ...h }));
-    best = r.best;
-    note = !isMdDoc() ? 'No headings: this is not a Markdown file.'
-      : !heads.length ? 'No headings in this document.'
-        : !quick.items.length ? 'No heading matches.' : '';
-  } else if (state.repo && state.tree) {
-    const cur = state.loc;
-    const same = (r) => r.owner === state.repo.owner && r.name === state.repo.name && r.ref === state.tree.ref;
-    const recent = store.get(K.recent, []).filter(same).map((r) => r.path);
-    const hits = rankFiles(text, quickFiles(), { recent, current: cur?.path, limit: QUICK_MAX, isMarkdown });
-    const loc = { owner: state.repo.owner, name: state.repo.name, ref: state.tree.ref };
-    quick.items = hits.map((h) => ({ kind: 'file', ...h, loc: { ...loc, path: h.path } }));
-    note = !quick.items.length ? (text ? 'No file matches.' : 'No files on this branch.') : '';
-  } else {
-    // no repository open: the recent files, of whichever repository
-    const recent = store.get(K.recent, []);
-    const byKey = new Map(recent.map((r) => [`${r.owner}/${r.name}@${r.ref}/${r.path}`, r]));
-    const hits = rankFiles(text, [...byKey.keys()], { recent: [...byKey.keys()], limit: QUICK_MAX });
-    quick.items = hits.map((h) => {
-      const r = byKey.get(h.path);
-      const off = h.path.length - r.path.length;
-      return { kind: 'file', path: r.path, positions: h.positions.map((p) => p - off), recent: true, loc: r, where: `${r.owner}/${r.name} @ ${r.ref}` };
-    });
-    note = !recent.length ? 'No repository is open, and no recent files: type # to go to a heading of the scratchpad.'
-      : !quick.items.length ? 'No recent file matches. (No repository is open: only the recent files are listed.)' : '';
-  }
-  $('quickNote').textContent = note;
-  $('quickNote').hidden = !note;
-  const ul = $('quickList');
-  ul.replaceChildren(...quick.items.map((it, i) => {
-    const li = document.createElement('li');
-    li.id = `quick-${i}`;
-    li.setAttribute('role', 'option');
-    li.dataset.i = i;
-    if (it.kind === 'heading') {
-      li.className = `heading lv${Math.min(6, Math.max(1, it.level))}`;
-      li.innerHTML = `<span class="nm">${highlightHtml(it.text, it.positions)}</span><span class="detail">line ${it.line + 1}</span>`;
-    } else {
-      const dir = dirname(it.path);
-      const off = dir ? dir.length + 1 : 0;
-      li.className = 'file' + (isMarkdown(it.path) ? '' : ' txt') + (it.path === state.loc?.path && state.repo ? ' current' : '');
-      const where = it.where ? `${escapeHtml(it.where)}${dir ? ' : ' : ''}` : '';
-      li.innerHTML = `<span class="nm">${highlightHtml(basename(it.path), it.positions, off)}</span>`
-        + `<span class="detail">${where}${highlightHtml(dir, it.positions)}</span>`
-        + (it.recent && !it.where ? '<span class="tag">recent</span>' : '');
-      li.title = it.where ? `${it.where} : ${it.path}` : it.path;
-    }
-    return li;
-  }));
-  moveQuick(quick.items.length ? Math.max(0, best) : -1);
-}
-
-/** Make item `i` the chosen one (-1: none), and keep it in sight. */
-function moveQuick(i) {
-  quick.cur = i;
-  const input = $('quickInput');
-  for (const li of $('quickList').children) li.setAttribute('aria-selected', String(+li.dataset.i === i));
-  const li = i >= 0 ? $(`quick-${i}`) : null;
-  if (li) {
-    input.setAttribute('aria-activedescendant', li.id);
-    li.scrollIntoView({ block: 'nearest' });
-  } else input.removeAttribute('aria-activedescendant');
-}
-
-function chooseQuick(i = quick.cur) {
-  const it = quick.items[i];
-  if (!it) return;
-  $('quickDlg').close();
-  if (it.kind === 'heading') {
-    goToLine(it.line);
-    return;
-  }
-  closeDrawer();
-  go(it.loc);
-}
-
-/**
- * Puts the caret at the start of source line `line` and scrolls both panels there: the
- * editor near its top, the rendered page by sync scroll, or (when sync scroll does not
- * apply) to the block of that line.
- */
-function goToLine(line) {
-  const ta = src();
-  let pos = 0;
-  for (let k = 0; k < line && pos >= 0; k++) pos = ta.value.indexOf('\n', pos) + 1 || -1;
-  if (pos < 0) pos = ta.value.length;
-  ta.focus({ preventScroll: true });
-  ta.setSelectionRange(pos, pos);
-  if (state.view !== 'preview') ta.scrollTop = Math.max(0, caretBox(pos).top - ta.clientHeight / 6);
-  if (state.view === 'preview' || (state.view === 'split' && !state.sync) || renderer() === 'github') {
-    const el = $('preview').querySelector(`[data-line="${line}"]:not(input)`);
-    if (el) el.scrollIntoView({ block: 'start' });
-  }
-  updateStats();
-}
-
-function quickKey(e) {
-  const n = quick.items.length;
-  if (e.isComposing) return;
-  if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.altKey && n) {
-    e.preventDefault();
-    const d = e.key === 'ArrowDown' ? 1 : -1;
-    moveQuick(quick.cur < 0 ? (d > 0 ? 0 : n - 1) : (quick.cur + d + n) % n);
-  } else if ((e.key === 'PageDown' || e.key === 'PageUp') && n) {
-    e.preventDefault();
-    moveQuick(Math.min(n - 1, Math.max(0, quick.cur + (e.key === 'PageDown' ? 10 : -10))));
-  } else if (e.key === 'Enter') {
-    e.preventDefault();
-    chooseQuick();
-  } else if (quickOpenShortcut(keyInfo(e), IS_MAC)) {
-    // Ctrl+P again: the next one
-    e.preventDefault();
-    if (n) moveQuick((quick.cur + 1) % n);
-  }
-}
-
-function initQuick() {
-  const input = $('quickInput');
-  input.addEventListener('input', renderQuick);
-  input.addEventListener('keydown', quickKey);
-  const ul = $('quickList');
-  ul.addEventListener('mousedown', (e) => e.preventDefault()); // the focus stays in the field
-  ul.addEventListener('click', (e) => {
-    const li = e.target.closest('li[data-i]');
-    if (li) chooseQuick(+li.dataset.i);
-  });
-  for (const b of document.querySelectorAll('[data-quick]')) {
-    b.addEventListener('mousedown', (e) => e.preventDefault());
-    b.addEventListener('click', () => openQuick(b.dataset.quick));
-  }
-  // a click on the backdrop (outside the dialog's box) closes it
-  $('quickDlg').addEventListener('click', (e) => {
-    if (e.target !== $('quickDlg')) return;
-    const r = e.target.getBoundingClientRect();
-    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) $('quickDlg').close();
-  });
-  // back to the text, where it was left (or where chooseQuick put it)
-  $('quickDlg').addEventListener('close', () => {
-    if (state.view !== 'preview') src().focus({ preventScroll: true });
-  });
-  $('quickOpen').addEventListener('click', () => openQuick());
-}
 
 // ---------------------------------------------------------------- repositories
 
