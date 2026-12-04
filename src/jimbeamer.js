@@ -753,7 +753,7 @@ function bodyTree(lines) {
  * @returns {string}
  */
 export function renderDeck(source, opts = {}) {
-  let lines = String(source).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/[\uE000-\uE002\u0000]/g, '').split('\n');
+  let lines = String(source).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/[\uE000-\uE005\u0000]/g, '').split('\n');
   const fm = frontMatter(lines);
   const meta = fm ? fm.meta : {};
   const start = fm ? fm.end : 0;
@@ -779,7 +779,7 @@ export function renderDeck(source, opts = {}) {
   const shortDate = meta['short-date'] ?? meta.date;
   const shortInst = metaInline(meta['short-institute'] ?? meta.institute, ctx);
   // (TOTAL: the number of slides, once it is known)
-  const TOTAL = '\uE002';
+  const TOTAL = '\uE005';
   const footline = INFOLINE_THEMES.has(theme)
     ? (k) => `<div class="jb-footline jb-infolines"><span>${metaInline(shortAuthor, ctx)}${shortInst ? `<span class="jb-inst">(${shortInst})</span>` : ''}</span><span>${metaInline(shortTitle, ctx)}</span><span>${metaInline(shortDate, ctx)}<span class="jb-num">${k} / ${TOTAL}</span></span></div>`
     : SPLIT_THEMES.has(theme)
