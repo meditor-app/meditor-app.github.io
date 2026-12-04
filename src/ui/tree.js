@@ -3,10 +3,9 @@
 import { escapeHtml } from '../markdown.js';
 import { MARKDOWN_EXT } from '../github.js';
 import { githubUrl, basename } from '../links.js';
-import {
-  go, notTextKey, notTextReason, renderRecent, showBackupStatus, openFileDialog, closeDrawer,
-} from '../ui.js';
+import { go, notTextKey, notTextReason, showBackupStatus, openFileDialog, closeDrawer } from '../ui.js';
 import { $, K, state } from './context.js';
+import { renderRecent } from './recent.js';
 
 // ---------------------------------------------------------------- the file tree
 
