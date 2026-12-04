@@ -6,13 +6,14 @@ import { quickOpenShortcut } from '../find.js';
 import { isMarkdown } from '../filetypes.js';
 import { jimbeamerOutline } from '../jimbeamer.js';
 import { parseQuery, rankFiles, highlightHtml, outline, filterHeadings } from '../quickopen.js';
-import { go, notTextKey, notTextReason, closeDrawer } from '../ui.js';
+import { go, notTextKey, notTextReason } from '../ui.js';
 import { $, IS_MAC, keyInfo, K, store, state } from './context.js';
 import { isMdDoc, isDeckDoc, renderer, src } from './document.js';
 import { updateStats } from './editor.js';
 import { caretBox } from './scrollsync.js';
 import { closeSuggest } from './suggest.js';
 import { draftPaths } from './tree.js';
+import { closeDrawer } from './view.js';
 
 // ---------------------------------------------------------------- the quick switcher
 //
