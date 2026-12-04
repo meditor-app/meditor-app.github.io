@@ -17,6 +17,7 @@ const SHELL = [
   'src/ui/commit.js',
   'src/ui/context.js',
   'src/ui/document.js',
+  'src/ui/download.js',
   'src/ui/draftexport.js',
   'src/ui/drafthistory.js',
   'src/ui/editor.js',
