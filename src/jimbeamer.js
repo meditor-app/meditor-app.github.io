@@ -1047,8 +1047,9 @@ function documentHeading(text) {
 }
 
 /**
- * A document (`documentclass:` anything but beamer) as one long page, the way the class sets
- * it: \maketitle's title block, the abstract, the table of contents, numbered headings (by
+ * A document (`documentclass:` anything but beamer), shown as the preview shows Markdown (one
+ * page, no page breaks; .jb-paper is only the text's box, which `\textwidth` and the like are
+ * measured against), with what the class makes of it: \maketitle's title block, the abstract, the table of contents, numbered headings (by
  * their level, counted down from \section, or \chapter in book and its kind, or `top-level`),
  * the body as a deck's (columns one after another, as beamerarticle sets them; theorems and
  * figures numbered; no pauses), and the footnotes at the end.
@@ -1139,8 +1140,7 @@ function renderDocument(lines, start, meta, scan, opts) {
     }
   }
   parts.push(footnotes(ctx, 'section'));
-  const measure = `${round(textW / 0.3515 / pt)}em`;
-  return `<div class="jb-doc jb-fs-${pt}"${langAttr(meta)}><div class="jb-paper" data-jb-measure="${measure}">\n${parts.filter(Boolean).join('\n')}\n</div></div>`;
+  return `<div class="jb-doc"${langAttr(meta)}><div class="jb-paper">\n${parts.filter(Boolean).join('\n')}\n</div></div>`;
 }
 
 function roman(n) {

@@ -154,10 +154,15 @@ test('the contrast formula gives the known ratios', () => {
   assert.equal(contrast('#767676', '#ffffff').toFixed(2), '4.54'); // the classic lightest AA grey
 });
 
-test('jimbeamer slides and documents are drawn in the light theme, in the dark one too (white, like the PDF)', () => {
+test('jimbeamer slides are drawn in the light theme, in the dark one too (white, like the PDF); documents in the theme', () => {
   const css = read('src/app.css').replace(/\/\*[\s\S]*?\*\//g, '');
   assert.deepEqual(tokens(css, '.markdown-body .jb-deck .jb-frame'), tokens(css, ':root'));
-  assert.match(css, /\.markdown-body \.jb-doc \.jb-paper,\s*\.markdown-body \.jb-deck \.jb-frame \{\s*color-scheme: light;/);
+  assert.match(css, /\n\.markdown-body \.jb-deck \.jb-frame \{\s*color-scheme: light;/);
+  // a document is shown as Markdown is: no colours, background or sheet of its own
+  for (const [sel, body] of css.matchAll(/([^{}]*\.jb-(?:doc|paper)\b[^{}]*)\{([^}]*)\}/g)) {
+    if (/@page|page:/.test(sel + body)) continue;
+    assert.doesNotMatch(body, /--(?:plate|ink|paper)\s*:|color-scheme|background:\s*var\(--plate\)|box-shadow|max-width/, sel.trim());
+  }
 });
 
 test('the page prints in the light theme, in the dark one too', () => {

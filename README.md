@@ -117,8 +117,9 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   the foot of the slide, the branch of `@if` / `@ifnot` the metadata selects (the other one
   dimmed), maths drawn with Unicode, and the common LaTeX macros and environments (tables,
   lists, `align`). Everything is shown at once: `\pausex` and overlays (`@only<2->`) are
-  marked where they are, not played. A document is one long page, white like paper, set as
-  its class sets it: `\maketitle`'s block, the `@abstract`, the contents (`toc: true`),
+  marked where they are, not played. A document is shown as Markdown is (the preview's
+  colours, type and width; printed, on portrait pages), with what its class makes of it:
+  `\maketitle`'s block, the `@abstract`, the contents (`toc: true`),
   numbered sections (chapters in a book), numbered theorems and figures, columns one after
   the other, footnotes at the end, and the words of its `lang:` ("Obsah", "Obrázek 1"). What
   jimbeamer refuses or reports is marked where it is: a `===` slide block in a document (the
