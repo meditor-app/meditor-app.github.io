@@ -6,7 +6,7 @@ import { textSize } from '../history.js';
 import {
   exportData, exportName, parseImport, planImport, planSummary, applyImport, MAX_FILE, IMAGE_TYPES,
 } from '../transfer.js';
-import { diffHtml } from '../ui.js';
+import { diffHtml } from './commit.js';
 import { $, K, store, toast, el } from './context.js';
 import { docId } from './document.js';
 import { asStored, toBin, reopenDoc, toggleButton } from './drafthistory.js';

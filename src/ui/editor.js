@@ -10,8 +10,9 @@ import {
 } from '../table.js';
 import { commandHeld } from '../find.js';
 import { fileLanguage } from '../filetypes.js';
-import { updateCommitButton, showMergeBanner, setView, savePrefs } from '../ui.js';
+import { showMergeBanner, setView, savePrefs } from '../ui.js';
 import { scheduleLinkCheck } from './brokenlinks.js';
+import { updateCommitButton } from './commit.js';
 import { $, IS_MAC, drafts, state, phone } from './context.js';
 import { active, isMdDoc, renderer, src, sel, isDirty, local, localDirty } from './document.js';
 import { find, closeFind, searchText } from './findbar.js';
