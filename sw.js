@@ -20,6 +20,7 @@ const SHELL = [
   'src/ui/draftexport.js',
   'src/ui/drafthistory.js',
   'src/ui/editor.js',
+  'src/ui/fileops.js',
   'src/ui/findbar.js',
   'src/ui/highlighting.js',
   'src/ui/idb.js',
