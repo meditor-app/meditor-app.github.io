@@ -1,6 +1,6 @@
 // Help with the links of a Markdown document: completing the path (or the heading anchor)
 // being typed after '](' from the repository's tree, and finding the relative links and
-// images that lead nowhere. Pure; ui.js shows the suggestions and the count.
+// images that lead nowhere. Pure; src/ui/ shows the suggestions and the count.
 //
 // Both read the document as the renderer does (markdown.js): it is rendered once with link
 // and image hooks that record every URL, so links in code are not links, reference links
