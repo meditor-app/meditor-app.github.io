@@ -13,8 +13,11 @@ import {
 } from './links.js';
 import {
   wrap, togglePrefix, orderedList, taskList, heading, link, codeBlock, table, rule, indent,
-  continueList, toggleTask, countWords, indentUnit, newlineIndent,
+  continueList, toggleTask, countWords, indentUnit, newlineIndent, inCode, pasteLink, insertMarkdown,
 } from './edit.js';
+import { markdownToPaste } from './htmlmd.js';
+import { exportCss, exportTitle, exportBody, standaloneHtml, exportFileName } from './export.js';
+import { formatTable, nextCell, tableEnter, addRow, removeRow, addColumn, removeColumn, inTable } from './table.js';
 import { lineDiff, merge3, findConflicts, theirsLabel, draftLabel } from './diff.js';
 import {
   findAll, matchFrom, matchBefore, replaceOne, replaceAll, escapeRegExp, MAX_MATCHES,
@@ -582,6 +585,11 @@ function showDocKind() {
     b.disabled = !md;
     b.title = md ? b.dataset.title : 'only Markdown files are rendered';
   }
+  // download: a Markdown file also as its rendered page, or printed (a menu)
+  const dl = $('download');
+  if (md) dl.setAttribute('aria-haspopup', 'menu');
+  else dl.removeAttribute('aria-haspopup');
+  dl.title = md ? 'download this file, or its rendered page as a web page, or print it (or save it as a PDF)' : 'download this file';
   applyView();
   updateStats();
   drawSource(); // a rename may have changed the language
@@ -647,9 +655,94 @@ const COMMANDS = {
   rule: (s) => rule(s),
 };
 
-function command(name) {
+function command(name, button = null, viaKeyboard = false) {
   if (state.view === 'preview') setView(phone.matches ? 'edit' : 'split');
+  // the table button, in a table: what to do with it
+  if (name === 'table' && button && inTable(sel())) {
+    openTableMenu(button, viaKeyboard);
+    return;
+  }
   applyEdit(COMMANDS[name](sel()));
+}
+
+const TABLE_ACTIONS = [
+  ['format table', formatTable, 'pad the columns to their widest cell'],
+  ['add row below', addRow, 'a new row under this one (Tab in the last cell, or Enter at the end of the last row, add one too)'],
+  ['add column after', addColumn, 'a new column right of this one'],
+  ['delete row', removeRow, 'remove this row (not the header)'],
+  ['delete column', removeColumn, 'remove this column'],
+];
+
+function openTableMenu(button, viaKeyboard) {
+  const s = sel();
+  openMenu(button, TABLE_ACTIONS.map(([label, fn, title]) => ({
+    label, title, disabled: !fn(s), run: () => { const r = fn(sel()); if (r) applyEdit(r); },
+  })), viaKeyboard);
+}
+
+// ---------------------------------------------------------------- menus
+//
+// A small menu under a toolbar button (the table button in a table, download): its items are
+// buttons. Arrows move between them, Esc or a click elsewhere closes it.
+
+let menuFor = null;
+
+/** Opens the menu of `items` ({label, title, disabled, run}) under `button`, or closes it if open. */
+function openMenu(button, items, viaKeyboard = false) {
+  const m = $('menu');
+  if (menuFor === button && !m.hidden) {
+    closeMenu();
+    return;
+  }
+  closeMenu(false);
+  m.replaceChildren(...items.map((it) => {
+    const b = el('button', '', it.label);
+    b.type = 'button';
+    b.setAttribute('role', 'menuitem');
+    if (it.title) b.title = it.title;
+    b.disabled = !!it.disabled;
+    b.addEventListener('mousedown', (e) => e.preventDefault()); // keep the editor's selection
+    b.addEventListener('click', () => {
+      closeMenu(false);
+      it.run();
+    });
+    return b;
+  }));
+  m.hidden = false;
+  menuFor = button;
+  button.setAttribute('aria-expanded', 'true');
+  const r = button.getBoundingClientRect();
+  const w = m.offsetWidth;
+  m.style.left = `${Math.max(8, Math.min(r.right - w, innerWidth - w - 8))}px`;
+  m.style.top = `${Math.round(r.bottom + 4)}px`;
+  if (viaKeyboard) m.querySelector('button:not(:disabled)')?.focus();
+}
+
+function closeMenu(refocus = true) {
+  const m = $('menu');
+  if (m.hidden) return;
+  const had = m.contains(document.activeElement);
+  m.hidden = true;
+  m.replaceChildren();
+  menuFor?.setAttribute('aria-expanded', 'false');
+  if (refocus && had) menuFor?.focus();
+  menuFor = null;
+}
+
+function onMenuKey(e) {
+  const items = [...$('menu').querySelectorAll('button:not(:disabled)')];
+  const i = items.indexOf(document.activeElement);
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    const n = items.length;
+    items[(i + (e.key === 'ArrowDown' ? 1 : n - 1) + (i < 0 && e.key === 'ArrowUp' ? 1 : 0)) % n]?.focus();
+  } else if (e.key === 'Home' || e.key === 'End') {
+    e.preventDefault();
+    items[e.key === 'Home' ? 0 : items.length - 1]?.focus();
+  } else if (e.key === 'Escape') {
+    e.preventDefault();
+    closeMenu();
+  } else if (e.key === 'Tab') closeMenu(false);
 }
 
 let draftTimer;
@@ -821,6 +914,11 @@ function onKeyDown(e) {
   const ta = src();
   const mod = e.ctrlKey || e.metaKey;
   const md = isMdDoc();
+  // Ctrl+Shift+V (⌘⇧V): the paste that follows is plain text, as it was
+  if (mod && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'v') {
+    plainPaste = true;
+    setTimeout(() => { plainPaste = false; }, 500);
+  }
   if (md && commandHeld(e, IS_MAC) && !e.altKey) {
     const k = e.key.toLowerCase();
     const map = { b: 'bold', i: 'italic', k: 'link', e: 'code', 1: 'h1', 2: 'h2', 3: 'h3' };
@@ -837,11 +935,14 @@ function onKeyDown(e) {
   }
   if (e.key === 'Tab' && !mod && !e.altKey) {
     e.preventDefault();
-    applyEdit(indent(sel(), e.shiftKey, md ? null : indentUnit(ta.value, fileLanguage(state.loc.path) === 'make')));
+    // in a table: to the next (previous) cell, unless several lines are selected
+    const s = sel();
+    const cell = md && !s.text.slice(s.start, s.end).includes('\n') ? nextCell(s, e.shiftKey) : null;
+    applyEdit(cell || indent(s, e.shiftKey, md ? null : indentUnit(ta.value, fileLanguage(state.loc.path) === 'make')));
     return;
   }
   if (e.key === 'Enter' && !mod && !e.shiftKey && !e.altKey && !e.isComposing) {
-    const r = md ? continueList(sel()) : newlineIndent(sel());
+    const r = md ? tableEnter(sel()) || continueList(sel()) : newlineIndent(sel());
     if (r) {
       e.preventDefault();
       applyEdit(r);
@@ -1500,13 +1601,33 @@ function initFind() {
 // version 2 added their stores. An upgrade only adds the stores that are missing, so that
 // what is there (the images) stays.
 const IDB = { name: 'meditor', version: 2, store: 'images', versions: 'versions', bin: 'bin' };
+// The database is never first opened while the page is being left (`leaving`): an open
+// started in beforeunload (the draft saved there keeps the text before it as a version) may
+// never complete, and in Chrome it then leaves IndexedDB stuck for the whole browser session
+// (seen on GitHub's CI runners: every later open, in every page, waits forever). So what needs
+// it then does without (a version), and an open that hangs anyway fails after IDB_TIMEOUT
+// rather than hang what waits for it (a commit reads the drafts' images from it); the next
+// call tries again.
+const IDB_TIMEOUT = 8000;
 let idb = null;
+let idbUpgrade = null; // the upgrade this page has under way: aborted when the page is left
+let leaving = false; // beforeunload or pagehide came, and no sign since that the user stayed
 
 function openIdb() {
+  if (!idb && leaving) return Promise.reject(new Error('the page is being left'));
   if (!idb) {
-    idb = new Promise((resolve, reject) => {
-      const req = indexedDB.open(IDB.name, IDB.version);
+    const p = new Promise((resolve, reject) => {
+      let req;
+      try { req = indexedDB.open(IDB.name, IDB.version); } catch (e) { reject(e); return; }
+      const timer = setTimeout(() => {
+        reject(new Error('this browser’s storage (IndexedDB) does not answer'));
+        // should it answer after all, that connection is not kept: the next call opens anew
+        req.addEventListener('success', () => req.result.close());
+      }, IDB_TIMEOUT);
       req.onupgradeneeded = () => {
+        idbUpgrade = req.transaction;
+        idbUpgrade.addEventListener('complete', () => { idbUpgrade = null; });
+        idbUpgrade.addEventListener('abort', () => { idbUpgrade = null; });
         const db = req.result;
         const has = (n) => db.objectStoreNames.contains(n);
         if (!has(IDB.store)) db.createObjectStore(IDB.store, { keyPath: 'id' }).createIndex('doc', 'doc');
@@ -1514,21 +1635,37 @@ function openIdb() {
         if (!has(IDB.bin)) db.createObjectStore(IDB.bin, { keyPath: 'id', autoIncrement: true }).createIndex('key', 'key');
       };
       req.onsuccess = () => {
+        clearTimeout(timer);
         const db = req.result;
         // a newer meditor in another tab upgrades the database: let it (this tab opens it again)
         db.onversionchange = () => {
           db.close();
-          idb = null;
+          if (idb === p) idb = null;
         };
         resolve(db);
       };
-      req.onerror = () => reject(req.error);
+      req.onerror = () => { clearTimeout(timer); reject(req.error); };
       // a tab of an older meditor (before onversionchange above) holds the database open
       req.onblocked = () => status('A meditor tab or window of an older version is open: reload or close it, so that this one can keep pasted images and earlier versions of drafts.', 'warn');
     });
-    idb.catch(() => { idb = null; });
+    idb = p;
+    p.catch(() => { if (idb === p) idb = null; });
   }
   return idb;
+}
+
+/**
+ * Leaving the page: an upgrade still under way is aborted, and the connection closed, so that
+ * a page kept in the back/forward cache holds nothing the next page's open would wait for.
+ * (Coming back, the database is opened again when it is next needed.)
+ */
+function closeIdb() {
+  leaving = true;
+  try { idbUpgrade?.abort(); } catch { /* done meanwhile */ }
+  idbUpgrade = null;
+  const p = idb;
+  idb = null;
+  p?.then((db) => db.close(), () => {});
 }
 
 /**
@@ -1589,12 +1726,41 @@ function imagesToCommit() {
   return [...state.pending].filter(([path]) => used.has(path)).map(([path, p]) => ({ path, ...p }));
 }
 
+let plainPaste = false;
+
+/**
+ * Pasting into a Markdown file: images are added to the repository with it; a URL over
+ * selected text makes it a link; formatted text (a web page, Google Docs, Word: text/html)
+ * becomes Markdown (htmlmd.js). Ctrl+Shift+V pastes the plain text, as does any paste into
+ * code. Each goes in through applyEdit, so one Ctrl+Z takes it back out.
+ */
 function onPaste(e) {
   if (!isMdDoc()) return; // a picture means nothing in code: the browser does what it does
   const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/'));
-  if (!files.length) return;
+  if (files.length) {
+    e.preventDefault();
+    addImages(files);
+    return;
+  }
+  const plain = plainPaste;
+  plainPaste = false;
+  const data = e.clipboardData;
+  if (plain || !data) return;
+  const text = data.getData('text/plain');
+  const s = sel();
+  const asLink = text && pasteLink(s, text);
+  if (asLink) {
+    e.preventDefault();
+    applyEdit(asLink);
+    return;
+  }
+  const html = data.getData('text/html');
+  if (!html || inCode(s.text, s.start)) return;
+  const md = markdownToPaste(html, text);
+  if (md === null) return;
   e.preventDefault();
-  addImages(files);
+  applyEdit(insertMarkdown(s, md));
+  status(shortcutText('Pasted as Markdown. Ctrl+Z, then Ctrl+Shift+V, pastes the plain text instead.', IS_MAC));
 }
 
 function onDragOver(e) {
@@ -3046,9 +3212,15 @@ function branchDrafts(loc) {
 }
 
 /** A draft's pasted images that its text still links to, from IndexedDB. */
-async function draftImages(row) {
+async function draftImages(row, strict = false) {
   const used = referencedPaths(row.text, row.path);
-  return (await imagesOf(row.key)).filter((r) => used.has(r.path)).map((r) => ({ path: r.path, blob: r.blob }));
+  if (!used.size) return [];
+  const recs = strict
+    ? await idbDo('readonly', (s) => s.index('doc').getAll(row.key)).catch((e) => {
+      throw new Error(`The images pasted into ${row.path} cannot be read: ${e?.message || e}. Reload the page and commit again.`);
+    })
+    : await imagesOf(row.key);
+  return recs.filter((r) => used.has(r.path)).map((r) => ({ path: r.path, blob: r.blob }));
 }
 
 function openCommitDialog() {
@@ -3313,7 +3485,7 @@ async function doCommit() {
     // the images pasted into them, in the same commit
     const openImgs = openIn ? imagesToCommit() : [];
     const imgs = [...openImgs];
-    for (const row of chosen) if (!row.open) imgs.push(...await draftImages(row));
+    for (const row of chosen) if (!row.open) imgs.push(...await draftImages(row, true));
     const images = [];
     for (const i of imgs) images.push({ path: i.path, blobBase64: bytesToBase64(new Uint8Array(await i.blob.arrayBuffer())) });
     const changes = commitList(files, images); // (refuses two images at one path)
@@ -4166,6 +4338,88 @@ function download() {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
+// ---------------------------------------------------------------- export: web page, print
+
+function onDownloadClick(e) {
+  if (!isMdDoc()) {
+    download();
+    return;
+  }
+  openMenu($('download'), [
+    { label: 'Markdown (.md)', title: 'the source, as it is', run: download },
+    { label: 'web page (.html)', title: 'the rendered page as one HTML file, images included, to open in any browser', run: () => exportHtml().catch((err) => status(`Could not export the page: ${err.message}`, 'warn')) },
+    { label: 'print or PDF…', title: 'print the rendered page, or save it as a PDF (in the print dialog)', run: printPage },
+  ], e.detail === 0);
+}
+
+/** The preview, rendered from the text as it is now. */
+async function renderedNow() {
+  if ($('preview').dataset.rendered !== src().value) await renderPreview(true);
+}
+
+const blobToDataUrl = (blob) => new Promise((ok, fail) => {
+  const r = new FileReader();
+  r.onload = () => ok(r.result);
+  r.onerror = () => fail(r.error);
+  r.readAsDataURL(blob);
+});
+
+/**
+ * Downloads the rendered page as one .html file (export.js): links into the repository go to
+ * github.com, images of a private repository and pasted ones not yet committed are put into
+ * the file itself (data: URLs), a public repository's are its raw.githubusercontent.com URLs.
+ */
+async function exportHtml() {
+  await renderedNow();
+  const out = $('preview');
+  const loc = state.loc;
+  const name = loc ? basename(loc.path) : 'scratchpad.md';
+  status('Making the web page…');
+  const css = await fetch('src/app.css').then((r) => (r.ok ? r.text() : '')).catch(() => '');
+  const data = new Map();
+  const jobs = [];
+  for (const img of out.querySelectorAll('img')) {
+    const s = img.getAttribute('src') || '';
+    const path = img.dataset.path;
+    if (path && loc && !data.has(`path:${path}`)) {
+      data.set(`path:${path}`, null);
+      jobs.push([`path:${path}`, () => state.gh.getRaw(loc.owner, loc.name, path, loc.ref)]);
+    } else if (s.startsWith('blob:') && !data.has(s)) {
+      const pending = [...state.pending.values()].find((p) => p.url === s);
+      data.set(s, null);
+      if (pending) jobs.push([s, async () => pending.blob]);
+    }
+  }
+  let missing = 0;
+  await Promise.all(jobs.map(async ([k, get]) => {
+    try { data.set(k, await blobToDataUrl(await get())); } catch { missing++; }
+  }));
+  const body = exportBody(out.innerHTML, {
+    link: (href) => {
+      if (!href.startsWith('#repo=')) return href;
+      const to = parseFragment(href);
+      return to ? githubUrl(to, to.path || '', to.path ? 'blob' : 'tree') : null;
+    },
+    // (a relative image left, as in the scratchpad, is one of this site's: its full address)
+    image: (src, path) => data.get(path ? `path:${path}` : src) || (src.startsWith('blob:') || src === PIXEL ? null : new URL(src, document.baseURI).href),
+  });
+  const html = standaloneHtml({ title: exportTitle(out.innerHTML, name.replace(/\.[^.]*$/, '')), body, css: exportCss(css) });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
+  a.download = exportFileName(name);
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  status(missing
+    ? `Saved ${a.download}; ${missing} image${missing === 1 ? '' : 's'} could not be fetched, and ${missing === 1 ? 'is' : 'are'} left out.`
+    : `Saved ${a.download}: the rendered page, with no scripts.`, missing ? 'warn' : '');
+}
+
+/** Prints the rendered page alone (app.css, "print"): the browser's print dialog also saves PDFs. */
+async function printPage() {
+  await renderedNow();
+  print();
+}
+
 async function openLocalFile(file) {
   const text = await file.text();
   if (state.loc) go(null);
@@ -4447,14 +4701,20 @@ export async function boot() {
   // toolbar
   for (const b of document.querySelectorAll('[data-cmd]')) {
     b.addEventListener('mousedown', (e) => e.preventDefault()); // keep the selection
-    b.addEventListener('click', () => command(b.dataset.cmd));
+    b.addEventListener('click', (e) => command(b.dataset.cmd, b, e.detail === 0));
   }
+  $('menu').addEventListener('keydown', onMenuKey);
+  document.addEventListener('pointerdown', (e) => {
+    if (!$('menu').hidden && !$('menu').contains(e.target) && !menuFor?.contains(e.target)) closeMenu(false);
+  }, true);
+  addEventListener('resize', () => closeMenu(false));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('menu').hidden) closeMenu(); });
   for (const b of document.querySelectorAll('button[data-view]')) b.addEventListener('click', () => setView(b.dataset.view));
   $('toggleFiles').addEventListener('click', () => setFilesVisible($('workspace').classList.contains('nofiles')));
   $('scrim').addEventListener('click', closeDrawer);
   $('openRepo').addEventListener('click', openRepoDialog);
   $('openRepo2').addEventListener('click', openRepoDialog);
-  $('download').addEventListener('click', download);
+  $('download').addEventListener('click', onDownloadClick);
   $('commit').addEventListener('click', openCommitDialog);
   $('localFile').addEventListener('change', (e) => {
     const f = e.target.files[0];
@@ -4682,7 +4942,11 @@ export async function boot() {
   auth.onchange = accountChanged;
   addEventListener('storage', (e) => { if (e.key === AUTH_KEY || e.key === null) auth.sync(); });
   addEventListener('hashchange', route);
-  addEventListener('pagehide', saveDraftNow);
+  addEventListener('pagehide', () => {
+    leaving = true;
+    saveDraftNow();
+    closeIdb();
+  });
   // a phone may kill a page in the background without pagehide (switching apps, the tab
   // switcher), so the draft is stored the moment the page is hidden, not 400 ms later, and what
   // waits for a backup goes now. (A pasted image is written to IndexedDB as soon as it is
@@ -4694,7 +4958,10 @@ export async function boot() {
   });
   addEventListener('online', () => backups.kick());
   addEventListener('offline', showBackupStatus);
+  // (pageshow: back from the back/forward cache; input: the user stayed after beforeunload)
+  for (const ev of ['pageshow', 'keydown', 'pointerdown']) addEventListener(ev, () => { leaving = false; }, true);
   addEventListener('beforeunload', (e) => {
+    leaving = true;
     saveDraftNow();
     // edits storage refused (or held back by a conflicting draft) would be lost: ask first
     if (drafts.pending) e.preventDefault();

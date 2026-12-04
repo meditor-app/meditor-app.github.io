@@ -64,7 +64,7 @@
       <button type="button" data-cmd="link" title="link (Ctrl+K)">link</button>
       <button type="button" data-cmd="image" title="image" aria-label="image">img</button>
       <button type="button" data-cmd="codeblock" title="code block" aria-label="code block">```</button>
-      <button type="button" data-cmd="table" title="table">table</button>
+      <button type="button" data-cmd="table" title="table; in a table: format it, add or delete rows and columns">table</button>
       <button type="button" data-cmd="rule" title="horizontal rule" aria-label="horizontal rule">—</button>
     </div>
     </div>
@@ -75,7 +75,7 @@
       <button type="button" data-view="preview" role="radio" title="rendered only">rendered</button>
     </div>
     <div class="group acts">
-      <button id="download" type="button" title="download this file" aria-label="download"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8.5M4.5 7 8 10.5 11.5 7M3 13.5h10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="lbl">download</span></button>
+      <button id="download" type="button" title="download this file" aria-label="download"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8.5M4.5 7 8 10.5 11.5 7M3 13.5h10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="lbl">download</span><span class="caret" aria-hidden="true">▾</span></button>
       <button id="commit" type="button" class="primary" title="commit this file to GitHub (Ctrl+S)">commit…</button>
     </div>
   </nav>
@@ -189,6 +189,9 @@
     <a id="build" class="build" data-sha="__MEDITOR_COMMIT__" data-date="__MEDITOR_DATE__" target="_blank" rel="noopener"></a>
   </footer>
 </div>
+
+<!-- the menu a toolbar button opens (ui.js, "menus") -->
+<div id="menu" class="menu" role="menu" hidden></div>
 
 <dialog id="signinDlg" class="dlg">
   <form method="dialog" id="signinForm">

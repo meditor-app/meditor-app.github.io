@@ -555,6 +555,47 @@ async function main() {
     await waitFor('the scratchpad to be stored', `(localStorage.getItem('meditor:scratch') || '').includes('Smoke heading')`);
   }, ['boot']); // (in the page boot opened)
 
+  // 3b ---------------------------------------------------------------
+  await check('paste: a URL over selected words makes a link, formatted text becomes Markdown; Ctrl+Z undoes', async () => {
+    await typeInEditor('Read the guide.\n', { replace: true });
+    const paste = (html, plain) => evaluate(`(() => {
+      const t = document.getElementById('src');
+      const dt = new DataTransfer();
+      ${html ? `dt.setData('text/html', ${JSON.stringify(html)});` : ''}
+      dt.setData('text/plain', ${JSON.stringify(plain)});
+      const ev = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true });
+      t.dispatchEvent(ev);
+      return ev.defaultPrevented && t.value;
+    })()`);
+    await evaluate(`(() => { const t = document.getElementById('src'); t.focus(); const i = t.value.indexOf('the guide'); t.setSelectionRange(i, i + 9); })()`);
+    const linked = await paste(null, 'https://example.com/guide');
+    assert(linked === 'Read [the guide](https://example.com/guide).\n', `pasting the URL gave ${JSON.stringify(linked)}`);
+    await waitFor('the link in the preview', `document.querySelector('#preview a[href="https://example.com/guide"]')?.textContent === 'the guide'`);
+    await evaluate(`(() => { const t = document.getElementById('src'); t.setSelectionRange(t.value.length, t.value.length); })()`);
+    const rich = await paste('<h2>Copied</h2><p>with <b>bold</b></p><ul><li>a</li><li>b</li></ul>', 'Copied\nwith bold\na\nb');
+    assert(rich === 'Read [the guide](https://example.com/guide).\n\n## Copied\n\nwith **bold**\n\n- a\n- b', `pasting HTML gave ${JSON.stringify(rich)}`);
+    await waitFor('the pasted heading in the preview', `document.querySelector('#preview h2')?.textContent.includes('Copied') && document.querySelectorAll('#preview li').length === 2`);
+    await evaluate(`document.execCommand('undo')`);
+    const undone = await evaluate(`document.getElementById('src').value`);
+    assert(undone === 'Read [the guide](https://example.com/guide).\n', `one undo left ${JSON.stringify(undone)}`);
+  }, ['scratchpad']);
+
+  // 3c ---------------------------------------------------------------
+  await check('table: Tab pads the columns and selects the next cell; Tab in the last cell adds a row', async () => {
+    await typeInEditor('| a | b |\n|-|-:|\n| one | 2 |\n', { replace: true });
+    await evaluate(`(() => { const t = document.getElementById('src'); const i = t.value.indexOf('one'); t.setSelectionRange(i, i); })()`);
+    const tab = async () => {
+      await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+      return evaluate(`(() => { const t = document.getElementById('src'); return [t.value, t.value.slice(t.selectionStart, t.selectionEnd), document.activeElement === t]; })()`);
+    };
+    let [text, selected, focused] = await tab();
+    assert(text === '| a   |   b |\n| --- | --: |\n| one |   2 |\n' && selected === '2' && focused, `after Tab: ${JSON.stringify([text, selected, focused])}`);
+    [text, selected] = await tab();
+    assert(text === '| a   |   b |\n| --- | --: |\n| one |   2 |\n|     |     |\n' && selected === '', `after the second Tab: ${JSON.stringify(text)}`);
+    await waitFor('the new row in the preview', `document.querySelectorAll('#preview tbody tr').length === 2`);
+  }, ['scratchpad']);
+
   // 4 ----------------------------------------------------------------
   await check('repository: open a file from the address, file list, preview, draft, Ctrl+P', async () => {
     // a fake sign-in, as auth.js stores a personal access token
@@ -564,6 +605,14 @@ async function main() {
     await waitFor('the account', `document.getElementById('account').textContent.includes('smoke-user')`);
     await waitFor('the file list', `(() => { const t = document.getElementById('tree').textContent; return t.includes('README.md') && t.includes('docs'); })()`);
     await waitFor('the preview', `document.querySelector('#preview h1')?.textContent.includes('Notes') && document.querySelector('#preview [data-line] strong')?.textContent === 'meditor'`);
+    // IndexedDB answers (an open begun while the last page was being left must not wedge it)
+    const idb = await evaluate(`new Promise((ok) => {
+      const t = setTimeout(() => ok('no answer in 5 s'), 5000);
+      const r = indexedDB.open('meditor');
+      r.onsuccess = () => { clearTimeout(t); r.result.close(); ok('open'); };
+      r.onerror = () => { clearTimeout(t); ok('error: ' + r.error); };
+    })`);
+    assert(idb === 'open', `IndexedDB: ${idb}`);
     await typeInEditor('\nEdited by the smoke test.\n');
     await waitFor('the draft of README.md to be stored', `(localStorage.getItem(${JSON.stringify(draftKey('README.md'))}) || '').includes('Edited by the smoke test.')`);
     await waitFor('the preview to follow', `document.getElementById('preview').textContent.includes('Edited by the smoke test.')`);

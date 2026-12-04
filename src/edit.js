@@ -329,3 +329,133 @@ export function countWords(text) {
   const m = prose.match(/[\p{L}\p{N}][\p{L}\p{N}'’_-]*/gu);
   return m ? m.length : 0;
 }
+
+/** Whether line `from` (an offset) is inside a fenced code block. */
+export function inFence(text, from) {
+  let fence = null;
+  let at = 0;
+  while (at < from) {
+    const end = lineEnd(text, at);
+    const line = text.slice(at, end);
+    const m = line.match(/^ {0,3}(`{3,}|~{3,})/);
+    if (m && !fence && !(m[1][0] === '`' && line.slice(m[0].length).includes('`'))) fence = m[1];
+    else if (m && fence && m[1][0] === fence[0] && m[1].length >= fence.length && !line.slice(m[0].length).trim()) fence = null;
+    at = end + 1;
+  }
+  return !!fence;
+}
+
+/**
+ * Whether offset `pos` is inside code: a fenced code block, or a code span on its line (a
+ * backtick run before it that no run of the same length has closed yet).
+ */
+export function inCode(text, pos) {
+  const from = lineStart(text, pos);
+  if (inFence(text, from)) return true;
+  let open = 0;
+  for (const m of text.slice(from, pos).matchAll(/\\.|`+/g)) {
+    if (m[0][0] === '\\') continue;
+    if (!open) open = m[0].length;
+    else if (m[0].length === open) open = 0;
+  }
+  return open > 0;
+}
+
+/** A link destination as written: in <…> when its parentheses do not pair up. */
+function linkDest(url) {
+  let depth = 0;
+  for (const c of url) {
+    depth += c === '(' ? 1 : c === ')' ? -1 : 0;
+    if (depth < 0) break;
+  }
+  return depth ? `<${url}>` : url;
+}
+
+// an inline link or image on one line: [text](dest "title"); the text without brackets in it
+const INLINE_LINK = /(!?)\[((?:[^[\]\\\n]|\\.)*)\]\([ \t]*(<[^<>\n]*>|(?:[^\s()\\]|\\.|\((?:[^\s()\\]|\\.)*\))*)((?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?[ \t]*)\)/g;
+const AUTOLINK = /<(https?:\/\/[^\s<>]*)>/gi;
+
+/**
+ * Pasting a URL onto an existing inline link or image (`[text](old)`, `![alt](old)`: the
+ * selection inside its text or the whole of it, or the caret in its text) or an autolink
+ * (`<old>`: the selection or caret in it) puts the new URL in place of the old one, the
+ * title kept; the caret goes after the link. null when the selection is in no such link.
+ * (Reference links, `[text][ref]`, are left alone: their URL is elsewhere.)
+ */
+function replaceLinkUrl({ text, start, end }, url) {
+  const from = lineStart(text, start);
+  const to = lineEnd(text, start);
+  if (end > to) return null;
+  const line = text.slice(from, to);
+  const put = (ds, de, dest, close) => ({
+    text: text.slice(0, from + ds) + dest + text.slice(from + de),
+    start: close + dest.length - (de - ds),
+    end: close + dest.length - (de - ds),
+  });
+  for (const m of line.matchAll(INLINE_LINK)) {
+    const ms = from + m.index;
+    const me = ms + m[0].length;
+    const ls = ms + m[1].length + 1; // the text, between [ and ]
+    const le = ls + m[2].length;
+    const whole = start >= ms && start < ls && end === me; // from its ! or [ to its )
+    const inText = start >= ls && end <= le;
+    if (!whole && !inText) continue;
+    const open = m.index + m[1].length + 1 + m[2].length + 2; // after "](", in the line
+    const ds = open + line.slice(open).match(/^[ \t]*/)[0].length;
+    return put(ds, ds + m[3].length, linkDest(url), me);
+  }
+  for (const m of line.matchAll(AUTOLINK)) {
+    const ms = from + m.index;
+    const me = ms + m[0].length;
+    if (start >= ms && end <= me && !(start === end && (start === ms || start === me))) {
+      return put(m.index + 1, m.index + m[0].length - 1, url, me);
+    }
+  }
+  return null;
+}
+
+/**
+ * Pasting one http(s) URL over selected text: `[text](url)`, the caret after it; onto an
+ * existing link (see replaceLinkUrl), its new URL. null when that is not what a paste should
+ * do: no selection (outside a link), one over several lines or inside code, a selection that
+ * is itself a URL (the paste replaces it), or a paste that is not one URL.
+ */
+export function pasteLink(sel, pasted) {
+  const url = String(pasted).trim();
+  const { text, start, end } = sel;
+  if (!/^https?:\/\/[^\s<>]+$/i.test(url)) return null;
+  if (!inCode(text, start)) {
+    const r = replaceLinkUrl(sel, url);
+    if (r) return r;
+  }
+  if (start === end) return null;
+  const s = text.slice(start, end);
+  if (!s.trim() || s.includes('\n') || /^\s*(?:https?:\/\/|www\.)\S*\s*$/i.test(s)) return null;
+  if (inCode(text, start) || inCode(text, end)) return null;
+  const lead = s.match(/^\s*/)[0];
+  const trail = s.slice(lead.length).match(/\s*$/)[0];
+  const core = s.slice(lead.length, s.length - trail.length);
+  const ins = `${lead}[${core}](${linkDest(url)})${trail}`;
+  const p = start + ins.length - trail.length;
+  return { text: text.slice(0, start) + ins + text.slice(end), start: p, end: p };
+}
+
+/**
+ * Pasted Markdown in place of the selection. Blocks (more than one line, or a heading, list,
+ * quote, code block, table or rule) get a blank line between them and the text around them,
+ * which would otherwise run on into them or they into it; a run of text goes in as it is.
+ */
+export function insertMarkdown(sel, md) {
+  const { text, start, end } = sel;
+  let pre = '';
+  let post = '';
+  if (md.includes('\n') || /^(?:#{1,6} |> |[-+*] |\d+[.)] |```|~~~|\||---$)/.test(md)) {
+    const before = text.slice(0, start).replace(/[ \t]+$/, '');
+    const after = text.slice(end).replace(/^[ \t]+/, '');
+    if (before && !before.endsWith('\n\n')) pre = before.endsWith('\n') ? '\n' : '\n\n';
+    if (after && !after.startsWith('\n\n')) post = after.startsWith('\n') ? '\n' : '\n\n';
+  }
+  const ins = pre + md + post;
+  const p = start + pre.length + md.length;
+  return { text: text.slice(0, start) + ins + text.slice(end), start: p, end: p };
+}

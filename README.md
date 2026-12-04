@@ -45,6 +45,19 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
     (`images/<document>-1.png`, or the dropped file's own name), its link goes in at the
     cursor, and it is committed with the document, in the same commit. Until then it is
     kept with the draft in this browser; delete the link and it is left out.
+  - **Paste a link onto text**: select some words and paste a URL (`http://` or
+    `https://`) and they become `[the words](url)`. Pasted onto a link that is there already
+    — some or all of its text selected, the whole `[text](url)`, or just the cursor in its
+    text — or into an `<https://…>` autolink, it replaces the link's URL (its title stays).
+    Pasted over a bare URL, or inside code, it just replaces the selection. (Reference
+    links, `[text][ref]`, are left as they are: their URL is elsewhere.)
+  - **Paste formatted text as Markdown**: what you copy from a web page, Google Docs or Word
+    goes in as Markdown — headings, bold, italic, struck, code and code blocks (with their
+    language), links, images, lists (nested, numbered, tasks), quotes, tables, rules and line
+    breaks; styles, scripts and the editors' own markup are left out, and characters that
+    Markdown would read are escaped. `Ctrl+Shift+V` (`⌘⇧V`) pastes the plain text instead,
+    as does a paste into a code block or of text without formatting; `Ctrl+Z` takes a paste
+    back out in one step. Other text files always get the plain text.
   - **Links complete themselves**: after `](` (or `![…](`, `[name]: `, `<img src="`) the
     repository's files are listed, relative to the document, directories first (images
     first for an image); after `#` the anchors of the document's headings, or of another
@@ -55,6 +68,15 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   - `Ctrl+B` bold, `Ctrl+I` italic, `Ctrl+E` code, `Ctrl+K` link, `Ctrl+1/2/3` headings
   - `Enter` continues a list or a quote (on an empty item it ends the list);
     `Tab` / `Shift+Tab` indent and outdent
+  - **Tables**: in a table, `Tab` / `Shift+Tab` go to the next / previous cell (selecting
+    its text) and pad the columns to line up; `Tab` in the last cell adds a row, as does
+    `Enter` at the end of the last row, and `Enter` on an empty last row leaves the table
+    (`Shift+Enter`, and `Enter` anywhere else, just break the line). The *table* button,
+    with the cursor in a table, offers *format table* (pad the columns, counting wide
+    characters such as 日本 as two, and keeping the `:--`, `:-:`, `--:` alignment), *add row
+    below*, *add column after*, *delete row* and *delete column*; elsewhere it inserts a new
+    table. A `|` inside a cell, code included, is written `\|`, as on GitHub. Pasted tables
+    come in padded too.
   - **Go to a file or a heading** with *go to…* (`Ctrl+P`, `⌘P` on macOS): type some
     letters of a file's name, in order but not necessarily together (`dset` finds
     `docs/setup.md`), and `Enter` (or a click) opens it; the recent files come first. Start
@@ -104,6 +126,18 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   LaTeX it does not know (a macro of the deck's own, a `tikzpicture`) is shown as it is
   written; a slide whose content would not fit is marked. It approximates what
   `jimbeamer --pdf` makes — the PDF is the judge.
+- **Download and export**: *download* (an icon on a phone) saves the file as it is; for a
+  Markdown file it opens a menu with *Markdown (.md)*, *web page (.html)* and *print or
+  PDF…*. The web page is one file with the rendered page, styled as here (light, or dark
+  when the reader's system is), with no scripts: links into the repository point to
+  github.com, a public repository's images to their raw URLs, and a private one's images
+  (and pasted images not yet committed) are put into the file itself. Mermaid diagrams are
+  in it as their source, as in the live preview. *Print or PDF…* prints the rendered page
+  alone, in light colours whatever the theme, without splitting code blocks, tables or
+  images across pages. A jimbeamer deck (shown as its slides) prints on landscape pages,
+  one slide per page, each as large as fits the page and centred (a jimbeamer document, on
+  portrait pages like any other); the browser's print
+  dialog saves it as a PDF too.
 - **Commit** with *commit…* (`Ctrl+S`): see the changes, write a message, and commit straight
   to the branch, or to a new branch with a pull request opened for you. If the file changed on
   GitHub meanwhile, GitHub refuses the commit rather than lose that change; *merge with
@@ -303,7 +337,10 @@ same files are what GitHub Pages serves.
 | `src/config.js` | the GitHub App's client ID and slug, and the relay's URL |
 | `worker/relay.js` | the sign-in relay (Cloudflare Worker) |
 | `src/links.js` | the address fragment, GitHub URLs, relative links inside a document |
-| `src/edit.js` | the formatting commands, as pure functions on text + selection |
+| `src/edit.js` | the formatting commands, as pure functions on text + selection; what a paste of a URL does |
+| `src/htmlmd.js` | pasted HTML (a web page, Google Docs, Word) → Markdown, with its own small HTML parser |
+| `src/table.js` | GFM tables: finding the one at the cursor, padding its columns, moving between cells, rows and columns |
+| `src/export.js` | the rendered page as a web page of its own: the styles it needs from `app.css`, its links and images |
 | `src/find.js` | find and replace, the keyboard shortcuts, and finding a word of the page in the source |
 | `src/quickopen.js` | the quick switcher (`Ctrl+P`): fuzzy matching of file names, and the outline |
 | `src/backup.js` | backing up drafts to GitHub (optional): the manifest, checking other devices' manifests, when to back up, what to offer |
