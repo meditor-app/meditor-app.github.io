@@ -4,6 +4,9 @@ import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 
 const root = new URL('../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, root), 'utf8');
+/** The page's code: src/ui.js and the modules in src/ui/. */
+const readUi = () => ['src/ui.js', ...readdirSync(new URL('src/ui/', root)).filter((f) => f.endsWith('.js')).sort().map((f) => `src/ui/${f}`)]
+  .map(read).join('\n');
 
 test('the service worker keeps every module and stylesheet the page loads', () => {
   const sw = read('sw.js');
@@ -319,7 +322,7 @@ test('every button, input and select in index.html has a spoken name', () => {
 
 test('the file list does not claim to be a tree that it is not', () => {
   // role="tree" promises treeitems, groups and arrow keys; the list is plain buttons instead
-  const ui = read('src/ui.js');
+  const ui = readUi();
   const html = read('index.html');
   if (/role="tree"/.test(html)) assert.match(ui, /treeitem/);
   assert.match(html, /<nav id="tree" class="tree" aria-label="[^"]+">/);
