@@ -4,9 +4,8 @@
 import { formatSize } from '../images.js';
 import { shouldAskPersist } from '../drafts.js';
 import { asHint } from '../localfile.js';
-import {
-  when, showBanner, hideBanner, backups, showBackupStatus, suggestBackup, keptDraftAt, syncLocal,
-} from '../ui.js';
+import { when, showBanner, hideBanner, keptDraftAt, syncLocal } from '../ui.js';
+import { backups, showBackupStatus, suggestBackup } from './backups.js';
 import { $, K, store, drafts, state, toast, draftWarning } from './context.js';
 import { src, docId, local } from './document.js';
 import { asStored, versionBeforeSave, keepVersion } from './drafthistory.js';

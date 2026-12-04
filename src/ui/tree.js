@@ -3,7 +3,8 @@
 import { escapeHtml } from '../markdown.js';
 import { MARKDOWN_EXT } from '../github.js';
 import { githubUrl, basename } from '../links.js';
-import { go, notTextKey, notTextReason, showBackupStatus, openFileDialog, closeDrawer } from '../ui.js';
+import { go, notTextKey, notTextReason, openFileDialog, closeDrawer } from '../ui.js';
+import { showBackupStatus } from './backups.js';
 import { $, K, state } from './context.js';
 import { renderRecent } from './recent.js';
 
