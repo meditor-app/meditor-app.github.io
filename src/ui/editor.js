@@ -175,7 +175,7 @@ function openTableMenu(button, viaKeyboard) {
 export let draftTimer;
 export let renderTimer;
 export function onTextChanged() {
-  sync.lineTops = null;
+  sync.linesStale = true;
   if (find.open) searchText(false);
   drawSource();
   updateDirty();
@@ -197,14 +197,39 @@ export function updateDirty() {
   if (local && was !== $('dirty').hidden) updateCommitButton();
 }
 
+// The word count reads the whole text: in a long document, not at every keystroke but once
+// typing pauses (the count shown until then is the one before the edit)
+let words = { text: null, n: 0 };
+let wordsTimer;
+function wordCount(text) {
+  if (text === words.text) return words.n;
+  clearTimeout(wordsTimer);
+  if (text.length > 20000 && words.text && Math.abs(text.length - words.text.length) < 1000) {
+    wordsTimer = setTimeout(() => {
+      words = { text: src().value, n: countWords(src().value) };
+      updateStats();
+    }, 500);
+    return words.n;
+  }
+  words = { text, n: countWords(text) };
+  return words.n;
+}
+
+/** The lines of `text` up to `end` (1 + its newlines): counted, not split, in a long text. */
+function linesUpTo(text, end) {
+  let n = 1;
+  for (let i = text.indexOf('\n'); i >= 0 && i < end; i = text.indexOf('\n', i + 1)) n++;
+  return n;
+}
+
 export function updateStats() {
   const ta = src();
   const text = ta.value;
-  const before = text.slice(0, ta.selectionStart);
-  const line = before.split('\n').length;
-  const col = ta.selectionStart - before.lastIndexOf('\n');
-  const words = isMdDoc() ? `${countWords(text).toLocaleString()} words · ` : '';
-  $('stats').textContent = `Ln ${line}, Col ${col} · ${words}${text.split('\n').length.toLocaleString()} lines`;
+  const at = ta.selectionStart;
+  const line = linesUpTo(text, at);
+  const col = at - (at ? text.lastIndexOf('\n', at - 1) : -1);
+  const words = isMdDoc() ? `${wordCount(text).toLocaleString()} words · ` : '';
+  $('stats').textContent = `Ln ${line}, Col ${col} · ${words}${linesUpTo(text, text.length).toLocaleString()} lines`;
 }
 
 export function onKeyDown(e) {
