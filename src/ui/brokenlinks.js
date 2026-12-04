@@ -2,11 +2,11 @@
 
 import { deckLabels } from '../jimbeamer.js';
 import { brokenLinks, headingAnchors } from '../linkassist.js';
-import { setView } from '../ui.js';
 import { $, state, phone, status } from './context.js';
 import { isMdDoc, isDeckDoc, src, docId } from './document.js';
 import { updateStats } from './editor.js';
 import { measureLines } from './scrollsync.js';
+import { setView } from './view.js';
 
 // ---------------------------------------------------------------- broken links
 //
