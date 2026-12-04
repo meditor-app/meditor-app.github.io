@@ -184,7 +184,10 @@ a { color: var(--link); }
 .seg button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
 .seg button:last-child { border-radius: 0 6px 6px 0; }
 .seg button[aria-checked="true"] { background: var(--ink); color: var(--plate); border-color: var(--ink); position: relative; }
-#toggleFiles[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+#toggleFiles { padding: 4px 6px; color: var(--ink-soft); }
+#toggleFiles .ico { width: 15px; height: 15px; display: block; }
+#toggleFiles .fill { opacity: 0; }
+#toggleFiles[aria-pressed="true"] .fill { opacity: 0.35; }
 .toolbar button { white-space: nowrap; }
 #quickOpen .ico, #download .ico { width: 13px; height: 13px; flex: none; }
 
