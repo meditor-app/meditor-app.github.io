@@ -1,6 +1,6 @@
 // The quick switcher (Ctrl+P): a fuzzy match of what is typed against the files of the
 // branch, recent ones first, and, after '#' (or '@'), against the headings of the open
-// document — its outline. Pure; ui.js shows the dialog.
+// document — its outline. Pure; src/ui/quickswitch.js shows the dialog.
 
 import { escapeHtml } from './markdown.js';
 import { headingAnchors } from './linkassist.js';

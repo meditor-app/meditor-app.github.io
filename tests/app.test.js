@@ -41,7 +41,7 @@ test('the installed app opens Markdown files from the operating system', async (
   }
   assert.ok(h.accept['text/markdown'].includes('.jimd'));
   assert.equal(read('index.html').match(/id="localFile" accept="([^"]+)"/)[1], LOCAL_ACCEPT);
-  // a file opened while meditor is open goes to that window (ui.js, "local files")
+  // a file opened while meditor is open goes to that window (src/ui/localfiles.js)
   assert.equal([m.launch_handler.client_mode].flat()[0], 'focus-existing');
 });
 
@@ -67,8 +67,8 @@ test('the Content Security Policy allows what the page needs and nothing inline'
 });
 
 test('whatever lays out the source text is set on its highlighted copy too', () => {
-  // the coloured copy lies under the textarea and must place every character alike (ui.js,
-  // "highlighting"), also where a media query changes the textarea, as on phones
+  // the coloured copy lies under the textarea and must place every character alike
+  // (src/ui/highlighting.js), also where a media query changes the textarea, as on phones
   const css = read('src/app.css').replace(/\/\*[\s\S]*?\*\//g, '');
   const layout = /(^|;|\{)\s*(font(-size|-family)?|line-height|padding(-\w+)?|letter-spacing|word-spacing|tab-size|white-space|overflow-wrap|word-break)\s*:/;
   let checked = 0;

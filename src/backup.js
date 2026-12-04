@@ -38,7 +38,7 @@ export const KEYS = {
   settings: 'meditor:backup', // { repos: { 'owner/name': { on, mode } }, asked: {…}, ignored: {…} }
   device: 'meditor:device', // { id, name }
   state: 'meditor:backup:', // + 'owner/name': the last backup of it, see Backups
-  draft: 'meditor:draft:', // drafts.js / ui.js: 'meditor:draft:owner/name@ref:path'
+  draft: 'meditor:draft:', // drafts.js / src/ui/document.js: 'meditor:draft:owner/name@ref:path'
 };
 
 export const MANIFEST = 'manifest.json';

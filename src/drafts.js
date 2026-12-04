@@ -1,6 +1,6 @@
 // Unsaved text kept in this browser so that it survives a reload or a closed tab: a draft
 // per file (and branch), and the scratchpad. Pure apart from the store it is handed (local
-// storage in the page, a Map in the tests); ui.js shows what it decides.
+// storage in the page, a Map in the tests); the page (src/ui/) shows what it decides.
 //
 // Every tab of the site, and the installed app beside them, share that one storage, so a tab
 // writes or deletes a draft only when the user changed the text in that tab since it was

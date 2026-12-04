@@ -2,9 +2,10 @@
 // storage, the drafts, and the small helpers every part uses (an element by its id, the
 // status bar, a toast).
 //
-// A module cannot assign another's variables (an imported binding is read-only), so what
-// several modules change is an object's property here, and what one module changes is that
-// module's own variable, which the others read.
+// A module cannot assign another's variables (an imported binding is read-only): what one
+// module changes is its own variable, which the others read; what several change is a
+// property of an object of the module it belongs to (state here, active in document.js,
+// sync in scrollsync.js…).
 
 import { GitHub } from '../github.js';
 import { Drafts } from '../drafts.js';

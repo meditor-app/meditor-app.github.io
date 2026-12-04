@@ -1805,7 +1805,7 @@ function codeRuns(text) {
   };
 }
 
-/** An image's `{width=0.5 height=3cm}` (or `width=20%`) as attributes the page sizes it by (see ui.js). */
+/** An image's `{width=0.5 height=3cm}` (or `width=20%`) as attributes the page sizes it by (see src/ui/preview.js). */
 function imageAttributes(attrs, ctx) {
   let out = '';
   for (const m of attrs.matchAll(/([-\w]+)[ \t]*=[ \t]*("[^"]*"|'[^']*'|[^\s}]+)/g)) {

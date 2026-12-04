@@ -12,7 +12,7 @@ test('the kinds of file opened are Markdown (a .jimd a deck) or plain text', () 
   assert.deepEqual(exts, ['.md', '.markdown', '.mdx', '.jimd', '.txt']);
   for (const e of exts) assert.ok(isMarkdown(`a${e}`) || e === '.txt', e);
   assert.equal(LOCAL_ACCEPT, '.md,.markdown,.mdx,.jimd,.txt,text/markdown,text/plain');
-  // a local file's name counts as a repository file's path does (ui.js docName)
+  // a local file's name counts as a repository file's path does (src/ui/document.js docName)
   assert.ok(isDeck('talk.jimd', '# Just a heading\n'));
   assert.ok(!isDeck('README.md', '# Just a heading\n'));
 });
