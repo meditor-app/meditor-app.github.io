@@ -39,6 +39,7 @@ const SHELL = [
   'src/table.js',
   'src/export.js',
   'src/texmath.js',
+  'src/texmacros.js',
   'src/localfile.js',
   'src/fonts/latinmodern-math.woff2',
   'icons/icon.svg',

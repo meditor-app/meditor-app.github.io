@@ -403,6 +403,7 @@ class Renderer {
     this.slugs = new Map();
     this.depth = 0; // of nested blocks() calls
     this.inlineDepth = 0; // of nested inline() calls (link text)
+    this.macros = new Map(); // the maths' \newcommand and kin, in reading order
   }
 
   // Pull link reference and footnote definitions out of the document (outside code). A
@@ -504,7 +505,7 @@ class Renderer {
         const cls = lang ? ` class="language-${escapeHtml(lang)}"` : '';
         const code = body.join('\n');
         if (lang.toLowerCase() === 'math') {
-          out.push(mathBlock(code, at));
+          out.push(mathBlock(code, at, this.macros));
           continue;
         }
         const mermaid = lang.toLowerCase() === 'mermaid';
@@ -519,7 +520,7 @@ class Renderer {
         while (j < lines.length && !RE.blank.test(lines[j]) && !lines[j].trimEnd().endsWith('$$')) j++;
         if (j < lines.length && !RE.blank.test(lines[j])) {
           const tex = [...lines.slice(i + 1, j), lines[j].trimEnd().slice(0, -2)].join('\n').trim();
-          out.push(mathBlock(tex, at));
+          out.push(mathBlock(tex, at, this.macros));
           i = j + 1;
           continue;
         }
@@ -795,7 +796,7 @@ class Renderer {
           const run = text.slice(i + 1).match(/^`+/)[0];
           const end = codeEnd(i + 1 + run.length, run.length);
           if (end > i + 1 + run.length && text[end + run.length] === '$') {
-            push('html', mathInline(text.slice(i + 1 + run.length, end)));
+            push('html', mathInline(text.slice(i + 1 + run.length, end), this.macros));
             i = end + run.length + 1;
             continue;
           }
@@ -803,7 +804,7 @@ class Renderer {
         const len = text[i + 1] === '$' ? 2 : 1;
         const end = text[i + len] === '$' ? -1 : findMathEnd(text, i, len);
         if (end > 0) {
-          push('html', mathInline(text.slice(i + len, end)));
+          push('html', mathInline(text.slice(i + len, end), this.macros));
           i = end + len;
           continue;
         }
@@ -1015,8 +1016,10 @@ class Renderer {
 // the TeX in the tooltip. GitHub draws Mermaid diagrams with a script of its own, which this
 // page does not load: it shows their source, set apart (and only GitHub's renderer draws
 // them). The classes are the renderer's own: the sanitiser does not let documents use them.
-const mathBlock = (tex, at) => `<div class="math math-display"${at} title="${escapeHtml(tex)}">${texToMathML(tex, { display: true })}</div>`;
-const mathInline = (tex) => `<span class="math math-inline" title="$${escapeHtml(tex)}$">${texToMathML(tex)}</span>`;
+// A `\newcommand` (`\def`, `\DeclareMathOperator` …) in one formula holds for the formulas
+// after it, as MathJax has it: `macros` is the page's, filled in reading order.
+const mathBlock = (tex, at, macros) => `<div class="math math-display"${at} title="${escapeHtml(tex)}">${texToMathML(tex, { display: true, macros })}</div>`;
+const mathInline = (tex, macros) => `<span class="math math-inline" title="$${escapeHtml(tex)}$">${texToMathML(tex, { macros })}</span>`;
 const mermaidBlock = (pre, at) => `<div class="mermaid-source"${at}><p class="mermaid-note">Mermaid diagram — shown by GitHub; <button type="button" class="mermaid-switch" data-renderer="github">switch the renderer to GitHub (exact)</button> to see it</p>${pre}</div>`;
 
 const isAlnum = (ch) => ch !== undefined && /[\p{L}\p{N}]/u.test(ch);

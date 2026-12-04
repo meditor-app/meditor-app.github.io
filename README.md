@@ -105,6 +105,8 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   without TeX: the TeX becomes MathML, which the browser lays out (stacked fractions,
   radicals, limits under a sum in display, stretchy brackets, matrices, `aligned`), with
   TeX's spacing, in LaTeX's own maths font (Latin Modern Math); its source is the tooltip.
+  As with GitHub's MathJax, a `\newcommand` (`\renewcommand`, `\def`, `\DeclareMathOperator`
+  …) in one formula holds for the formulas after it on the page.
   Mermaid diagrams are shown as their source, set apart: GitHub draws them with a script this
   page does not load. *GitHub (exact)* asks GitHub to render it, which is exactly what
   github.com shows (math and diagrams included) but costs one API request per pause in typing.
@@ -133,7 +135,22 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   jimbeamer refuses or reports is marked where it is: a `===` slide block in a document, and
   what only a slide means there (`\pause`, `\alert`, `@only`, an overlay such as `\item<2>`,
   `\begin{frame}`; the conversion would stop at them, writing nothing), a footnote with no definition, one in a heading (left out).
-  LaTeX it does not know (a macro of the deck's own, a `tikzpicture`) is shown as it is
+  The deck's own macros are LaTeX's: `\newcommand`, `\renewcommand`, `\providecommand` (with
+  `[n]` arguments and a `[default]` for the first), `\DeclareMathOperator`, `\def` (plain
+  `#1#2` parameters) and `\let`, written in `header-includes`, in `@preamble` blocks or in the
+  body, are expanded in maths and in prose alike (a `\renewcommand` of a known command wins).
+  As in LaTeX, a definition holds from where it is written to the end of its frame (in a
+  document, its environment; `\gdef` beyond), one in a formula for that formula only, a macro
+  used before its definition is unknown, a second `\newcommand` and a `\DeclareMathOperator`
+  outside the preamble are errors, and a definition line shows nothing. What jimbeamer and
+  LaTeX make of a definition in the body is marked: a `[2]{(#1, #2)}` that jimbeamer reads as a
+  bracketed span (so LaTeX gets `\newcommand{\pair}2`), and a `#1` in a frame that is not
+  `{.fragile}` (LaTeX stops there: write `##1`, or define it in `@preamble`). A macro that never
+  stops (`\def\a{\a\a}`), or makes too much, is an error in its place: expansion stops at 100
+  levels and 20,000 tokens. Not read: delimited parameters (`\def\a#1.{…}`), `\edef`'s
+  expansion of its body (it is a `\def` here), `\newenvironment`, `\makeatletter` names, the
+  meaning of LaTeX's own commands (a `\newcommand` of one LaTeX already has is not refused).
+  Other LaTeX it does not know (a macro from a package, a `tikzpicture`) is shown as it is
   written; a slide whose content would not fit is marked. It approximates what
   `jimbeamer --pdf` makes — the PDF is the judge.
 - **Download and export**: *download* (an icon on a phone) saves the file as it is; for a
@@ -394,6 +411,7 @@ same files are what GitHub Pages serves.
 | `src/mdsyntax.js` | the colours of the source panel: Markdown (and jimbeamer's), and code through `highlight.js` |
 | `src/jimbeamer.js` | a jimbeamer deck as slides, or a jimbeamer document as a page: frames or numbered sections, directives, footnotes, raw LaTeX and maths, approximated in HTML |
 | `src/texmath.js` | TeX maths → MathML (for Markdown's math and jimbeamer's): symbols, alphabets, scripts and limits, fractions, fences, environments, with TeX's spacing |
+| `src/texmacros.js` | a document's own TeX macros (`\newcommand`, `\def`, `\DeclareMathOperator` …): defined and expanded as TeX does, within bounds |
 | `src/fonts/` | Latin Modern Math, the maths font (see *Credits*) |
 | `src/filetypes.js` | which files are Markdown (a jimbeamer deck or document among them), other text (in which language) or not text |
 | `src/emoji.js` | the emoji shortcodes (`:tada:`) |
