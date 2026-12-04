@@ -622,7 +622,7 @@ test('a document\'s title block, abstract and contents, as \\maketitle, @abstrac
   assert.match(cs, /Obrázek 1:/);
 });
 
-test('a document\'s body: one footnote per document, at the end; theorems and figures numbered; no pauses', () => {
+test('a document\'s body: one footnote per document, at the end; theorems and figures numbered; a pause an error', () => {
   const doc = [
     '---', 'documentclass: article', '---', // 0-2
     '# A', // 3
@@ -661,15 +661,18 @@ test('a document\'s body: one footnote per document, at the end; theorems and fi
   ].join('\n');
   const html = renderDeck(doc);
   assert.match(html, /x<sup class="jb-fnref"><a href="#user-content-jbfn-1">1<\/a><\/sup> and <a href="#a">above<\/a>/);
-  assert.match(html, /y<sup class="jb-fnref"><a href="#user-content-jbfn-1">1<\/a><\/sup> {1,2}z/, 'a later reference is the first one\'s mark');
+  assert.match(html, /y<sup class="jb-fnref"><a href="#user-content-jbfn-1">1<\/a><\/sup> <span class="jb-error jb-slideonly"[^>]*>\\pause<\/span> z/, 'a later reference is the first one\'s mark');
   assert.match(html, /<section class="jb-footnotes"><div class="jb-fn" id="user-content-jbfn-1"><sup class="jb-fnmark">1<\/sup> Note.<\/div><div class="jb-fn" id="user-content-jbfn-2"><sup class="jb-fnmark">2<\/sup> Other.<\/div><\/section>\n<\/div><\/div>$/);
   assert.match(html, /<div class="jb-blocktitle">Theorem 1 \(Soundness\)<\/div>/);
   assert.match(html, /<div class="jb-blocktitle">Lemma 2<\/div>/);
   assert.match(html, /<div class="jb-blocktitle">Proof\.<\/div>/);
   assert.match(html, /<figcaption><span class="jb-figlabel">Figure 1:<\/span> A figure<\/figcaption>/);
   assert.match(html, /<figcaption><span class="jb-figlabel">Figure 2:<\/span> Another<\/figcaption>/);
-  assert.doesNotMatch(html, /pause/);
-  assert.match(html, /<div class="jb-columns" data-line="25"><div class="jb-column" data-jb-width="50%" data-line="26">/);
+  // jimbeamer 0.6: an article, and a pause is for slides (0.5's beamerarticle made it nothing)
+  assert.match(html, /<div data-line="17" class="jb-latexline"><span class="jb-error jb-slideonly" title="'\\pausex' is for slides, and a document has none[^"]*">\\pausex<\/span><\/div>/);
+  assert.match(html, /^<div class="jb-doc"><div class="jb-paper">\n<div class="jb-error jb-errorblock jb-refused" data-line="0">jimbeamer writes nothing for this document: a document cannot hold what only a slide means \('\\pausex', '\\pause'\)\. Remove it, or keep it inside an @if\.<\/div>/);
+  assert.doesNotMatch(html, /jb-pause/);
+  assert.match(html, /<div class="jb-columns jb-paracol" data-line="25"><div class="jb-column" data-jb-width="50%" data-line="26">/);
   assert.match(html, /<h2 class="jb-h jb-section" data-line="21" id="user-content-a"><span class="jb-secnum">2<\/span>B<\/h2>/);
   // a footnote in a heading is left out, and not in the contents at all
   const t = renderDeck('---\ndocumentclass: article\ntoc: true\n---\n# A[^n]\nx[^n]\n\n[^n]: N.\n');
@@ -702,8 +705,8 @@ test('a document: every heading and top-level block carries its source line; len
 });
 
 test('a percentage width or height on an image: a fraction of the text, and still a figure', () => {
-  // jimbeamer hands `width=20%` to \includegraphics as written (where the % comments out the
-  // rest); pandoc, and the author, mean 0.2\textwidth
+  // as pandoc reads it, and jimbeamer since 0.6 (its #48; 0.5 handed `width=20%` to
+  // \includegraphics as written, where the % commented out the rest): 0.2\textwidth
   const fig = (attrs, doc = true) => {
     const html = renderDeck(`${doc ? '---\ndocumentclass: article\n---\n' : '# S\n\n'}![A captioned figure](f.svg){${attrs}}\n`);
     const m = html.match(/<figure class="jb-figure" data-line="\d+"><img src="f.svg" alt="A captioned figure"([^>]*)><figcaption><span class="jb-figlabel">Figure(?: 1)?:<\/span> A captioned figure<\/figcaption><\/figure>/);
@@ -891,4 +894,192 @@ test('maths environments as directives (@equation … @end equation) are display
   assert.deepEqual([...deck.matchAll(/jb-eqno">\((\d+)\)/g)].map((m) => m[1]), ['1', '2']);
   // the TeX is escaped, in the tooltip and the annotation
   assert.doesNotMatch(doc('@equation\na < b & "c"\n@end equation\n'), /a < b|& "c"/);
+});
+
+// ---- jimbeamer 0.6: a document is an article (paracol's columns, amsthm's theorems, @note a
+// box, what only a slide means an error), pipe tables, a column's width in percent. The cases
+// are those of jimbeamer's tests/test_jimbeamer.py.
+
+const article = (body, meta = '') => renderDeck(`---\ndocumentclass: article\n${meta}---\n\n# A\n\n${body}`);
+/** What the document's summary says jimbeamer refuses ([] when it refuses nothing). */
+const refused = (html) => {
+  const m = html.match(/<div class="jb-error jb-errorblock jb-refused" data-line="0">jimbeamer writes nothing for this document: a document cannot hold what only a slide means \(([^)]*)\)\. Remove it, or keep it inside an @if\.<\/div>/);
+  return m ? [...m[1].matchAll(/'([^']*)'/g)].map((x) => x[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')) : [];
+};
+
+test('a column\'s width: a fraction of the line, as a number or a percentage; a length as it is', () => {
+  const widths = (head, deck = true) => [...renderDeck(`${deck ? '' : '---\ndocumentclass: article\n---\n'}# S\n\n@block T\n@columns\n${head}\nx\n@column 0.5\ny\n@end columns\n@end block\n`)
+    .matchAll(/<div class="jb-column"(?: data-jb-width="([^"]*)")?/g)].map((m) => m[1] ?? '');
+  for (const deck of [true, false]) {
+    assert.deepEqual(widths('@column 0.4', deck), ['40%', '50%']);
+    assert.deepEqual(widths('@column 40%', deck), ['40%', '50%']);
+    assert.deepEqual(widths('@column 33.3%', deck), ['33.3%', '50%']);
+    assert.deepEqual(widths('@column .5%', deck), ['0.5%', '50%']);
+    assert.deepEqual(widths('@column {0.4\\textwidth}', deck), ['40%', '50%']);
+    assert.match(widths('@column 4cm', deck)[0], /^\d+(\.\d+)?cqw$/);
+    // written as LaTeX, `{40%}` is a comment to LaTeX, and no width here
+    assert.deepEqual(widths('@column {40%}', deck), ['', '50%']);
+    assert.deepEqual(widths('@column 20 %', deck), ['', '50%']);
+  }
+  assert.match(renderDeck('# S\n\n@minipage 30%\nx\n@end\n'), /<div class="jb-column" data-jb-width="30%" data-line="2">/);
+});
+
+test('a document\'s columns are paracol\'s: side by side, the widths scaled to fill the line', () => {
+  const cols = (html) => [...html.matchAll(/<div class="jb-columns( jb-paracol)?"[^>]*>|<div class="jb-column"(?: data-jb-width="([^"]*)")?/g)]
+    .map((m) => (m[0].includes('jb-columns') ? (m[1] ? 'paracol' : 'minipages') : m[2] ?? ''));
+  assert.deepEqual(cols(article('@columns\n@column 0.4\nleft\n@column 60%\nright\n@end columns\n')), ['paracol', '40%', '60%']);
+  for (const [ws, out] of [[['0.5', '0.5'], ['50%', '50%']], [['0.3', '0.3', '0.3'], ['33.33%', '33.33%', '33.33%']],
+    [['0.2', '0.6'], ['25%', '75%']], [['30%', '0.6'], ['33.33%', '66.67%']], [['1', '1'], ['50%', '50%']]]) {
+    assert.deepEqual(cols(article(`@columns\n${ws.map((w) => `@column ${w}\nx\n`).join('')}@end columns\n`)), ['paracol', ...out], ws.join());
+  }
+  // what paracol cannot take is minipages, at the widths given
+  for (const [src, out] of [
+    ['@columns\n@column 4cm\nx\n@column 0.5\ny\n@end columns\n', null],
+    ['@columns\n@column{0.3\\textwidth}\nx\n@column 0.5\ny\n@end columns\n', ['30%', '50%']],
+    ['@columns\n@column\nx\n@column 0.5\ny\n@end columns\n', ['', '50%']],
+    ['@columns\n@column 0.5\nx\n@end columns\n', ['50%']],
+    ['@columns\ntext first\n@column 0.5\nx\n@column 0.5\ny\n@end columns\n', ['50%', '50%']],
+    ['@block T\n@columns\n@column 0.3\nx\n@column 0.3\ny\n@end columns\n@end block\n', ['30%', '30%']],
+    ['@note\n@columns\n@column 0.5\nx\n@column 0.5\ny\n@end columns\n@end note\n', ['50%', '50%']],
+  ]) {
+    const c = cols(article(src));
+    assert.equal(c[0], 'minipages', src);
+    if (out) assert.deepEqual(c.slice(1), out, src);
+  }
+  // paracol cannot nest, so columns in a column are minipages; written straight in, though, the
+  // inner `@column` closes the outer one (a sibling closes whatever is open, as in jimbeamer,
+  // whose output is the same: three columns of paracol's, the inner @columns left empty)
+  assert.deepEqual(cols(article('@columns\n@column 0.5\n@columns\n@column 0.5\nx\n@column 0.5\ny\n@end columns\n@column 0.5\nz\n@end columns\n')),
+    ['paracol', '33.33%', 'minipages', '33.33%', '33.33%', '50%']);
+  // an @if is no box; a list item is no box either
+  assert.deepEqual(cols(article('@if yes\n@columns\n@column 0.5\nx\n@column 0.5\ny\n@end columns\n@end if\n', 'yes: true\n'))[0], 'paracol');
+  assert.deepEqual(cols(article('* item\n\n  @columns\n  @column 0.5\n  x\n  @column 0.5\n  y\n  @end columns\n'))[0], 'paracol');
+  // a deck's are beamer's, as given
+  assert.deepEqual(cols(renderDeck('# A\n\n@columns\n@column 0.2\nx\n@column 0.6\ny\n@end columns\n')), ['minipages', '20%', '60%']);
+});
+
+test('a document refuses what only a slide means: each one named, and marked where it is', () => {
+  for (const [body, construct] of [
+    ['a \\pause b\n', '\\pause'],
+    ['a\n\n\\pausex\n\nb\n', '\\pausex'],
+    ['* a\n\\pausex\n* b\n', '\\pausex'],
+    ['a \\only<2>{b}\n', '\\only<2>'],
+    ['a \\uncover{b}\n', '\\uncover'],
+    ['a \\alert{b}\n', '\\alert'],
+    ['a \\note{b}\n', '\\note'],
+    ['* \\item<2-> a\n', '\\item<2->'],
+    ['a \\textbf<3>{b}\n', '\\textbf<3>'],
+    ['\\begin{center}\n\\includegraphics<2>{f}\n\\end{center}\n', '\\includegraphics<2>'],
+    ['\\begin{itemize}[<+->]\n\\item a\n\\end{itemize}\n', '[<+->]'],
+    ['\\begin{itemize}\n\\item<3> a\n\\end{itemize}\n', '\\item<3>'],
+    ['\\begin{block}<2>{T}\na\n\\end{block}\n', '\\begin{block}<2>'],
+    ['\\begin{frame}\na\n\\end{frame}\n', '\\begin{frame}'],
+    ['\\begin{overprint}\na\n\\end{overprint}\n', '\\begin{overprint}'],
+    ['@block<2> T\na\n@end\n', '@block<2>'],
+    ['@uncover<3>\na\n@end\n', '@uncover<3>'],
+    ['@only\na\n@end\n', '@only'],
+    ['@alert\na\n@end\n', '@alert'],
+    ['@onlyenv\na\n@end\n', '@onlyenv'],
+    ['@itemize[<+->]\n* a\n@end\n', '[<+->]'],
+    ['\\setbeamercolor{x}{fg=red}\n', '\\setbeamercolor'],
+  ]) {
+    const html = article(body);
+    assert.deepEqual(refused(html), [construct], body);
+    assert.match(html, /jb-slideonly|jb-errorblock"[^>]*>'/, body);
+    // the same in a deck is a slide's, and fine
+    assert.doesNotMatch(renderDeck(`# A\n\n${body}`), /jb-error/, body);
+  }
+  // where it stands: the construct marked, with jimbeamer's words
+  assert.match(article('a \\pause b\n'), /<p data-line="6">a <span class="jb-error jb-slideonly" title="'\\pause' is for slides, and a document has none: jimbeamer stops, and writes nothing\. Remove it, or keep it inside an @if\.">\\pause<\/span> b<\/p>/);
+  assert.match(article('@block<2> T\na\n@end\n'), /<div class="jb-error jb-errorblock" data-line="6">'@block&lt;2&gt;' is for slides[^<]*<\/div><div class="jb-block jb-plainblock" data-line="6">/);
+  assert.match(article('\\begin{frame}\na\n\\end{frame}\n'), /<div data-line="6" class="jb-error jb-errorblock">'\\begin\{frame\}' is for slides/);
+  assert.match(article('a \\alert{b}\n'), /<span class="jb-error jb-slideonly" title="[^"]*"><span class="jb-alert">b<\/span><\/span>/);
+  // all of them at once, in order, a command named once (with its overlay)
+  assert.deepEqual(refused(article('a \\pause b\n\n@block<2> T\nc\n@end\n\nd \\only<3>{e} and again \\pause\n')), ['\\pause', '@block<2>', '\\only<3>']);
+  // in the title too
+  assert.deepEqual(refused(renderDeck('---\ndocumentclass: article\ntitle: A \\alert{B}\n---\n\n# A\n')), ['\\alert']);
+});
+
+test('a document does not refuse what an article can mean: code, maths, an @if branch not taken, prose shaped like an overlay', () => {
+  for (const body of [
+    'a line\\\\pause on\n',
+    '$a<2$ and $b \\le 3$\n',
+    '`\\pause` and `\\item<2>`\n',
+    '```latex\n\\pause\n\\item<2>\n```\n',
+    '\\begin{lstlisting}\n\\pause\n\\end{lstlisting}\n',
+    '@if slides\n\\pause\n@end if\n',
+    '@ifnot slides\na\n@else\n\\pause\n@end ifnot\n',
+    '% \\pause\na\n',
+    '\\begin{tabular}{l}\n$a < b$ \\\\\n\\end{tabular}\n',
+    '@columns\n@column 0.5\na\n@column 0.5\nb\n@end columns\n',
+    'hearts \\ldots<3> and \\LaTeX<2>\n',
+    '\\begin{tabular}{l}\n\\ldots<3> \\\\\n\\end{tabular}\n',
+    '@note\nn\n@end\n',
+    '@block\nb\n@end\n',
+    '@theorem[T]\nt\n@end\n',
+  ]) {
+    const html = article(body);
+    assert.deepEqual(refused(html), [], body);
+    assert.doesNotMatch(html, /jb-slideonly|jb-errorblock/, body);
+  }
+  // an @if branch not taken is still shown, dimmed, but nothing in it is an error
+  assert.match(article('@if slides\na \\pause b\n@end if\n'), /<div class="jb-skipped">[\s\S]*a {1,2}b/);
+  // \alert written by jimbeamer itself (a highlight, a span) is no error of jimbeamer's, but the
+  // article does not define it: LaTeX stops there
+  const hl = article('==x== and [y]{.alert}\n', 'highlight: alert\n');
+  assert.deepEqual(refused(hl), []);
+  assert.equal(hl.match(/<span class="jb-error" title="\\alert is beamer's, and a document does not define it[^"]*"><span class="jb-alert">/g).length, 2);
+});
+
+test('a document\'s @note is a box titled Note; its theorems are amsthm\'s, all numbered on one counter but the proof', () => {
+  assert.match(article('@note mind the gap\nn\n@end\n'), /<div class="jb-block jb-docnote" data-line="6"><div class="jb-blocktitle">Note<\/div><div class="jb-blockbody"><p data-line="6">mind the gap\nn<\/p><\/div><\/div>/);
+  assert.match(article('@note[item]\nn\n@end\n'), /<div class="jb-block jb-docnote" data-line="6"><div class="jb-blocktitle">Note<\/div><div class="jb-blockbody"><p data-line="7">n<\/p><\/div><\/div>/);
+  // a deck's is a speaker's note, as before
+  assert.match(renderDeck('# A\n\n@note[item]\nn\n@end\n'), /<div class="jb-note" data-line="2"><span class="jb-tag">note\[item\]<\/span>/);
+  const thm = article('@theorem\na\n@end\n@remark\nb\n@end\n@proposition\nc\n@end\n@proof\nd\n@end\n@claim\ne\n@end\n@definition\nf\n@end\n');
+  assert.deepEqual([...thm.matchAll(/<div class="jb-block (jb-theorem[^"]*)"[^>]*><div class="jb-blocktitle">([^<]*)</g)].map((m) => `${m[1]}: ${m[2]}`), [
+    'jb-theorem jb-thm-theorem: Theorem 1', 'jb-theorem jb-thm-remark jb-thm-upright: Remark 2', 'jb-theorem jb-thm-proposition: Proposition 3',
+    'jb-theorem jb-thm-proof: Proof.', 'jb-theorem jb-thm-claim: Claim 4', 'jb-theorem jb-thm-definition jb-thm-upright: Definition 5']);
+});
+
+const PIPE_TABLE = '| Tool   | Kind     | Paths |\n|:-------|:--------:|------:|\n| KLEE   | symbolic |  1024 |\n| `angr` | concolic |    17 |\n';
+
+test('a pipe table: a booktabs tabular, centred, its columns aligned by the colons; in a deck and a document', () => {
+  for (const html of [renderDeck(`# S\n\n${PIPE_TABLE}`), article(PIPE_TABLE)]) {
+    assert.match(html, /<table data-line="\d+" class="jb-pipe">\n<thead>\n<tr><th align="left">Tool<\/th><th align="center">Kind<\/th><th align="right">Paths<\/th><\/tr>\n<\/thead>\n<tbody>\n<tr><td align="left">KLEE<\/td><td align="center">symbolic<\/td><td align="right">1024<\/td><\/tr>\n<tr><td align="left"><code>angr<\/code><\/td>/);
+    assert.doesNotMatch(html, /jb-pipe-wide|\uE000/);
+  }
+  // no colon is left (th:not([align]) in the CSS)
+  assert.match(renderDeck('# S\n\n| a | b |\n|---|--:|\n| 1 | 2 |\n'), /<tr><th>a<\/th><th align="right">b<\/th><\/tr>/);
+  // directly under a line of text, as on GitHub
+  assert.match(renderDeck(`# S\n\nSome text\n${PIPE_TABLE}`), /<p data-line="2">Some text<\/p>\n<table data-line="3" class="jb-pipe">/);
+  // not a table: a pipe in prose, no delimiter row, a delimiter row of another width
+  for (const src of ['a | b\n\nc\n', '| a | b |\n| c | d |\n', '| a | b |\n|---|\n']) assert.doesNotMatch(renderDeck(`# S\n\n${src}`), /<table/, src);
+  // a row with too few cells is padded, one with too many cut short
+  assert.match(renderDeck('# S\n\n| a | b |\n|---|---|\n| 1 |\n| 2 | 3 | 4 |\n'), /<tr><td>1<\/td><td><\/td><\/tr>\n<tr><td>2<\/td><td>3<\/td><\/tr>/);
+});
+
+test('a pipe table wraps, across the line, when a row is wider than 72 characters as written; a blank header is left out', () => {
+  const row = (n) => `| ${'w'.repeat(n)} | x |\n`;
+  const wide = (src) => /class="jb-pipe jb-pipe-wide"/.test(renderDeck(`# S\n\n${src}\ntext\n`));
+  // (jimbeamer counts the row's line end: 72 characters and the newline are too wide)
+  assert.ok(!wide(`| a | b |\n|---|---|\n${row(63)}`));
+  assert.ok(wide(`| a | b |\n|---|---|\n${row(64)}`));
+  assert.ok(wide(`| ${'h'.repeat(80)} | b |\n|---|---|\n| c | x |\n`), 'the header counts');
+  assert.ok(!wide(`| a | b |\n|${'-'.repeat(80)}|---|\n| c | x |\n`), 'the delimiter row does not');
+  assert.ok(wide(`* i\n\n  | a | b |\n  |---|---|\n  ${row(64)}`), 'a list\'s indentation does not count');
+  assert.ok(!wide(`* i\n\n  | a | b |\n  |---|---|\n  ${row(63)}`));
+  const blank = renderDeck('# S\n\n|   |   |\n|---|---|\n| a | b |\n');
+  assert.match(blank, /<table data-line="2" class="jb-pipe">\n<tbody>\n<tr><td>a<\/td><td>b<\/td><\/tr>/);
+});
+
+test('a pipe table\'s cells: the row split at | first, in maths and code too; \\| keeps one; inline Markdown', () => {
+  const cell = (c) => renderDeck(`# S\n\n| h | i |\n|---|---|\n| ${c} | z |\n`).match(/<tbody>\n<tr><td>([\s\S]*?)<\/td><td>z<\/td><\/tr>/)?.[1];
+  assert.equal(cell('a & b'), 'a &amp; b');
+  assert.match(cell('$a \\| b$'), /^<span class="jb-math" title="\$a \| b\$">.*<mo[^>]*>\|<\/mo>/);
+  assert.equal(cell('`a \\| b`'), '<code>a | b</code>');
+  assert.match(cell('**bold** and $x^2$'), /^<strong>bold<\/strong> and <span class="jb-math"/);
+  assert.equal(cell('\\hlbl{a}'), '<span class="jb-hl jb-c-blue">a</span>');
+  // a | in maths ends the cell: $a | b$ is two cells, `$a` and `b$`
+  assert.match(renderDeck('# S\n\n| h | i | j |\n|---|---|---|\n| $a | b$ | z |\n'), /<tr><td>\$a<\/td><td>b\$<\/td><td>z<\/td><\/tr>/);
 });

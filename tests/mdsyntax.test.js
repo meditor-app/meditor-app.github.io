@@ -287,6 +287,17 @@ test('a deck: raw LaTeX, maths in four spellings, ==highlight==, spans, ties, le
   assert.deepEqual(tok('@theorem\n(a) x\n$y$ ==z=='), [[], [], []]);
 });
 
+test('a deck: a pipe table (jimbeamer 0.6 reads them), its cells coloured as inline, its delimiter row no heading', () => {
+  // the probe of jimbeamer's tests/test_vim.py
+  const t = deckTok('Text\n| Tool | Cell holding $x_t$ | `cell_code` |\n|:-----|:------------------:|------------:|\n| KLEE | a **bold** cell    | 1024        |');
+  assert.deepEqual(t[1], ['math:$x_t$', 'code:`cell_code`']);
+  assert.deepEqual(t[2], ['mk:|:-----|:------------------:|------------:|']);
+  assert.deepEqual(t[3], ['mk:**', 'strong:bold', 'mk:**']);
+  assert.ok(!t.flat().some((x) => x.startsWith('hd')));
+  // a percentage, as a width (0.6 reads it as a fraction of the line)
+  assert.deepEqual(deckTok('@column 30%')[0], ['pl-k:@column']);
+});
+
 test('a deck: tokenizing again after an edit gives what tokenizing everything does', () => {
   const docs = [
     '---\ntitle: x\n---\n# H {.t}\n\n@block T\n$$\na\n$$\n@end\n\n===\ntitle: y\n---\n\\begin{align}\nx\n\\end{align}\n',

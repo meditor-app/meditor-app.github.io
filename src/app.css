@@ -960,6 +960,22 @@ a.minor:hover { color: var(--accent); }
 .markdown-body .jb-table { display: table; width: auto; font-size: 0.9em; }
 .markdown-body .jb-table td { padding: 0.15em 0.5em; border: 1px solid var(--rule-soft); }
 .markdown-body .jb-table tr:nth-child(2n) td { background: none; }
+/* a pipe table, as jimbeamer (0.6) sets it: a booktabs tabular, centred, ruled above, under the
+   header and below, and nothing between the columns; when a row is wide, a tabularx across the
+   line, its columns as wide as each other and their text wrapping */
+.markdown-body table.jb-pipe {
+  display: table; width: auto; max-width: 100%; margin: 0 auto 0.5em;
+  border-top: max(1.5px, 0.08em) solid var(--ink); border-bottom: max(1.5px, 0.08em) solid var(--ink);
+}
+.markdown-body table.jb-pipe tr > :is(th, td) { padding: 0.1em 0.55em; vertical-align: baseline; border: 0; background: none; }
+.markdown-body .jb-pipe tr { background: none; border: 0; }
+.markdown-body .jb-pipe th { font-weight: inherit; }
+.markdown-body .jb-pipe th:not([align]) { text-align: left; }
+.markdown-body .jb-pipe thead tr { border-bottom: max(1px, 0.05em) solid var(--ink); }
+.markdown-body .jb-pipe tr:first-child > * { padding-top: 0.3em; }
+.markdown-body .jb-pipe tr:last-child > * { padding-bottom: 0.3em; }
+.markdown-body table.jb-pipe-wide { width: 100%; table-layout: fixed; }
+.markdown-body .jb-pipe-wide :is(th, td) { overflow-wrap: anywhere; }
 .markdown-body .jb-list .jb-itemlabel { font-weight: 600; color: var(--link); }
 .markdown-body .jb-tex { padding: 0 0.2em; font: 0.8em var(--mono); color: var(--ink-soft); background: var(--code-bg); border-radius: 3px; }
 .markdown-body .jb-latex { border-left: 3px solid var(--rule); }
@@ -988,8 +1004,9 @@ a.minor:hover { color: var(--accent); }
  * Shown as the preview shows Markdown (its colours, type, width and spacing), with what LaTeX
  * makes of the source: numbered headings (h2 for \section, as Markdown's ##), \maketitle's
  * block, the abstract, the contents, theorems run in ("Theorem 1 (Name). Text …"), beamer's
- * blocks as Markdown's alerts, columns one after the other (beamerarticle's choice), the
- * footnotes at the end. .jb-paper is the text's box, which \textwidth is measured against.
+ * blocks and the note as Markdown's alerts, columns side by side (paracol's, or minipages; one
+ * under the other only where the page is too narrow for them, a phone's), the footnotes at the
+ * end. .jb-paper is the text's box, which \textwidth is measured against.
  */
 .markdown-body .jb-paper { container-type: inline-size; }
 .markdown-body .jb-paper > :first-child { margin-top: 0; }
@@ -1029,9 +1046,14 @@ a.minor:hover { color: var(--accent); }
 .markdown-body .jb-paper .jb-theorem > :is(.jb-blocktitle, .jb-blockbody), .markdown-body .jb-paper .jb-theorem > .jb-blockbody > p:first-child { display: inline; }
 .markdown-body .jb-paper .jb-theorem > .jb-blocktitle { margin: 0 0.4em 0 0; color: inherit; }
 .markdown-body .jb-paper .jb-theorem:not(.jb-thm-proof) > .jb-blocktitle::after { content: '.'; }
-.markdown-body .jb-paper .jb-theorem:not(.jb-thm-proof):not(.jb-thm-definition):not(.jb-thm-example) .jb-blockbody { font-style: italic; }
-.markdown-body .jb-paper .jb-thm-proof > .jb-blocktitle { font-style: italic; font-weight: 400; }
-.markdown-body .jb-paper .jb-columns { display: block; }
+.markdown-body .jb-paper .jb-theorem:not(.jb-thm-proof):not(.jb-thm-upright) .jb-blockbody { font-style: italic; }
+.markdown-body .jb-paper :is(.jb-thm-proof, .jb-thm-remark) > .jb-blocktitle { font-style: italic; font-weight: 400; }
+.markdown-body .jb-paper .jb-docnote { --jb-tint: var(--ink-soft); }
+.markdown-body .jb-paper .jb-columns { gap: 1em; }
+@container (max-width: 30em) {
+  .markdown-body .jb-paper .jb-columns { display: block; }
+}
+.markdown-body .jb-paper table.jb-pipe { margin-bottom: 16px; }
 .markdown-body .jb-paper .jb-figure figcaption { margin-top: 4px; font-size: 0.9em; color: var(--ink-soft); }
 .markdown-body .jb-paper .jb-figlabel { font-weight: 600; color: var(--ink); }
 .markdown-body .jb-paper .jb-fnref a { color: var(--link); }
@@ -1252,7 +1274,7 @@ a.minor:hover { color: var(--accent); }
      not split across pages where it fits on one */
   .markdown-body .jb-doc { page: article; }
   .markdown-body .jb-paper .jb-h { break-after: avoid; break-inside: avoid; }
-  .markdown-body .jb-paper :is(.jb-figure, .jb-block, .jb-theorem, .jb-math-display, .jb-columns, .jb-maketitle, .jb-abstract, .jb-fn) { break-inside: avoid; }
+  .markdown-body .jb-paper :is(.jb-figure, .jb-block, .jb-theorem, .jb-math-display, .jb-columns:not(.jb-paracol), .jb-maketitle, .jb-abstract, .jb-fn) { break-inside: avoid; }
 }
 @page deck { size: landscape; margin: 10mm; }
 @page article { size: portrait; margin: 25mm 22mm; }

@@ -1,12 +1,15 @@
 // A jimbeamer deck shown as slides: jimbeamer (https://github.com/ondrik/jimbeamer) turns
 // Markdown into LaTeX Beamer slides, and this approximates what comes out, frame by frame,
 // as HTML. Pure (no DOM), like markdown.js, whose renderer it uses for the Markdown in a frame.
-// Written against jimbeamer 0.5.0.
+// Written against jimbeamer 0.6.0.
 //
-// A document (`documentclass: article`, or any class but beamer: jimbeamer 0.5's other
-// output) is the same Markdown as one long page instead (renderDocument, below): headings
-// are numbered sections, `@abstract` is lifted out to under the title, footnotes go to the
-// end, and a `===` slide block, which jimbeamer refuses there, is shown as the error it is.
+// A document (`documentclass: article`, or any class but beamer: jimbeamer's other output, an
+// article and nothing else since 0.6) is the same Markdown as one long page instead
+// (renderDocument, below): headings are numbered sections, `@abstract` is lifted out to under
+// the title, footnotes go to the end, columns are paracol's, `@note` is a box, theorems are
+// amsthm's, and what jimbeamer refuses there — a `===` slide block, and what only a slide
+// means (`\pause`, `\alert`, `@only`, `\begin{frame}`, an overlay where beamer would read one)
+// — is shown as the error it is.
 //
 // What it reads, after jimbeamer's README (the converter, jimbeamer.py, is the ground truth):
 //
@@ -35,8 +38,9 @@
 //   for these, text on the directive's line is where their content begins),
 //   `@if` / `@ifnot` / `@else` (the branch the metadata selects; the other one dimmed, marked
 //   "not in this build"), and any other name as a labelled box; `@preamble` is not shown;
+//   a column's width is a fraction of the line (`@column 0.3`, `@column 30%`) or a length;
 // - `\pausex` (and `\pause`, `\xpause`): everything is shown, with a marker where the next
-//   overlay starts;
+//   overlay starts (in a document, where it is an error, marked as one);
 // - raw LaTeX: maths in its four spellings, typeset as MathML (texmath.js)
 //   (fractions, scripts, limits, fences, matrices, aligned …), the source as a tooltip;
 //   inline macros such as \textbf, \emph, \alert, \hlbl and the other highlight colours,
@@ -47,7 +51,9 @@
 //   its LaTeX, set apart, never dropped;
 // - Markdown with jimbeamer's additions: `==highlight==`, `[text]{.macro}`, lettered and
 //   roman lists (`(a)`, `ii)`), an image's `{width=0.5 height=…}` (or `20%`), a lone image with alt
-//   text as a figure with a caption; `%` lines are comments; a single `~` is a tie.
+//   text as a figure with a caption; `%` lines are comments; a single `~` is a tie; a pipe
+//   table as jimbeamer sets it, a booktabs tabular (a tabularx across the line, wrapping, when
+//   a row is wide), its rows split at `|` before anything else is read.
 //
 // Every frame carries `data-line` (its first source line), and so does every top-level block
 // in it, for scroll sync and task boxes. Document HTML goes through markdown.js (sanitizeHtml);
@@ -98,13 +104,35 @@ const FOOT_DEF = /^ {0,3}\[\^([^\]\s]+)\]:[ \t]*(.*)$/;
 const FOOT_REF = /\[\^([^\]\s]+)\]/y;
 
 // Documents (jimbeamer's DocumentRenderer): the sectioning commands from the top, the classes
-// whose '#' is a \chapter, those with no abstract environment (a quotation stands in), and
-// the theorem-likes beamer numbers (sharing one counter) once on paper.
+// whose '#' is a \chapter, and those with no abstract environment (a quotation stands in).
 const DOC_LEVELS = ['part', 'chapter', 'section', 'subsection', 'subsubsection', 'paragraph', 'subparagraph'];
 const DOC_TAGS = { part: 'h1', chapter: 'h1', section: 'h2', subsection: 'h3', subsubsection: 'h4', paragraph: 'h5', subparagraph: 'h6' };
 const CHAPTER_CLASSES = new Set(['book', 'report', 'scrbook', 'scrreprt', 'memoir']);
 const NO_ABSTRACT = new Set(['book', 'scrbook']);
-const NUMBERED_THEOREMS = new Set(['theorem', 'corollary', 'fact', 'lemma', 'definition', 'example', 'problem', 'solution']);
+// The theorem-likes are amsthm's, as the article template defines them: every one on one
+// counter but the proof; definition and example in its definition style, remark in its remark
+// style (upright), the rest in its plain style (italic).
+const UPRIGHT_THEOREMS = new Set(['definition', 'example', 'remark']);
+
+// What only a slide means, which a document refuses (jimbeamer's SLIDE_ONLY_COMMANDS,
+// SLIDE_ONLY_ENVIRONMENTS, SLIDE_ONLY_DIRECTIVES and OVERLAY_COMMANDS): an article has no slides,
+// and its template loads nothing of beamer's. An overlay counts after a command beamer reads one
+// after (`\item<2>`, but `\ldots<3>` is prose), after any `\begin{…}`, on any directive, and as
+// an option, `[<+->]`; to count, it holds a digit, a '+' or a '.'.
+const SLIDE_ONLY_COMMANDS = new Set(`pause pausex xpause only uncover visible invisible alt temporal onslide
+  action alert structure note againframe frametitle framesubtitle framezoom beamerdefaultoverlayspecification
+  setbeamertemplate setbeamercolor setbeamerfont setbeamercovered setbeamersize usetheme usecolortheme
+  usefonttheme useinnertheme useoutertheme backupbegin backupend`.split(/\s+/));
+const SLIDE_ONLY_ENVIRONMENTS = new Set('frame onlyenv altenv overlayarea overprint actionenv visibleenv uncoverenv invisibleenv'.split(' '));
+const SLIDE_ONLY_DIRECTIVES = new Set([...SLIDE_ONLY_ENVIRONMENTS, 'alert', 'only', 'uncover', 'visible', 'invisible']);
+const OVERLAY_COMMANDS = new Set([...SLIDE_ONLY_COMMANDS, ...`item bibitem textbf textit textsl textrm textsf texttt
+  textmd textup textsc textnormal emph color textcolor includegraphics hyperlink hypertarget label part section
+  subsection subsubsection newcommand renewcommand newenvironment renewenvironment`.split(/\s+/)]);
+const OVERLAY_SPEC = String.raw`<(?=[^<>\n]*[\d+.])[-+\d.,|()@ a-z]*>`;
+const OVERLAY_AFTER = new RegExp(String.raw`\\(?:begin\{[^{}\n]*\}|([A-Za-z@]+)\*?)${OVERLAY_SPEC}`, 'g');
+const OVERLAY_OPTION = new RegExp(String.raw`\[${OVERLAY_SPEC}\]`, 'g');
+const LATEX_TOKEN = /\\(?:([A-Za-z@]+)|[\s\S])/g;
+const LATEX_BEGIN = /\\begin\{([^{}\n]*)\}/g;
 
 // `lang:` (a BCP 47 tag, or babel's own name) as babel's name, as jimbeamer's BABEL_LANGUAGES.
 const BABEL = {
@@ -813,6 +841,9 @@ function makeContext(meta, opts, scan, more) {
     // or the document's); how many were set; whether a heading or a note is being rendered
     notes: scan.notes, noteNums: new Map(), noteList: [], noteCount: 0, noteSeq: 0, inTitle: 0, inNote: 0, inToc: false,
     figures: 0, theorems: 0, equations: 0,
+    // a document: what only a slide means, as jimbeamer names it; inside how many directives
+    // (an @if aside), and in how many @if branches not taken (which jimbeamer never looks at)
+    slideOnly: [], dirDepth: 0, notTaken: 0,
     ...more,
   };
 }
@@ -1048,12 +1079,66 @@ function documentHeading(text) {
 }
 
 /**
+ * What only a slide means in LaTeX written by hand (jimbeamer's check_latex), named as jimbeamer
+ * names it: `\pause`, `\begin{frame}`, `\item<2>`, `\begin{block}<2>`, `[<+->]`. A command
+ * given an overlay is named once, with it.
+ */
+export function slideOnlyIn(text) {
+  const found = [];
+  const add = (c, bare = '') => {
+    if (found.includes(c)) return;
+    const k = bare ? found.indexOf(bare) : -1;
+    if (k >= 0) found[k] = c; else found.push(c);
+  };
+  const s = String(text);
+  for (const m of s.matchAll(LATEX_TOKEN)) if (m[1] && SLIDE_ONLY_COMMANDS.has(m[1])) add(`\\${m[1]}`);
+  for (const m of s.matchAll(LATEX_BEGIN)) if (SLIDE_ONLY_ENVIRONMENTS.has(m[1])) add(`\\begin{${m[1]}}`);
+  for (const m of s.matchAll(OVERLAY_AFTER)) {
+    if (m[1] === undefined || OVERLAY_COMMANDS.has(m[1])) add(m[0], m[1] && `\\${m[1]}`);
+  }
+  for (const m of s.matchAll(OVERLAY_OPTION)) add(m[0]);
+  return found;
+}
+
+/**
+ * Note what only a slide means, found in a document (not in an @if branch not taken, which
+ * jimbeamer never looks at): whether there was any. A command named bare before and now with an
+ * overlay is named with it, as jimbeamer does.
+ */
+function refuse(found, ctx) {
+  if (!ctx.doc || ctx.notTaken || !found.length) return false;
+  for (const c of found) {
+    if (ctx.slideOnly.includes(c)) continue;
+    const bare = c.match(/^\\[A-Za-z@]+(?=\*?<)/);
+    const k = bare ? ctx.slideOnly.indexOf(bare[0]) : -1;
+    if (k >= 0) ctx.slideOnly[k] = c; else ctx.slideOnly.push(c);
+  }
+  return true;
+}
+
+const slideOnlyWhy = (found) => `${found.map((c) => `'${c}'`).join(', ')} ${found.length > 1 ? 'are' : 'is'} for slides, and a`
+  + ' document has none: jimbeamer stops, and writes nothing. Remove it, or keep it inside an @if.';
+
+/** Inline HTML for a construct, marked as the error it is in a document when `found` is not empty. */
+function slideOnlyMark(found, html, ctx) {
+  if (!refuse(found, ctx)) return html;
+  const shown = /<(?:img|math)\b/.test(html) || html.replace(/<[^>]*>/g, '').trim() ? html : escapeHtml(found.join(' '));
+  return `<span class="jb-error jb-slideonly" title="${escapeHtml(slideOnlyWhy(found))}">${shown}</span>`;
+}
+
+/** The same, as a block of its own above the construct ('' when there is nothing to say). */
+function slideOnlyBlock(found, ctx, at = '') {
+  return refuse(found, ctx) ? `<div class="jb-error jb-errorblock"${at}>${escapeHtml(slideOnlyWhy(found))}</div>` : '';
+}
+
+/**
  * A document (`documentclass:` anything but beamer), shown as the preview shows Markdown (one
  * page, no page breaks; .jb-paper is only the text's box, which `\textwidth` and the like are
  * measured against), with what the class makes of it: \maketitle's title block, the abstract, the table of contents, numbered headings (by
  * their level, counted down from \section, or \chapter in book and its kind, or `top-level`),
- * the body as a deck's (columns one after another, as beamerarticle sets them; theorems and
- * figures numbered; no pauses), and the footnotes at the end.
+ * the body as a deck's (columns side by side, as paracol sets them; theorems and figures
+ * numbered; what only a slide means marked as the error it is, and named at the top, as
+ * jimbeamer names it all before it stops), and the footnotes at the end.
  */
 function renderDocument(lines, start, meta, scan, opts) {
   const cls = documentClass(meta);
@@ -1141,6 +1226,10 @@ function renderDocument(lines, start, meta, scan, opts) {
     }
   }
   parts.push(footnotes(ctx, 'section'));
+  // what only a slide means, all of it at once, as jimbeamer reports it before it stops
+  if (ctx.slideOnly.length) {
+    parts.unshift(`<div class="jb-error jb-errorblock jb-refused" data-line="0">jimbeamer writes nothing for this document: a document cannot hold what only a slide means (${escapeHtml(ctx.slideOnly.map((c) => `'${c}'`).join(', '))}). Remove it, or keep it inside an @if.</div>`);
+  }
   return `<div class="jb-doc"${langAttr(meta)}><div class="jb-paper">\n${parts.filter(Boolean).join('\n')}\n</div></div>`;
 }
 
@@ -1172,19 +1261,21 @@ function renderFlow(children, ctx) {
     let block;
     let inl;
     if (c.raw !== undefined) {
-      block = rawEnvironment(c.raw, c.text, ctx);
+      // (verbatim is never looked at for what only a slide means; anything else is)
+      const refused = ctx.doc && !VERBATIM_ENVS.has(c.raw) ? slideOnlyBlock(slideOnlyIn(c.text), ctx) : '';
+      block = refused + rawEnvironment(c.raw, c.text, ctx);
       inl = `<span class="jb-inlineblock">${block}</span>`;
     } else if (c.math !== undefined) {
       block = mathHtml(c.math, true);
       inl = block;
     } else {
       const name = (c.macro.match(/^\\([A-Za-z@]+)/) || [])[1];
-      if (PAUSE_NAMES.has(name) && /^\\[A-Za-z@]+$/.test(c.macro)) {
-        if (ctx.doc) continue; // nothing on paper
+      if (PAUSE_NAMES.has(name) && /^\\[A-Za-z@]+$/.test(c.macro) && !ctx.doc) {
         block = '<div class="jb-pause" title="the next overlay starts here (\\pausex)"><span>pause</span></div>';
         inl = '<span class="jb-pause-mark" title="the next overlay starts here (\\pausex)">pause</span>';
       } else {
-        inl = latexInline(c.macro, ctx);
+        inl = slideOnlyMark(ctx.doc ? slideOnlyIn(c.macro) : [], latexInline(c.macro, ctx), ctx);
+        if (!inl && PAUSE_NAMES.has(name)) continue; // (in a document's @if branch not taken)
         block = `<div class="jb-latexline">${inl}</div>`;
       }
     }
@@ -1216,7 +1307,7 @@ function renderSegment(seg, ctx) {
       if (m.split !== undefined) rows.push({ t: `${m.split}<!-- -->`, n: r.n });
       rows.push({ t: m.line, n: r.n });
     }
-    const text = inlinePre(rows.map((r) => r.t).join('\n'), ctx);
+    const text = pipeTables(rows.map((r) => r.t), ctx);
     text.split('\n').forEach((l, k) => { lines.push(l); map.push(rows[Math.min(k, rows.length - 1)].n); });
     run = [];
   };
@@ -1231,6 +1322,67 @@ function renderSegment(seg, ctx) {
   let html = renderMarkdown(lines.join('\n'), { ...ctx.opts, frontMatter: false });
   html = html.replace(/ data-line="(\d+)"/g, (_, k) => ` data-line="${map[+k] ?? map[map.length - 1] ?? 0}"`);
   return fill(html, ctx);
+}
+
+const TABLE_DELIM = /^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
+const TABLE_END = /^[ \t]*$|^ {0,3}(?:#{1,6}(?:[ \t]|$)|>|`{3,}|~{3,}|([-*_])(?:[ \t]*\1){2,}[ \t]*$)/;
+// (pandoc's `columns`: a row wider than this as written makes the table a tabularx, which wraps)
+const TABLE_WRAP_WIDTH = 72;
+
+/** A pipe table's row as its cells, as GitHub (and marko) split it: at every `|` but `\|`. */
+function tableCells(line) {
+  let s = line.trim();
+  if (s.startsWith('|')) s = s.slice(1);
+  if (s.endsWith('|') && !s.endsWith('\\|')) s = s.slice(0, -1);
+  const cells = [''];
+  for (let k = 0; k < s.length; k++) {
+    if (s[k] === '\\' && s[k + 1] === '|') {
+      cells[cells.length - 1] += '|';
+      k++;
+    } else if (s[k] === '|') cells.push('');
+    else cells[cells.length - 1] += s[k];
+  }
+  return cells.map((c) => c.trim());
+}
+
+/**
+ * Lines of Markdown read as inlinePre reads them, but a pipe table's rows cell by cell: the row
+ * is split before anything else is read, so a `|` in maths or code ends the cell, and `\|` is
+ * one that does not (jimbeamer's rule, and GitHub's). The table is marked (a token in its first
+ * cell) as jimbeamer sets it (see fill): a booktabs tabular, or a tabularx that wraps when a
+ * row (the delimiter row aside) is wider than TABLE_WRAP_WIDTH as written, its line's end and all.
+ */
+function pipeTables(lines, ctx) {
+  const out = [];
+  let from = 0;
+  const flush = (to) => {
+    if (to > from) out.push(inlinePre(lines.slice(from, to).join('\n'), ctx));
+    from = to;
+  };
+  for (let i = 0; i + 1 < lines.length; i++) {
+    const head = lines[i];
+    if (!head.includes('|') || !TABLE_DELIM.test(lines[i + 1])
+      || tableCells(head).length !== tableCells(lines[i + 1]).length) continue;
+    let end = i + 2;
+    while (end < lines.length && !TABLE_END.test(lines[end])) end++;
+    flush(i);
+    const rows = [i];
+    for (let k = i + 2; k < end; k++) rows.push(k);
+    const wide = rows.some((k) => lines[k].replace(/^[ \t]+/, '').length + 1 > TABLE_WRAP_WIDTH);
+    const mark = token(ctx, '', '');
+    ctx.tokens[ctx.tokens.length - 1].table = { wide };
+    for (const k of rows) {
+      const indent = lines[k].match(/^[ \t]*/)[0];
+      const cells = tableCells(lines[k]).map((c) => inlinePre(c, ctx).replace(/\|/g, '\\|'));
+      if (k === i) cells[0] = mark + cells[0];
+      out.push(`${indent}| ${cells.join(' | ')} |`);
+      if (k === i) out.push(lines[i + 1]);
+    }
+    from = end;
+    i = end - 1;
+  }
+  flush(lines.length);
+  return out.join('\n');
 }
 
 /** Text as one line of Markdown, inline (a title, a block's caption). */
@@ -1249,7 +1401,7 @@ function inlineMd(text, ctx) {
 function metaInline(value, ctx) {
   if (value == null) return '';
   const v = scalar(value);
-  return v.includes('\\') ? latexInline(v, ctx) : inlineMd(v, ctx);
+  return v.includes('\\') ? slideOnlyMark(ctx.doc ? slideOnlyIn(v) : [], latexInline(v, ctx), ctx) : inlineMd(v, ctx);
 }
 
 // ---------------------------------------------------------------- tokens
@@ -1264,6 +1416,11 @@ function token(ctx, html, plain = '', block = null) {
 function fill(html, ctx) {
   const T = ctx.tokens;
   const at = (k) => T[parseInt(k, 36)] || { html: '', plain: '' };
+  // a pipe table, as jimbeamer sets it: ruled the booktabs way, centred, and across the line
+  // when it wraps; a header that is all blank left out, rule and all
+  html = html.replace(/<table\b([^>]*)>(\s*<thead>\s*<tr>\s*<th\b[^>]*>)\uE000([0-9a-z]+)\uE001/g,
+    (all, a, head, k) => (at(k).table ? `<table${a} class="jb-pipe${at(k).table.wide ? ' jb-pipe-wide' : ''}">${head}` : all));
+  html = html.replace(/(<table\b[^>]*class="jb-pipe[^"]*">)\s*<thead>\s*<tr>(?:<th\b[^>]*><\/th>)*<\/tr>\s*<\/thead>/g, '$1');
   // a lettered or roman list: its style on the <ol>
   html = html.replace(/<ol\b([^>]*)>(\s*<li\b[^>]*>(?:<p\b[^>]*>)?)\uE000([0-9a-z]+)\uE001/g,
     (all, a, li, k) => (at(k).list ? `<ol class="jb-ol-${at(k).list === at(k).list.toLowerCase() ? 'lower' : 'upper'}-${/i/i.test(at(k).list) ? 'roman' : 'alpha'}"${a}>${li}` : all));
@@ -1413,9 +1570,11 @@ function inlinePre(text, ctx) {
         const end = MACRO.lastIndex;
         const src = text.slice(i, end);
         const name = src.match(/^\\([A-Za-z@]+)/)[1];
+        // (in a document, what only a slide means is marked as the error it is there)
+        const found = ctx.doc ? slideOnlyIn(src) : [];
         if (PAUSE_NAMES.has(name) && src === `\\${name}`) {
-          put(token(ctx, ctx.doc ? '' : '<span class="jb-pause-mark" title="the next overlay starts here">pause</span>', ''), end, src);
-        } else put(token(ctx, latexInline(src, ctx), src), end, src);
+          put(token(ctx, ctx.doc ? slideOnlyMark(found, '', ctx) : '<span class="jb-pause-mark" title="the next overlay starts here">pause</span>', ''), end, src);
+        } else put(token(ctx, slideOnlyMark(found, latexInline(src, ctx), ctx), src), end, src);
         continue;
       }
       if (d === '(') {
@@ -1646,17 +1805,15 @@ function codeRuns(text) {
   };
 }
 
-/** An image's `{width=0.5 height=3cm}` as attributes the page sizes it by (see ui.js). */
+/** An image's `{width=0.5 height=3cm}` (or `width=20%`) as attributes the page sizes it by (see ui.js). */
 function imageAttributes(attrs, ctx) {
   let out = '';
   for (const m of attrs.matchAll(/([-\w]+)[ \t]*=[ \t]*("[^"]*"|'[^']*'|[^\s}]+)/g)) {
     const key = m[1];
     const v = m[2].replace(/^["']|["']$/g, '');
     if (key === 'width' || key === 'height') {
-      // `20%` as pandoc reads it, 0.2 of the text width (or height). jimbeamer itself hands
-      // it to \includegraphics as written, where the `%` comments out the rest of the line.
-      const pc = v.match(/^(\d*\.?\d+)%$/);
-      const len = cssLength(pc ? String(+pc[1] / 100) : v, ctx, key === 'width' ? 'w' : 'h');
+      // `20%` as pandoc reads it, and jimbeamer since 0.6: 0.2 of the text width (or height)
+      const len = cssLength(relativeLength(v) ?? v, ctx, key === 'width' ? 'w' : 'h');
       if (len) out += ` data-jb-${key}="${escapeHtml(len)}"`;
     }
   }
@@ -1704,6 +1861,56 @@ function renderDirective(node, ctx) {
   if (ov) args = args.slice(ov[0].length);
   args = args.trim();
   const at = ` data-line="${node.n}"`;
+  if (name === 'if' || name === 'ifnot') return directive(node, name, args, overlay, at, ctx);
+  // in a document, what only a slide means is an error: an overlay, a slide's directive, and in
+  // an argument written as LaTeX what is in LaTeX (marked above the directive, shown as on a
+  // slide); and how deep in directives this is decides whether paracol can set columns
+  let refused = '';
+  if (ctx.doc) {
+    const found = overlay ? [`@${name}${overlay}`] : SLIDE_ONLY_DIRECTIVES.has(name) ? [`@${name}`] : [];
+    if (/^[[{<]/.test(args)) found.push(...slideOnlyIn(args));
+    refused = slideOnlyBlock(found, ctx, at);
+  }
+  ctx.dirDepth++;
+  try {
+    return refused + directive(node, name, args, overlay, at, ctx);
+  } finally {
+    ctx.dirDepth--;
+  }
+}
+
+/**
+ * The fraction of the line each of a document's `@columns` gets from paracol (jimbeamer's
+ * column_ratios: their widths, `0.4` or `40%`, scaled to fill the line, to four places), or
+ * null when paracol cannot set them and the template's minipages do: a column with no width, or
+ * one that is no fraction of the line (`4cm`, `{0.3\textwidth}`), anything outside a column,
+ * fewer than two columns. (Inside another directive the caller does not ask.)
+ */
+function columnRatios(node) {
+  const widths = [];
+  for (const c of node.children) {
+    if (c.md !== undefined && !c.code && !c.md.trim()) continue;
+    if (c.dir !== 'column') return null;
+    const f = relativeLength(c.args.trim());
+    if (f == null || !(+f > 0)) return null;
+    widths.push(+f);
+  }
+  if (widths.length < 2) return null;
+  const total = widths.reduce((a, b) => a + b, 0);
+  return widths.map((w) => Math.round(w / total * 1e4) / 1e4);
+}
+
+/**
+ * A friendly width (`@column 0.3`, `@column 30%`) as the fraction of the line it is, as a string
+ * (jimbeamer's relative_length): null for anything else, such as `4cm`, a length already.
+ */
+function relativeLength(text) {
+  if (/^\d*\.?\d+$/.test(text)) return text;
+  const m = text.match(/^(\d*\.?\d+)%$/);
+  return m ? String(+(Number(m[1]) / 100).toPrecision(12)) : null;
+}
+
+function directive(node, name, args, overlay, at, ctx) {
   const tag = (text) => `<span class="jb-tag">${escapeHtml(text)}</span>`;
   const ovTag = overlay ? tag(overlay) : '';
   const flow = (children) => renderFlow(children, ctx);
@@ -1713,19 +1920,37 @@ function renderDirective(node, ctx) {
     const keepFirst = holds(ctx, name, v);
     const first = node.elseAt >= 0 ? node.children.slice(0, node.elseAt) : node.children;
     const second = node.elseAt >= 0 ? node.children.slice(node.elseAt) : [];
-    const skipped = (children, what) => (children.length
-      ? `<div class="jb-skipped">${tag(`not in this build: ${what}`)}${flow(children)}</div>` : '');
+    const skipped = (children, what) => {
+      if (!children.length) return '';
+      ctx.notTaken++;
+      try {
+        return `<div class="jb-skipped">${tag(`not in this build: ${what}`)}${flow(children)}</div>`;
+      } finally {
+        ctx.notTaken--;
+      }
+    };
     const say = `@${name} ${v}`;
     return `<div class="jb-cond"${at}>${keepFirst ? flow(first) : skipped(first, say)}`
       + `${keepFirst ? skipped(second, `@else of ${say}`) : flow(second)}</div>`;
   }
   if (name === 'columns') {
     const centred = /^\[[^\]]*c[^\]]*\]/.test(args) ? ' jb-columns-c' : '';
-    return `<div class="jb-columns${centred}"${at}>${flow(node.children)}</div>`;
+    // a document's columns are paracol's, at the widths given scaled to fill the line; inside
+    // another directive, or when a width is no fraction of it, the template's minipages, at
+    // the widths given (side by side either way, since 0.6: no more beamerarticle stacking them)
+    const ratios = ctx.doc && ctx.dirDepth === 1 ? columnRatios(node) : null;
+    if (ratios) {
+      let k = 0;
+      for (const c of node.children) if (c.dir === 'column') c.ratio = ratios[k++];
+    }
+    return `<div class="jb-columns${centred}${ratios ? ' jb-paracol' : ''}"${at}>${flow(node.children)}</div>`;
   }
   if (name === 'column' || name === 'minipage') {
-    const w = args.match(/^\{([^{}]*)\}/) || args.match(/^(\d*\.?\d+)$/);
-    const len = w ? cssLength(w[1], ctx) : '';
+    // `{0.3\textwidth}` as LaTeX; anything else friendly: `0.3` and `30%` a fraction of the
+    // line, `4cm` a length
+    const w = args.match(/^\{([^{}]*)\}/);
+    const friendly = !w && args && !/^[[{<]/.test(args) ? relativeLength(args) ?? args : '';
+    const len = node.ratio != null ? `${round(node.ratio * 100)}%` : cssLength(w ? w[1] : friendly, ctx);
     return `<div class="jb-column"${len ? ` data-jb-width="${escapeHtml(len)}"` : ''}${at}>${flow(node.children)}</div>`;
   }
   if (BLOCKS.has(name) || THEOREMS.has(name)) {
@@ -1735,13 +1960,15 @@ function renderDirective(node, ctx) {
       title = close > 0 ? latexInline(args.slice(1, close), ctx) : latexInline(args, ctx);
     } else if (args) title = inlineMd(args, ctx);
     if (THEOREMS.has(name)) {
-      // (numbered on paper, where beamerarticle sets them as LaTeX does)
+      // (numbered on paper, every one but the proof on one counter, as the article
+      // template's amsthm sets them; beamer numbers none on a slide)
       let label = name === 'proof' ? ctx.words.proof : name[0].toUpperCase() + name.slice(1);
-      if (ctx.doc && NUMBERED_THEOREMS.has(name)) label += ` ${++ctx.theorems}`;
+      if (ctx.doc && name !== 'proof') label += ` ${++ctx.theorems}`;
       title = `${escapeHtml(label)}${title ? ` (${title})` : ''}${name === 'proof' ? '.' : ''}`;
     }
     const qed = name === 'proof' ? '<span class="jb-qed" aria-label="end of proof">∎</span>' : '';
-    const kind = THEOREMS.has(name) ? `jb-theorem jb-thm-${name}` : name === 'block' ? 'jb-plainblock' : `jb-${name}`;
+    const kind = THEOREMS.has(name) ? `jb-theorem jb-thm-${name}${UPRIGHT_THEOREMS.has(name) ? ' jb-thm-upright' : ''}`
+      : name === 'block' ? 'jb-plainblock' : `jb-${name}`;
     return `<div class="jb-block ${kind}"${at}>${title ? `<div class="jb-blocktitle">${title}${ovTag}</div>` : ovTag}`
       + `<div class="jb-blockbody">${flow(node.children)}${qed}</div></div>`;
   }
@@ -1752,6 +1979,11 @@ function renderDirective(node, ctx) {
   if (COMMAND_DIRECTIVES.has(name) && args) {
     if (args.startsWith('[')) options = args;
     else children = [{ md: args, n: node.n, code: false }, ...children];
+  }
+  // (in a document, a box titled Note in the text: there is no second screen; its options,
+  // \note's, are dropped)
+  if (name === 'note' && ctx.doc) {
+    return `<div class="jb-block jb-docnote"${at}><div class="jb-blocktitle">Note</div><div class="jb-blockbody">${flow(children)}</div></div>`;
   }
   if (name === 'note') return `<div class="jb-note"${at}>${tag(`note${overlay}${options}`)}${flow(children)}</div>`;
   if (name === 'alert') return `<div class="jb-alert"${at}>${overlay || options ? tag(`${overlay}${options}`) : ''}${flow(children)}</div>`;
@@ -2013,9 +2245,14 @@ const NAMED_COLOURS = {
 /** The HTML that a macro `name` puts around its argument, for a span's class or ==highlight==. */
 function macroTags(name, ctx) {
   if (COLOURS[name]) return [`<span class="jb-hl jb-c-${COLOURS[name]}">`, '</span>'];
+  if (ctx.doc && SLIDE_ONLY_COMMANDS.has(name) && FORMAT[name]) {
+    // jimbeamer writes these out as they are (it refuses only what is written as LaTeX), and
+    // the article template does not define them
+    const why = `\\${name} is beamer's, and a document does not define it: jimbeamer writes it out, and LaTeX stops at it (Undefined control sequence)`;
+    return [`<span class="jb-error" title="${escapeHtml(why)}">${FORMAT[name][0]}`, `${FORMAT[name][1]}</span>`];
+  }
   if (FORMAT[name]) return FORMAT[name];
   if (SIZES.has(name)) return [`<span class="jb-size-${SIZES.get(name)}">`, '</span>'];
-  void ctx;
   return [`<code class="jb-tex">\\${escapeHtml(name)}{</code>`, '<code class="jb-tex">}</code>'];
 }
 
