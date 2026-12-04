@@ -526,29 +526,50 @@ async function main() {
   await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
     source: `addEventListener('securitypolicyviolation', (e) => console.error('CSP violation: ' + e.violatedDirective + ' ' + (e.blockedURI || '') + ' ' + (e.sourceFile || '') + ':' + e.lineNumber), true);`,
   });
-  // on /?launch, the installed app launched with a file from the operating system: a fake
-  // launch queue hands the page a fake FileSystemFileHandle of talk.jimd, its "disk" in
-  // window.smokeDisk (what Chrome gives an app with manifest "file_handlers")
+  // Files on "this computer": real FileSystemFileHandles of the origin private file system
+  // (so that the page can keep them in IndexedDB, as it does a file's from a disk), its "disk",
+  // with window.smokeDisk to look at and change it: the text last written by the page
+  // (`text`), how many times (`writes`), how many times it asked for permission to write
+  // (`asked`: a handle has it from then on, in this document; a new one, after a reload, has
+  // not), and how many times the save dialog was shown (`picked`; showSaveFilePicker is a fake
+  // that picks notes.md). On /?launch, the installed app launched with a file from the
+  // operating system: a fake launch queue hands the page talk.jimd (what Chrome gives an app
+  // with manifest "file_handlers"), its text LAUNCHED.
   await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
-    source: `if (location.search === '?launch') {
-      const disk = window.smokeDisk = { text: ${JSON.stringify(LAUNCHED)}, lastModified: 1000, writes: 0, asked: 0 };
-      const handle = {
-        kind: 'file', name: 'talk.jimd',
-        getFile: async () => new File([disk.text], 'talk.jimd', { lastModified: disk.lastModified }),
-        queryPermission: async () => (disk.asked ? 'granted' : 'prompt'),
-        requestPermission: async () => { disk.asked++; return 'granted'; },
-        createWritable: async () => {
-          let buf = '';
-          return {
-            write: async (d) => { buf += d; },
-            close: async () => { disk.text = buf; disk.lastModified += 1000; disk.writes++; },
-            abort: async () => {},
-          };
-        },
+    source: `if (window.FileSystemFileHandle && navigator.storage?.getDirectory) {
+      const disk = window.smokeDisk = { text: null, writes: 0, asked: 0, picked: 0, pickedName: null };
+      const createWritable = FileSystemFileHandle.prototype.createWritable;
+      FileSystemHandle.prototype.queryPermission = async function () { return disk.asked ? 'granted' : 'prompt'; };
+      FileSystemHandle.prototype.requestPermission = async function () { disk.asked++; return 'granted'; };
+      FileSystemFileHandle.prototype.createWritable = async function (...a) {
+        const w = await createWritable.apply(this, a);
+        const chunks = [];
+        const write = w.write.bind(w);
+        const close = w.close.bind(w);
+        w.write = (d) => { chunks.push(d); return write(d); };
+        w.close = async () => { await close(); disk.text = await new Blob(chunks).text(); disk.writes++; };
+        return w;
       };
-      Object.defineProperty(window, 'launchQueue', { configurable: true, value: {
-        setConsumer(fn) { setTimeout(() => fn({ targetURL: location.href, files: [handle] }), 0); },
+      const dir = () => navigator.storage.getDirectory();
+      disk.file = async (name) => (await dir()).getFileHandle(name, { create: true });
+      // (as another program writes it)
+      disk.put = async (name, text) => { const w = await createWritable.call(await disk.file(name)); await w.write(text); await w.close(); };
+      disk.read = async (name) => (await (await (await dir()).getFileHandle(name)).getFile()).text();
+      disk.remove = async (name) => (await dir()).removeEntry(name);
+      Object.defineProperty(window, 'showSaveFilePicker', { configurable: true, writable: true, value: async (o) => {
+        disk.picked++;
+        disk.pickedName = o?.suggestedName ?? null;
+        return disk.file('notes.md');
       } });
+      if (location.search === '?launch') {
+        disk.text = ${JSON.stringify(LAUNCHED)};
+        Object.defineProperty(window, 'launchQueue', { configurable: true, value: {
+          setConsumer(fn) {
+            disk.put('talk.jimd', disk.text).then(() => disk.file('talk.jimd'))
+              .then((h) => fn({ targetURL: location.href, files: [h] }), (e) => console.error('smoke: ' + e));
+          },
+        } });
+      }
     }`,
   });
 
@@ -772,7 +793,8 @@ async function main() {
     assert(disk.asked === 1, `permission to write was asked for ${disk.asked} times`);
 
     // changed meanwhile by another program: asked before it is overwritten
-    await evaluate(`(() => { smokeDisk.text = 'Changed elsewhere.\\n'; smokeDisk.lastModified += 5000; })()`);
+    await sleep(20); // (its time of modification differs from the last write's)
+    await evaluate(`smokeDisk.put('talk.jimd', 'Changed elsewhere.\\n')`);
     await typeInEditor('And more.\n');
     await key('s', { ctrl: true });
     await waitFor('the question', `!document.getElementById('banner').hidden && document.getElementById('banner').textContent.includes('changed on disk')`);
@@ -791,6 +813,103 @@ async function main() {
     await evaluate(`document.getElementById('repoLocal').click()`);
     await waitFor('notes.md to open', `document.getElementById('src').value === '# Notes from disk\\n' && document.getElementById('docPath').textContent.includes('notes.md') && !document.getElementById('repoDlg').open`);
   }, ['scratchpad']);
+
+  // 3e' --------------------------------------------------------------
+  // what the page keeps of the scratchpad's file in IndexedDB (never the first to open it)
+  const keptFile = `new Promise((ok) => {
+    const r = indexedDB.open('meditor');
+    r.onupgradeneeded = () => r.transaction.abort();
+    r.onsuccess = () => {
+      const db = r.result;
+      try {
+        const q = db.transaction('files').objectStore('files').get('scratch');
+        q.onsuccess = () => { db.close(); ok(q.result ? { name: q.result.name, text: q.result.known.text, handle: q.result.handle?.kind } : null); };
+        q.onerror = () => { db.close(); ok(null); };
+      } catch { db.close(); ok(null); }
+    };
+    r.onerror = () => ok(null);
+  })`;
+  await check('the launched file is the scratchpad’s still after a reload: Ctrl+S saves it, asking again; moved away, save as…', async () => {
+    const saved = await evaluate('smokeDisk.text');
+    await waitFor('the file kept, as last saved', `${keptFile}.then((k) => k && k.name === 'talk.jimd' && k.handle === 'file' && k.text === ${JSON.stringify(saved)})`);
+    await navigate(`${origin}/`);
+    await waitFor('talk.jimd in the scratchpad again', `document.getElementById('docPath').textContent.includes('talk.jimd') && document.getElementById('src').value === ${JSON.stringify(saved)}`);
+    await waitFor('the button to say save', `document.getElementById('commit').textContent === 'save' && !document.getElementById('commit').disabled && document.getElementById('dirty').hidden`);
+    assert(await evaluate('document.title') === 'talk.jimd — meditor', `the title is ${await evaluate('document.title')}`);
+    await waitFor('the deck renderer', `document.getElementById('renderer').value === 'jimbeamer'`);
+    assert(await evaluate('smokeDisk.asked') === 0, 'permission was asked for before saving');
+
+    await typeInEditor('After the reload.\n');
+    await waitFor('the unsaved mark', `!document.getElementById('dirty').hidden`);
+    await key('s', { ctrl: true });
+    await waitFor('the file to be written', `smokeDisk.writes === 1 && document.getElementById('dirty').hidden`);
+    assert(await evaluate('smokeDisk.asked') === 1, 'permission to write was not asked for again');
+    const disk = await evaluate(`smokeDisk.read('talk.jimd')`);
+    assert(disk === `${saved}After the reload.\n`, `the file holds ${JSON.stringify(disk)}`);
+
+    // moved or deleted meanwhile: said, and saved as another file instead
+    await evaluate(`smokeDisk.remove('talk.jimd')`);
+    await typeInEditor('Once more.\n');
+    await key('s', { ctrl: true });
+    await waitFor('the word that it is gone', `!document.getElementById('banner').hidden && document.getElementById('banner').textContent.includes('no longer where it was')`);
+    assert(await evaluate('smokeDisk.writes') === 1, 'written anew where it was');
+    await evaluate(`[...document.querySelectorAll('#banner button')].find((b) => b.textContent === 'save as…').click()`);
+    await waitFor('notes.md to be the scratchpad’s file', `smokeDisk.picked === 1 && document.getElementById('docPath').textContent.includes('notes.md') && document.getElementById('dirty').hidden`);
+    assert(await evaluate('smokeDisk.pickedName') === 'talk.jimd', `the dialog suggested ${await evaluate('smokeDisk.pickedName')}`);
+    assert(await evaluate(`smokeDisk.read('notes.md')`) === `${saved}After the reload.\nOnce more.\n`, 'notes.md does not hold the text');
+  }, ['launched with a file']);
+
+  // 3e'' -------------------------------------------------------------
+  await check('save as: the plain scratchpad, Ctrl+S, saved to a file of one’s choosing, is that file’s from then on', async () => {
+    await waitFor('notes.md kept', `${keptFile}.then((k) => k && k.name === 'notes.md')`);
+    // forgotten: the scratchpad is a plain one again (and the next visit's too)
+    await evaluate(`document.getElementById('download').click()`);
+    await evaluate(`[...document.querySelectorAll('#menu button')].find((b) => b.textContent === 'forget notes.md').click()`);
+    await waitFor('the plain scratchpad', `document.getElementById('docPath').textContent === 'scratchpad' && document.getElementById('commit').textContent === 'commit…' && !localStorage.getItem('meditor:local')`);
+    await waitFor('nothing kept', `${keptFile}.then((k) => !k)`);
+
+    await typeInEditor('A plain scratchpad.\n', { replace: true });
+    await key('s', { ctrl: true });
+    await waitFor('the save dialog, and notes.md the scratchpad’s file', `smokeDisk.picked === 2 && document.getElementById('docPath').textContent.includes('notes.md') && document.getElementById('commit').textContent === 'save'`);
+    assert(await evaluate('smokeDisk.pickedName') === 'scratchpad.md', `the dialog suggested ${await evaluate('smokeDisk.pickedName')}`);
+    assert(await evaluate(`smokeDisk.read('notes.md')`) === 'A plain scratchpad.\n', 'notes.md does not hold the text');
+    const writes = await evaluate('smokeDisk.writes');
+    // and Ctrl+S saves there, with no dialog
+    await typeInEditor('Saved again.\n');
+    await key('s', { ctrl: true });
+    await waitFor('the file to be written', `smokeDisk.writes === ${writes + 1} && document.getElementById('dirty').hidden`);
+    assert(await evaluate('smokeDisk.picked') === 2, 'the dialog was shown again');
+    assert(await evaluate(`smokeDisk.read('notes.md')`) === 'A plain scratchpad.\nSaved again.\n', 'notes.md was not saved to');
+    await waitFor('notes.md kept', `${keptFile}.then((k) => k && k.name === 'notes.md' && k.text === 'A plain scratchpad.\\nSaved again.\\n')`);
+  }, ['the launched file is the scratchpad’s still after a reload']);
+
+  // 3e''' ------------------------------------------------------------
+  await check('two tabs: both have the scratchpad’s file; one lets go of it, or takes another, and so does the other', async () => {
+    let tab = null;
+    try {
+      ({ targetId: tab } = await cdp.send('Target.createTarget', { url: `${origin}/` }));
+      const { sessionId } = await cdp.send('Target.attachToTarget', { targetId: tab, flatten: true });
+      const inTab = async (expression) => (await cdp.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sessionId)).result.value;
+      const tabWaits = async (what, expression) => {
+        for (const until = Date.now() + WAIT; !(await inTab(expression).catch(() => false));) {
+          if (Date.now() > until) throw new Error(`the other tab: timed out waiting for ${what}`);
+          await sleep(50);
+        }
+      };
+      const name = `document.getElementById('docPath').textContent`;
+      await tabWaits('notes.md there too', `${name}.includes('notes.md') && document.getElementById('commit').textContent === 'save'`);
+      // forgotten here: there too
+      await evaluate(`document.getElementById('download').click()`);
+      await evaluate(`[...document.querySelectorAll('#menu button')].find((b) => b.textContent === 'forget notes.md').click()`);
+      await tabWaits('the other tab to let go', `${name} === 'scratchpad' && document.getElementById('status').textContent.includes('let go')`);
+      // saved as a file here: the other tab, which shows the same text, has it too
+      await key('s', { ctrl: true });
+      await waitFor('notes.md the scratchpad’s file again', `smokeDisk.picked === 3 && ${name}.includes('notes.md')`);
+      await tabWaits('the other tab to take it', `${name}.includes('notes.md') && document.getElementById('status').textContent.includes('Another tab or window opened notes.md')`);
+    } finally {
+      if (tab) await cdp.send('Target.closeTarget', { targetId: tab }).catch(() => {});
+    }
+  }, ['save as']);
 
   // 3f ---------------------------------------------------------------
   // The page left (into the back/forward cache) while its first open of IndexedDB was under way
