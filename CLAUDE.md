@@ -30,9 +30,10 @@ after quedit (`~/quedit`), whose palette and panel layout it shares.
 - It installs as an app (`manifest.webmanifest`, `sw.js`). A new file in `src/` must also go
   into `SHELL` in `sw.js` (a test checks), and a new top-level file the page needs must be
   copied in `.github/workflows/pages.yml`. The PNG icons are rendered from `icons/icon.svg`
-  and `icons/icon-maskable.svg` with `rsvg-convert`: `icon-192.png` and `icon-512.png` from
-  the first; `icon-maskable-512.png`, `apple-touch-icon.png` (180 px) and `github-app-logo.png`
-  (512 px, uploaded by hand in the GitHub App's settings) from the second.
+  and `icons/icon-maskable.svg` with `rsvg-convert`: `icon-192.png`, `icon-512.png` and
+  `github-app-logo.png` (512 px, uploaded by hand in the GitHub App's settings) from the first,
+  which is cropped to the tile; `icon-maskable-512.png` and `apple-touch-icon.png` (180 px), which
+  keep the margin their platforms cut into, from the second.
 
 ## Hosting
 
