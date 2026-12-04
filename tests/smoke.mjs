@@ -586,6 +586,46 @@ async function main() {
     log(`    inline ${r.inline.w.toFixed(0)}×${r.inline.h.toFixed(0)}, display ${r.block.w.toFixed(0)}×${r.block.h.toFixed(0)} px`);
   }, ['scratchpad']);
 
+  // 3a' --------------------------------------------------------------
+  await check('maths copied from the preview keeps its TeX, unseen; pasted, it is $…$ and $$…$$ again', async () => {
+    await typeInEditor('Inline $x_1^2 + \\frac{a}{b}$ and\n\n$$\n\\sum_{i=1}^{n} i\n$$\n', { replace: true });
+    await waitFor('the maths', `document.querySelectorAll('#preview math').length === 2 && document.querySelector('#preview .math-display annotation')?.textContent === '\\\\sum_{i=1}^{n} i'`);
+    const c = await evaluate(`(() => {
+      const p = document.getElementById('preview');
+      const shown = [...p.querySelectorAll('annotation')].map((a) => getComputedStyle(a).display + ' ' + a.getBoundingClientRect().width);
+      // from inside the first formula (copied whole) to the end
+      const x = p.querySelector('math mi');
+      const r = document.createRange();
+      r.setStart(x.firstChild, 0);
+      r.setEnd(p, p.childNodes.length);
+      getSelection().removeAllRanges();
+      getSelection().addRange(r);
+      const dt = new DataTransfer();
+      const ev = new ClipboardEvent('copy', { clipboardData: dt, bubbles: true, cancelable: true });
+      x.dispatchEvent(ev);
+      getSelection().removeAllRanges();
+      return { shown, prevented: ev.defaultPrevented, html: dt.getData('text/html'), text: dt.getData('text/plain') };
+    })()`);
+    assert(c.shown.length === 2 && c.shown.every((s) => s === 'none 0'), `the TeX annotations are shown: ${c.shown}`);
+    assert(c.prevented, 'the copy was the browser\'s');
+    assert(c.html.includes('<annotation encoding="application/x-tex">x_1^2 + \\frac{a}{b}</annotation>')
+      && c.html.includes('<annotation encoding="application/x-tex">\\sum_{i=1}^{n} i</annotation>') && !c.html.includes('Inline'), `the HTML copied: ${c.html}`);
+    const want = '$x_1^2 + \\frac{a}{b}$ and\n\n$$\n\\sum_{i=1}^{n} i\n$$';
+    assert(c.text.trim() === want, `the text copied: ${JSON.stringify(c.text)}`);
+    const pasted = await evaluate(`(() => {
+      const t = document.getElementById('src');
+      t.focus();
+      t.select();
+      const dt = new DataTransfer();
+      dt.setData('text/html', ${JSON.stringify(c.html)});
+      dt.setData('text/plain', 'not this');
+      const ev = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true });
+      t.dispatchEvent(ev);
+      return ev.defaultPrevented && t.value;
+    })()`);
+    assert(pasted === want, `pasting the copy gave ${JSON.stringify(pasted)}`);
+  }, ['scratchpad']);
+
   // 3b ---------------------------------------------------------------
   await check('paste: a URL over selected words makes a link, formatted text becomes Markdown; Ctrl+Z undoes', async () => {
     await typeInEditor('Read the guide.\n', { replace: true });

@@ -153,7 +153,7 @@ test('the title page, the outline, the slides\' shape and type', () => {
   const s = slides(html);
   assert.match(s[0].cls, /jb-titlepage/);
   assert.match(s[0].body, /<div class="jb-title">Lecture 7<br>The Rules<\/div>/);
-  assert.match(s[0].body, /<strong>bold<\/strong> <span class="jb-math"[^>]*><math><msub><mi>x<\/mi><mn>1<\/mn><\/msub><\/math><\/span>/);
+  assert.match(s[0].body, /<strong>bold<\/strong> <span class="jb-math"[^>]*><math><semantics><mrow><msub><mi>x<\/mi><mn>1<\/mn><\/msub><\/mrow><annotation encoding="application\/x-tex">[^<]*<\/annotation><\/semantics><\/math><\/span>/);
   assert.match(s[0].body, /<div class="jb-author"><span>A<\/span><span>B<\/span><\/div>/);
   assert.match(s[0].body, /jb-infolines/);
   assert.equal(s[1].title, 'Outline');
@@ -316,11 +316,11 @@ test('raw LaTeX: macros, maths in four spellings, environments; what is not know
     '```',
   ].join('\n'));
   // maths is MathML (texmath.js), its TeX in the tooltip
-  assert.match(html, /<span class="jb-math" title="\$p \\land \\lnot q\$"><math><mi>p<\/mi><mo [^>]*>∧<\/mo><mi>¬<\/mi><mi>q<\/mi><\/math><\/span>/);
-  assert.match(html, /<span class="jb-math" title="\$x_1\$"><math><msub><mi>x<\/mi><mn>1<\/mn><\/msub><\/math><\/span>/);
-  assert.match(html, /<div class="jb-math jb-math-display" title="y\^2"><math display="block"><msup><mi>y<\/mi><mn>2<\/mn><\/msup><\/math><\/div>/);
-  assert.match(html, /title="\$a \*b\* c\$"><math><mi>a<\/mi><mo [^>]*>∗<\/mo><mi>b<\/mi><mo [^>]*>∗<\/mo><mi>c<\/mi>/);
-  assert.match(html, /<div data-line="2" class="jb-math jb-math-display" title="\\frac\{n\}\{2\} \\leq \\alpha"><math display="block"><mfrac><mi>n<\/mi><mn>2<\/mn><\/mfrac><mo [^>]*>≤<\/mo><mi>α<\/mi><\/math><\/div>/);
+  assert.match(html, /<span class="jb-math" title="\$p \\land \\lnot q\$"><math><semantics><mrow><mi>p<\/mi><mo [^>]*>∧<\/mo><mi>¬<\/mi><mi>q<\/mi><\/mrow><annotation encoding="application\/x-tex">[^<]*<\/annotation><\/semantics><\/math><\/span>/);
+  assert.match(html, /<span class="jb-math" title="\$x_1\$"><math><semantics><mrow><msub><mi>x<\/mi><mn>1<\/mn><\/msub><\/mrow><annotation encoding="application\/x-tex">[^<]*<\/annotation><\/semantics><\/math><\/span>/);
+  assert.match(html, /<div class="jb-math jb-math-display" title="y\^2"><math display="block"><semantics><mrow><msup><mi>y<\/mi><mn>2<\/mn><\/msup><\/mrow><annotation encoding="application\/x-tex">[^<]*<\/annotation><\/semantics><\/math><\/div>/);
+  assert.match(html, /title="\$a \*b\* c\$"><math><semantics><mrow><mi>a<\/mi><mo [^>]*>∗<\/mo><mi>b<\/mi><mo [^>]*>∗<\/mo><mi>c<\/mi>/);
+  assert.match(html, /<div data-line="2" class="jb-math jb-math-display" title="\\frac\{n\}\{2\} \\leq \\alpha"><math display="block"><semantics><mrow><mfrac><mi>n<\/mi><mn>2<\/mn><\/mfrac><mo [^>]*>≤<\/mo><mi>α<\/mi><\/mrow><annotation encoding="application\/x-tex">[^<]*<\/annotation><\/semantics><\/math><\/div>/);
   assert.match(html, /<strong>bold<\/strong>/);
   assert.match(html, /<em>it<\/em>/);
   assert.match(html, /<span class="jb-alert">red<\/span>/);
@@ -329,9 +329,9 @@ test('raw LaTeX: macros, maths in four spellings, environments; what is not know
   assert.match(html, /<a href="https:\/\/e.example">https:\/\/e.example<\/a>/);
   assert.match(html, /<a href="https:\/\/e.example">there<\/a>/);
   assert.match(html, /<code class="jb-tex" title="LaTeX this page does not draw">\\foo\{bar\}<\/code>\[baz\] … LaTeX Strejček naïve % 100/);
-  assert.match(html, /<div data-line="7" class="jb-math jb-math-display" title="\\begin\{align\}[^"]*"><math display="block"><mtable class="tex-aligned" displaystyle="true"><mtr><mtd [^>]*><mi>x<\/mi><\/mtd><mtd [^>]*><mo [^>]*>=<\/mo><mi>y<\/mi><\/mtd><\/mtr><mtr><mtd [^>]*><mi>z<\/mi><\/mtd><mtd [^>]*><mo [^>]*>≠<\/mo><mi>w<\/mi><\/mtd><\/mtr><\/mtable><\/math><\/div>/);
-  assert.match(html, /<table data-line="12" class="jb-table"><tbody><tr><td><span class="jb-math"[^>]*><math><msub><mi>a<\/mi><mn>1<\/mn><\/msub><\/math><\/span><\/td><td><code class="jb-tt">b<\/code><\/td><\/tr><tr><td colspan="2">wide<\/td><\/tr><\/tbody><\/table>/);
-  assert.match(html, /<ul data-line="18" class="jb-list"><li>one<\/li><li class="jb-labelled"><span class="jb-itemlabel"><span class="jb-math"[^>]*><math><mo [^>]*>⋆<\/mo><\/math><\/span><\/span> two<\/li><\/ul>/);
+  assert.match(html, /<div data-line="7" class="jb-math jb-math-display" title="\\begin\{align\}[^"]*"><math display="block"><semantics><mrow><mtable class="tex-aligned" displaystyle="true"><mtr><mtd [^>]*><mi>x<\/mi><\/mtd><mtd [^>]*><mo [^>]*>=<\/mo><mi>y<\/mi><\/mtd><\/mtr><mtr><mtd [^>]*><mi>z<\/mi><\/mtd><mtd [^>]*><mo [^>]*>≠<\/mo><mi>w<\/mi><\/mtd><\/mtr><\/mtable><\/mrow><annotation encoding="application\/x-tex">[^<]*<\/annotation><\/semantics><\/math><\/div>/);
+  assert.match(html, /<table data-line="12" class="jb-table"><tbody><tr><td><span class="jb-math"[^>]*><math><semantics><mrow><msub><mi>a<\/mi><mn>1<\/mn><\/msub><\/mrow><annotation encoding="application\/x-tex">[^<]*<\/annotation><\/semantics><\/math><\/span><\/td><td><code class="jb-tt">b<\/code><\/td><\/tr><tr><td colspan="2">wide<\/td><\/tr><\/tbody><\/table>/);
+  assert.match(html, /<ul data-line="18" class="jb-list"><li>one<\/li><li class="jb-labelled"><span class="jb-itemlabel"><span class="jb-math"[^>]*><math><semantics><mrow><mo [^>]*>⋆<\/mo><\/mrow><annotation encoding="application\/x-tex">[^<]*<\/annotation><\/semantics><\/math><\/span><\/span> two<\/li><\/ul>/);
   assert.match(html, /<pre data-line="23" class="jb-verbatim"><code># not a heading<\/code><\/pre>/);
   assert.match(html, /<pre data-line="27" class="jb-latex"[^>]*><code><span class="pl-k">\\begin<\/span>\{tikzpicture\}/);
   // in a fence it is code

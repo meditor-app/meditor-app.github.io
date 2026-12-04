@@ -15,7 +15,7 @@ import {
   wrap, togglePrefix, orderedList, taskList, heading, link, codeBlock, table, rule, indent,
   continueList, toggleTask, countWords, indentUnit, newlineIndent, inCode, pasteLink, insertMarkdown,
 } from './edit.js';
-import { markdownToPaste } from './htmlmd.js';
+import { markdownToPaste, mathMarkdown } from './htmlmd.js';
 import { exportCss, exportTitle, exportBody, standaloneHtml, exportFileName } from './export.js';
 import { formatTable, nextCell, tableEnter, addRow, removeRow, addColumn, removeColumn, inTable } from './table.js';
 import { lineDiff, merge3, findConflicts, theirsLabel, draftLabel } from './diff.js';
@@ -1756,7 +1756,7 @@ function onPaste(e) {
   }
   const html = data.getData('text/html');
   if (!html || inCode(s.text, s.start)) return;
-  const md = markdownToPaste(html, text);
+  const md = markdownToPaste(html, text, { deck: isDeckDoc() });
   if (md === null) return;
   e.preventDefault();
   applyEdit(insertMarkdown(s, md));
@@ -2441,6 +2441,47 @@ function onPreviewClick(e) {
     const t = $('preview').querySelector(`[id="${CSS.escape(ID_PREFIX + bare)}"]`);
     if (t) t.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }
+}
+
+// Copying from the rendered page, maths and all: the browser leaves out what is not shown, so
+// a formula's TeX (its <annotation>, texmath.js) would not go along. With maths in the
+// selection (a formula partly selected counts whole), the copy is made here: the HTML as it
+// is, TeX included, which a paste here turns back into $…$ (htmlmd.js); and as text, each
+// formula as its Markdown.
+function onPreviewCopy(e) {
+  const s = getSelection();
+  if (!e.clipboardData || !s.rangeCount || s.isCollapsed) return;
+  const r = s.getRangeAt(0).cloneRange();
+  const mathAt = (n) => (n.nodeType === 1 ? n : n.parentElement)?.closest('math');
+  const a = mathAt(r.startContainer);
+  const b = mathAt(r.endContainer);
+  if (a) r.setStartBefore(a);
+  if (b) r.setEndAfter(b);
+  const box = document.createElement('div');
+  box.append(r.cloneContents());
+  if (!box.querySelector('math')) return; // the browser's own copy
+  // in the element the selection is in (a paragraph, a list, a table), as the browser does
+  const outer = r.commonAncestorContainer;
+  let html = box.innerHTML;
+  if (outer.nodeType === 1 && outer !== $('preview')) {
+    const w = outer.cloneNode(false);
+    w.append(...box.cloneNode(true).childNodes);
+    html = w.outerHTML;
+  }
+  // the text: as the browser would make it (rendered, so out of sight), the maths as Markdown
+  for (const m of box.querySelectorAll('math')) {
+    const tex = m.querySelector('annotation[encoding="application/x-tex"]')?.textContent;
+    if (tex === undefined) continue;
+    const md = mathMarkdown(tex, m.getAttribute('display') === 'block').split('\n');
+    m.replaceWith(...md.flatMap((l, k) => (k ? [document.createElement('br'), l] : [l])));
+  }
+  box.className = 'sr-only';
+  document.body.append(box);
+  const text = box.innerText;
+  box.remove();
+  e.clipboardData.setData('text/html', html);
+  e.clipboardData.setData('text/plain', text);
+  e.preventDefault();
 }
 
 // A double-click in the rendered page puts the caret on the same place in the source: in
@@ -4747,6 +4788,7 @@ export async function boot() {
   $('previewScroll').addEventListener('scroll', () => syncFrom('preview'), { passive: true });
   $('preview').addEventListener('click', onPreviewClick);
   $('preview').addEventListener('dblclick', onPreviewDblClick);
+  $('preview').addEventListener('copy', onPreviewCopy);
   // an image that loads (or is swapped in) or a <details> that opens moves the blocks below
   // it; neither event bubbles, so they are caught on the way down (#31)
   const moved = () => { previewBlocks = null; };
