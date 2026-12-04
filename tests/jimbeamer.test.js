@@ -542,7 +542,7 @@ test('a document: documentclass other than beamer; headings are numbered section
   assert.equal(documentClass({ documentclass: 'article' }), 'article');
   const six = '# H1\n\n## H2\n\n### H3\n\n#### H4\n\n##### H5\n\n###### H6\n';
   const article = renderDeck(`---\ndocumentclass: article\n---\n${six}`);
-  assert.match(article, /^<div class="jb-doc jb-fs-10"><div class="jb-paper" data-jb-measure="[\d.]+em">/);
+  assert.match(article, /^<div class="jb-doc"><div class="jb-paper">/);
   assert.doesNotMatch(article, /jb-frame|jb-deck/);
   assert.deepEqual(headings(article).map((h) => `${h.tag} ${h.cmd} ${h.num}`), ['h2 section 1', 'h3 subsection 1.1', 'h4 subsubsection 1.1.1', 'h5 paragraph ', 'h6 subparagraph ', 'h6 subparagraph ']);
   const book = renderDeck(`---\ndocumentclass: book\n---\n${six}`);
@@ -687,17 +687,17 @@ test('a \'===\' slide block in a document is an error, shown where it stands; th
   assert.doesNotMatch(renderDeck('---\ndocumentclass: article\n---\n===\nfoo: bar\n---\n'), /jb-errorblock/);
 });
 
-test('a document: every heading and top-level block carries its source line; the page sizes by geometry', () => {
+test('a document: every heading and top-level block carries its source line; lengths follow geometry', () => {
   const doc = ['---', 'documentclass: article', 'title: T', '---', '', '# One', '', '* a', '* b', '', '@block x', 'in', '@end', '', '```', 'code', '```', '', '## Two', '', '1. x', '2. y', '', '- [ ] task'];
   const html = renderDeck(doc.join('\n'));
   const lines = [...html.matchAll(/data-line="(\d+)"/g)].map((m) => +m[1]);
   assert.deepEqual([...new Set(lines)], [0, 5, 7, 8, 10, 11, 14, 18, 20, 21, 23]);
   for (const l of lines) assert.ok(l === 0 || doc[l].trim(), `line ${l} is blank`);
-  const measure = (meta) => +renderDeck(`---\ndocumentclass: article\n${meta}\n---\n# a`).match(/data-jb-measure="([\d.]+)em"/)[1];
-  assert.equal(measure(''), 34.5);
-  assert.equal(measure('fontsize: 12pt'), 32.5);
-  assert.ok(Math.abs(measure('geometry: [a4paper, margin=2cm]') - 170 / 0.3515 / 10) < 0.1);
-  assert.match(renderDeck('---\ndocumentclass: article\n---\n![x](f.png){width=30mm}'), /data-jb-width="24.74cqw"/); // 30 mm of a 121 mm text
+  // lengths are of the text's width: LaTeX's for the class and type size, or what `geometry` leaves
+  const width = (meta) => +renderDeck(`---\ndocumentclass: article\n${meta}\n---\n![x](f.png){width=30mm}`).match(/data-jb-width="([\d.]+)cqw"/)[1];
+  assert.equal(width(''), 24.74); // 30 mm of a 121 mm text
+  assert.ok(Math.abs(width('fontsize: 12pt') - 3000 / (390 * 0.3515)) < 0.01);
+  assert.ok(Math.abs(width('geometry: [a4paper, margin=2cm]') - 3000 / 170) < 0.01);
 });
 
 test('the outline (Ctrl+P, #): headings as jimbeamer reads them, without their attributes', () => {
@@ -731,7 +731,7 @@ const TAGS = new Set(('a b blockquote br code dd del div dl dt em figcaption fig
   + 'ins kbd mark picture q rp rt ruby s samp small source strike summary details tfoot tt var wbr svg path').split(' '));
 const ATTRS = new Set(('abbr align alt border cite class colspan datetime dir height href hreflang id lang media '
   + 'name open rowspan scope span src srcset start summary title type valign width checked disabled reversed '
-  + 'viewbox d fill aria-hidden aria-label role data-line data-path rel target data-jb-width data-jb-height data-jb-ratio data-jb-measure').split(' '));
+  + 'viewbox d fill aria-hidden aria-label role data-line data-path rel target data-jb-width data-jb-height data-jb-ratio').split(' '));
 const TAG = /^<\/?([a-z][a-z0-9]*)((?:\s+[a-z-]+(?:="[^"<>]*")?)*)\s*\/?>/;
 const ATTR = /\s+([a-z-]+)(?:="([^"]*)")?/g;
 

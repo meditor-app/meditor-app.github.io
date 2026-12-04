@@ -2328,8 +2328,8 @@ async function renderPreview(now = false) {
 const CSS_LENGTH = /^\d+(?:\.\d+)?(?:%|cqw|em)$/;
 
 /**
- * Size a deck's images and columns, count its slides, and mark those their content overflows;
- * a jimbeamer document's page takes the width of its text.
+ * Size a deck's or a document's images and columns; count a deck's slides, and mark those their
+ * content overflows.
  */
 function sizeSlides(root) {
   for (const el of root.querySelectorAll('[data-jb-width], [data-jb-height]')) {
@@ -2345,11 +2345,7 @@ function sizeSlides(root) {
     }
   }
   const paper = root.querySelector('.jb-paper');
-  if (paper) {
-    const m = paper.dataset.jbMeasure;
-    if (m && CSS_LENGTH.test(m)) paper.style.setProperty('--jb-measure', m);
-    $('renderNote').textContent = 'document';
-  }
+  if (paper) $('renderNote').textContent = 'document';
   const deck = root.querySelector('.jb-deck');
   const frames = root.querySelectorAll('.jb-frame');
   if (!paper) $('renderNote').textContent = `${frames.length} slide${frames.length === 1 ? '' : 's'}`;
