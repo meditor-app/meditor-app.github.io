@@ -10,7 +10,7 @@ import {
 } from '../table.js';
 import { commandHeld } from '../find.js';
 import { fileLanguage } from '../filetypes.js';
-import { showMergeBanner, setView, savePrefs } from '../ui.js';
+import { setView, savePrefs } from '../ui.js';
 import { scheduleLinkCheck } from './brokenlinks.js';
 import { updateCommitButton } from './commit.js';
 import { $, IS_MAC, drafts, state, phone } from './context.js';
@@ -19,6 +19,7 @@ import { find, closeFind, searchText } from './findbar.js';
 import { drawSource } from './highlighting.js';
 import { saveDraftNow } from './keepdrafts.js';
 import { openMenu } from './menus.js';
+import { showMergeBanner } from './merge.js';
 import { paste } from './paste.js';
 import { renderPreview } from './preview.js';
 import { sync } from './scrollsync.js';
