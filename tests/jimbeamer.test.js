@@ -817,6 +817,9 @@ const PLACES = [
   (v) => `# F\n[^${v.replace(/[\s\]]/g, '')}] @note ${v.replace(/\n/g, ' ')}\n@note ${v.replace(/\n/g, ' ')}\nx\n@end`,
   (v) => `---\ndocumentclass: article\ntitle: '${v.replace(/'/g, "''").replace(/\n/g, ' ')}'\ninstitute: x\nlang: ${v.replace(/\s/g, '')}\ntoc: true\n---\n@abstract\n${v}\n@end\n# ${v.replace(/\n/g, ' ')} {#${v.replace(/[^\w-]/g, '')}}\n${v}[^a]\n\n===\ntitle: ${v.replace(/\n/g, ' ')}\n---\n\n[^a]: ${v.replace(/\n/g, ' ')}`,
   (v) => `---\ndocumentclass: book\ngeometry: margin=${v.replace(/\s/g, '')}\n---\n# a\n![${v.replace(/\n/g, ' ')}](x.png){width=${v.replace(/\s/g, '')}}\n@theorem ${v.replace(/\n/g, ' ')}\nx\n@end`,
+  // a macro's body, and its argument: from the metadata, a @preamble, the body, maths
+  (v) => `---\nheader-includes: |\n  \\newcommand{\\x}{${v.replace(/\n/g, ' ')}}\n---\n@preamble\n\\newcommand{\\y}[2][${v.replace(/[\n\]]/g, ' ')}]{#1 #2 \\href{#2}{#1}}\n@end\n`
+    + `# F\n\\x \\y{${v}} \\y[${v.replace(/[\n\]]/g, ' ')}]{x} [${v.replace(/\n/g, ' ')}]{.y} $\\x$\n\\newcommand{\\z}[1]{\\textbf{#1}${v.replace(/\n/g, ' ')}}\n\\z{${v}} \\z \\z{\\z}`,
 ];
 
 test('neutralised: every XSS vector in every place a deck takes text', () => {
@@ -1082,4 +1085,176 @@ test('a pipe table\'s cells: the row split at | first, in maths and code too; \\
   assert.equal(cell('\\hlbl{a}'), '<span class="jb-hl jb-c-blue">a</span>');
   // a | in maths ends the cell: $a | b$ is two cells, `$a` and `b$`
   assert.match(renderDeck('# S\n\n| h | i | j |\n|---|---|---|\n| $a | b$ | z |\n'), /<tr><td>\$a<\/td><td>b\$<\/td><td>z<\/td><\/tr>/);
+});
+
+// ---- macros of the deck's own (\newcommand and its kin)
+
+/** A formula's MathML, without its annotation (the TeX as written). */
+const mathml = (html) => html.replace(/<annotation[^>]*>[^<]*<\/annotation>/g, '');
+
+test('macros: from header-includes, then the @preamble blocks, in text and maths, the title too', () => {
+  const deck = [
+    '---', 'title: Sets of $\\R$', 'header-includes:', '  - \\newcommand{\\R}{\\mathbb{R}}', '  - \\DeclareMathOperator{\\rank}{rank}',
+    '  - \\newcommand{\\eg}{for instance}', '---', '@preamble', '\\renewcommand{\\eg}{e.g.\\xspace}',
+    '\\newcommand{\\todo}[1]{\\textcolor{red}{TODO: #1}}', '% \\newcommand{\\commented}{no}', '\\newcommand{\\pair}[2][0]{(#1, #2)}', '@end preamble',
+    '# One', 'Say \\eg here, \\todo{fix **this**}, $x \\in \\R$, $\\rank A$ and $\\pair{b}$, $\\pair[a]{b}$.',
+    '* \\todo{in a list} \\commented',
+  ].join('\n');
+  const html = renderDeck(deck);
+  const s = slides(html);
+  assert.match(text(s[0].body), /Sets of ℝ/);
+  // the header-includes' \eg, redefined by the @preamble: what the preamble says last wins
+  assert.match(text(s[1].body), /Say e\.g\. here, TODO: fix \*\*this\*\*, /);
+  assert.match(s[1].body, /<span class="jb-hl jb-c-red">TODO: fix \*\*this\*\*<\/span>/);
+  assert.match(mathml(s[1].body), /<mi>𝑥<\/mi>|<mi>x<\/mi><mo[^>]*>∈<\/mo><mi>ℝ<\/mi>/);
+  // \DeclareMathOperator is an operator as \sin is
+  const op = (tex) => mathml(renderDeck(`---\nheader-includes: \\DeclareMathOperator{\\Rk}{Rk}\n---\n# F\n$${tex}$`)).match(/<math>[\s\S]*?<\/math>/)[0];
+  assert.equal(op('\\Rk A'), op('\\sin A').replace('sin', 'Rk'));
+  assert.match(mathml(s[1].body), /\(<\/mo><mn>0<\/mn>[\s\S]*?<mi>b<\/mi>[\s\S]*?\(<\/mo><mi>a<\/mi>/);
+  // a commented definition is no definition; one in a list item is used as in prose
+  assert.match(s[1].body, /<li[^>]*><span class="jb-hl jb-c-red">TODO: in a list<\/span> <code class="jb-tex"[^>]*>\\commented<\/code><\/li>/);
+});
+
+test('macros: a definition in the body shows nothing; it holds from where it is, in the frame that has it', () => {
+  const html = renderDeck([
+    '# One {.fragile}', 'Before \\later and $\\later$.', '\\newcommand{\\later}{L}', '\\newcommand{\\twice}[1]{#1{#1}}',
+    '\\def\\tri#1{#1#1#1}', '', 'After \\later, $\\later$, \\twice{ab} \\tri x.', '',
+    '\\newcommand{\\multi}[1]{%', '  [#1]%', '}', '\\multi{m}',
+    '# Two', 'Not here: \\later.', '\\gdef\\everywhere{G}',
+    '# Three', 'But \\everywhere.',
+  ].join('\n'));
+  const s = slides(html);
+  assert.equal(text(mathml(s[0].body)), 'OneBefore \\later and \\later. After L, L, abab xxx. [m]1');
+  // nothing of the definitions on the slide, not even an empty paragraph
+  assert.doesNotMatch(s[0].body, /newcommand|<p[^>]*>\s*<\/p>|jb-latexline/);
+  // used before: as LaTeX has it, undefined (here: shown as written)
+  assert.match(s[0].body, /Before <code class="jb-tex"[^>]*>\\later<\/code>/);
+  assert.match(s[0].body, /<mtext class="tex-unknown">\\later<\/mtext>/);
+  // a frame is a group: its definitions end with it, but for \gdef's
+  assert.match(s[1].body, /Not here: <code class="jb-tex"[^>]*>\\later<\/code>/);
+  assert.equal(text(s[2].body), 'ThreeBut G.3');
+});
+
+test('macros: as jimbeamer writes the line, and LaTeX then reads it: a span, a # in a frame that is not fragile', () => {
+  // jimbeamer reads [2]{(#1, #2)} as a bracketed span: LaTeX gets \newcommand{\pair}2 (as checked against its output)
+  const span = slides(renderDeck('# F {.fragile}\n\\newcommand{\\pair}[2]{(#1, #2)}\n$\\pair{a}{b}$'))[0].body;
+  assert.match(span, /<p data-line="1"><span class="jb-error" title="jimbeamer reads \[text\]\{…\} as a bracketed span, so LaTeX gets \\newcommand\{\\pair\}2: /);
+  assert.match(mathml(span), /<mn>2<\/mn><mi>a<\/mi><mi>b<\/mi>/);
+  // a body with a brace in it is no span
+  assert.doesNotMatch(renderDeck('# F {.fragile}\n\\newcommand{\\pair}[2]{(#1, {#2})}'), /jb-error/);
+  // in a frame that is not fragile, its body is beamer's argument first: #1 is an error, ##1 right
+  const hash = renderDeck('# F\n\\newcommand{\\todo}[1]{\\textbf{#1}}\n\\todo{x}');
+  assert.match(hash, /jb-error" title="in a frame that is not fragile LaTeX stops at #1 \(Illegal parameter number\)/);
+  assert.match(hash, /<strong>x<\/strong>/);
+  const doubled = renderDeck('# F\n\\newcommand{\\todo}[1]{\\textbf{##1}}\n\\todo{x}');
+  assert.doesNotMatch(doubled, /jb-error/);
+  assert.match(doubled, /<strong>x<\/strong>/);
+  // in a document, or the @preamble, a # is a #
+  assert.doesNotMatch(renderDeck('---\ndocumentclass: article\n---\n\\newcommand{\\todo}[1]{\\textbf{#1}}\n\\todo{x}'), /jb-error/);
+  // \DeclareMathOperator in the body: LaTeX allows it only in the preamble
+  const late = renderDeck('# F\n\\DeclareMathOperator{\\Rk}{Rk}\n$\\Rk A$');
+  assert.match(late, /jb-error" title="\\DeclareMathOperator\{\\Rk\}: can be used only in the preamble"/);
+  assert.match(late, /<mtext class="tex-unknown">\\Rk<\/mtext>/);
+  // \newcommand of a macro defined: LaTeX's error, and the first one stays
+  const twice = renderDeck('---\nheader-includes: \\newcommand{\\R}{\\mathbb{R}}\n---\n# F\n\\newcommand{\\R}{X}\n$\\R$');
+  assert.match(twice, /jb-error" title="\\newcommand\{\\R\}: \\R is already defined/);
+  assert.match(mathml(twice), /<mi>ℝ<\/mi>/);
+  // \providecommand defines only what is not; \renewcommand of a known command wins
+  const known = renderDeck('# F {.fragile}\n\\providecommand{\\Pp}{P}\\providecommand{\\N}{\\mathbb{N}}\\providecommand{\\N}{X}\n\\renewcommand{\\emph}[1]{\\textbf{#1}}\n\\renewcommand{\\vec}[1]{\\mathbf{#1}}\n\\emph{e} $\\N \\vec v$ \\Pp.');
+  assert.match(known, /<strong>e<\/strong>/);
+  assert.match(mathml(known), /<mi>ℕ<\/mi><mi>𝐯<\/mi>/);
+  assert.match(known, /<\/span> P\.<\/p>/);
+});
+
+test('macros: a control word takes the spaces after it, as in LaTeX (hence \\xspace, or \\eg{})', () => {
+  const html = renderDeck('---\nheader-includes: \\newcommand{\\eg}{e.g.}\n---\n# F\n\\eg here, \\eg{} there, \\eg\nnext');
+  assert.match(text(slides(html)[0].body), /e\.g\.here, e\.g\. there, e\.g\.\s?next/);
+});
+
+test('macros: their scope is LaTeX\'s: a frame, an environment, a formula; a document\'s body is one', () => {
+  const doc = slides(renderDeck('x')).length; // (a deck)
+  assert.equal(doc, 1);
+  const html = renderDeck([
+    '---', 'documentclass: article', '---', '# Intro', '\\newcommand{\\a}{A}', 'Use \\a.',
+    '@theorem', '\\newcommand{\\inner}{I}', 'In \\inner.', '@end', 'Out \\inner.',
+    '\\begin{center}', '\\newcommand{\\env}{E}\\env', '\\end{center}', 'Then \\env.',
+    'Maths: $\\newcommand{\\q}{Q}\\q$ and $\\q$.',
+    '@if nothing', '\\newcommand{\\skipped}{S}', '@end', 'And \\skipped.',
+    '# Later', 'Still \\a.',
+  ].join('\n'));
+  const t = text(html);
+  assert.match(t, /Use A\./);
+  assert.match(t, /In I\./);
+  assert.match(t, /Out \\inner\./);
+  assert.match(t, /\bE Then \\env\./);
+  assert.match(mathml(html), /<mi>Q<\/mi>[\s\S]*<mtext class="tex-unknown">\\q<\/mtext>/);
+  assert.match(t, /And \\skipped\./);
+  assert.match(t, /Still A\./);
+});
+
+test('macros: of the deck\'s own as a span\'s class or a highlight; not as a stand-in for one that would break the markup', () => {
+  const html = renderDeck([
+    '---', 'highlight: todo', 'header-includes: |', '  \\newcommand{\\todo}[1]{\\textcolor{red}{#1}}', '  \\newcommand{\\twice}[1]{#1#1}', '  \\newcommand{\\inmath}[1]{$#1$}', '---',
+    '# F', '[fix *it*]{.todo} ==mark== [x]{.twice} [y]{.inmath}',
+  ].join('\n'));
+  const body = slides(html)[0].body;
+  assert.match(body, /<span class="jb-hl jb-c-red">fix <em>it<\/em><\/span> <span class="jb-hl jb-c-red">mark<\/span>/);
+  // a macro that repeats its argument, or puts it in maths, is shown as the class's macro
+  assert.match(body, /<code class="jb-tex">\\twice\{<\/code>x<code class="jb-tex">\}<\/code>/);
+  assert.match(body, /<code class="jb-tex">\\inmath\{<\/code>y<code class="jb-tex">\}<\/code>/);
+  assert.deepEqual(problems(html), []);
+});
+
+test('macros: one that never stops, or makes too much, is an error in its place, at once', () => {
+  const names = Array.from({ length: 41 }, (_, k) => `\\bb${'I'.repeat(k)}`);
+  const doubling = `\\def${names[0]}{x}${names.slice(1).map((n, k) => `\\def${n}{${names[k]}${names[k]}}`).join('')}`;
+  const deck = ['---', 'header-includes:', '  - \\def\\a{\\a\\a}', `  - ${doubling}`, '---',
+    '# F', 'Text \\a then $\\a + 1$ and \\bbIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII end.', '[x]{.a} \\textbf{\\a}'].join('\n');
+  const t0 = performance.now();
+  const html = renderDeck(deck);
+  assert.ok(performance.now() - t0 < 3000);
+  assert.ok(html.length < 50000, `${html.length}`);
+  const body = slides(html)[0].body;
+  assert.match(body, /Text <span class="jb-error" title="\\a: macros nested over 100 deep">\\a: macros nested over 100 deep<\/span>then/);
+  assert.match(body, /<mtext class="tex-error"[^>]*>\\a: macros nested over 100 deep<\/mtext><mo[^>]*>\+<\/mo><mn>1<\/mn>/);
+  assert.match(body, /and <span class="jb-error" title="\\bbI{40}: expands to over 20000 tokens">[^<]*<\/span>end\./);
+  assert.match(body, /<strong><span class="jb-error"/);
+  // many uses of it: each one at once
+  const many = `---\nheader-includes: \\def\\a{\\a\\a}\n---\n# F\n${'\\a $\\a$ '.repeat(500)}`;
+  const t1 = performance.now();
+  renderDeck(many);
+  assert.ok(performance.now() - t1 < 3000);
+});
+
+test('macros: what they make is escaped as typed text is', () => {
+  const html = renderDeck([
+    '---', 'header-includes: |', '  \\newcommand{\\x}{<script>alert(1)</script> "q" & a}', '  \\newcommand{\\js}{\\href{javascript:alert(1)}{click}}',
+    '  \\newcommand{\\link}[1]{\\href{#1}{go}}', '  \\newcommand{\\m}{\\text{</mtext><script>}}', '---',
+    '# F', '\\x \\js \\link{javascript:alert(2)} \\link{https://example.org} $\\m$ [t]{.x}',
+  ].join('\n'));
+  assert.doesNotMatch(html, /<script|href="javascript/i);
+  assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt; &quot;q&quot; &amp; a/);
+  assert.match(html, /click <a href="https:\/\/example.org">go<\/a>|<a href="https:\/\/example.org">go<\/a>/);
+  const { rest, wrong } = withoutOwnMath(html);
+  assert.deepEqual([...problems(rest), ...wrong], []);
+});
+
+test('macros: linear time, uses and definitions by the thousand', () => {
+  const word = (k) => { let s = ''; do { s += String.fromCharCode(97 + (k % 26)); k = Math.floor(k / 26); } while (k); return s; };
+  const pre = '---\nheader-includes: |\n  \\newcommand{\\R}{\\mathbb{R}}\n  \\newcommand{\\todo}[1]{\\textcolor{red}{#1}}\n  \\def\\a{\\a\\a}\n---\n';
+  const inputs = {
+    uses: (n) => `${pre}# F\n${'\\todo{x} $\\R$ \\R [y]{.todo} '.repeat(n)}`,
+    'definitions in the body': (n) => `${pre}# F {.fragile}\n${Array.from({ length: n }, (_, k) => `\\newcommand{\\m${word(k)}}[1]{#1}\n\\m${word(k)}{x}`).join('\n')}`,
+    'definitions in the preamble': (n) => `---\nheader-includes: |\n${Array.from({ length: n }, (_, k) => `  \\newcommand{\\m${word(k)}}{x}`).join('\n')}\n---\n# F\n\\ma`,
+    'frames each with its own': (n) => `${pre}${Array.from({ length: n / 10 }, (_, k) => `# F${k}\n\\newcommand{\\f}{${k}}\n\\f $\\f$`).join('\n')}`,
+    bombs: (n) => `${pre}# F\n${'\\a $\\a$ '.repeat(n)}`,
+    'unclosed definitions': (n) => `${pre}# F\n${'x \\newcommand{\\z}{'.repeat(n)}`,
+    'unclosed definition lines': (n) => `${pre}# F\n${'\\newcommand{\\z}{\n'.repeat(n / 10)}`,
+  };
+  for (const [label, make] of Object.entries(inputs)) {
+    assertLinear(`macros: ${label}`, (n) => {
+      const s = make(n);
+      return () => renderDeck(s);
+    }, { n: 2000 });
+  }
 });

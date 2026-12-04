@@ -21,6 +21,12 @@
 // as its name, muted. All text is escaped and every tag and attribute is its own, so no
 // input makes markup of its choosing. Each character is read once (linear time) and nesting
 // is capped (MAX_DEPTH): deeper groups are shown as their source.
+//
+// A document's own macros (\newcommand, \def, \DeclareMathOperator …) are expanded first, by
+// texmacros.js, within its bounds (a macro that never stops is an error, in red); a formula
+// that uses none is read as it is.
+
+import { expandMacros, hasMacros, ERR_OPEN, ERR_CLOSE } from './texmacros.js';
 
 const MAX_DEPTH = 30;
 
@@ -295,6 +301,14 @@ const mo = (ch, cls, attrs) => ({ cls, mo: ch, attrs });
 const node = (x, cls = 'ord') => ({ cls, x });
 const space = (w) => ({ skip: true, x: `<mspace width="${em(w)}"/>` });
 const unknown = (src) => node(`<mtext class="tex-unknown">${esc(src)}</mtext>`);
+/** A macro's error (texmacros.js's marker at src.i): its message, in red. */
+function macroError(src) {
+  const e = src.s.indexOf(ERR_CLOSE, src.i);
+  const end = e < 0 ? src.s.length : e;
+  const message = src.s.slice(src.i + 1, end);
+  src.i = Math.min(src.s.length, end + 1);
+  return node(`<mtext class="tex-error" title="${esc(message)}">${esc(message)}</mtext>`);
+}
 const nbsp = (s) => s.replace(/\s+/g, ' ');
 const scriptStyle = (style) => (style < 2 ? 2 : 3);
 const fracStyle = (style) => (style < 2 ? style + 1 : 3);
@@ -448,6 +462,7 @@ function parseList(src, ctx, mode) {
     }
     if (c === ']' && mode === 'opt') return finish(']');
     if (c === '$' && mode === 'dollar') return finish('$');
+    if (c === ERR_OPEN) { push(macroError(src)); continue; }
     if (c === '&') {
       if (cellEnds) return finish('&');
       src.i++;
@@ -943,6 +958,11 @@ function text(src, ctx, cls) {
       continue;
     }
     if (c === '~') { buf += ' '; src.i++; continue; }
+    if (c === ERR_OPEN) {
+      flush();
+      parts.push(macroError(src).x);
+      continue;
+    }
     if (c === '\\') {
       const name = src.peekCommand();
       src.i += 1 + name.length;
@@ -1077,9 +1097,19 @@ function mtable(rows, { open = '', close = '', align = 'c', style, kind, label =
  * TeX maths as MathML: `<math>…</math>`, or `<math display="block">…</math>` with `display`.
  * Its one child is <semantics>: the formula (an <mrow>), then the TeX in an <annotation>.
  * Lines (`\\`) outside an environment are gathered (centred), or aligned at their `&`.
+ *
+ * Macros (texmacros.js): `macros`, a Map name → {nargs, default, body}, the document's, is
+ * expanded; a `\newcommand` (`\def`, `\DeclareMathOperator` …) in the formula goes into it, for
+ * the formulas after it (as MathJax does), unless `scoped` (LaTeX: a formula is a group). With
+ * `strict`, `\newcommand` of a macro already defined is an error, as in LaTeX; with
+ * `preamble: false`, `\DeclareMathOperator` is. Without `macros`, a formula's definitions are
+ * its own. A macro that runs away is an error, shown in its place.
  */
-export function texToMathML(tex, { display = false } = {}) {
-  const src = new Src(String(tex));
+export function texToMathML(tex, { display = false, macros = null, scoped = false, strict = false, preamble = true } = {}) {
+  let s = String(tex);
+  // the document's macros, and those the formula defines (texmacros.js)
+  if (hasMacros(s, macros)) s = expandMacros(s, macros || new Map(), { scoped: scoped || !macros, strict, preamble });
+  const src = new Src(s);
   const style = display ? 0 : 1;
   const ctx = { style, font: null, depth: 0 };
   const rows = [];
