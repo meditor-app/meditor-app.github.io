@@ -452,7 +452,11 @@ a.minor:hover { color: var(--accent); }
 .panehead button.flat:hover { color: var(--accent); }
 #historyBtn .ico { width: 14px; height: 14px; display: block; }
 
-.previewscroll { flex: 1 1 auto; overflow: auto; }
+/* Its size is the panel's, never its content's: so the browser lays out again only the block
+   that changed in a long page (src/ui/preview.js replaces only those), not the whole page.
+   Without it, typing in a 5,000-line README spent over 100 ms per keystroke laying out the
+   page. */
+.previewscroll { flex: 1 1 auto; overflow: auto; contain: strict; }
 
 /* recent files: in the file panel and the "open" dialog */
 .recentbox { border-bottom: 1px solid var(--rule-soft); padding: 4px 6px; font-size: 12.5px; }
@@ -1242,7 +1246,7 @@ a.minor:hover { color: var(--accent); }
   .toast, .menu, .suggest, dialog { display: none !important; }
   .workspace { display: block; }
   .workspace .previewpane { display: block !important; border: 0; border-radius: 0; background: none; overflow: visible; }
-  .previewscroll { overflow: visible; }
+  .previewscroll { overflow: visible; contain: none; }
   .markdown-body { max-width: none; padding: 0; margin: 0; font-size: 11pt; }
   .markdown-body .anchor, .markdown-body .mermaid-note { display: none; }
   .markdown-body .math-display, .markdown-body .jb-math-display { overflow: visible; }

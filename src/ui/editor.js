@@ -13,14 +13,14 @@ import { fileLanguage } from '../filetypes.js';
 import { scheduleLinkCheck } from './brokenlinks.js';
 import { updateCommitButton } from './commit.js';
 import { $, IS_MAC, drafts, state, phone } from './context.js';
-import { active, isMdDoc, renderer, src, sel, isDirty, local, localDirty } from './document.js';
+import { active, isMdDoc, src, sel, isDirty, local, localDirty } from './document.js';
 import { find, closeFind, searchText } from './findbar.js';
 import { drawSource } from './highlighting.js';
 import { saveDraftNow } from './keepdrafts.js';
 import { openMenu } from './menus.js';
 import { showMergeBanner } from './merge.js';
 import { paste } from './paste.js';
-import { renderPreview } from './preview.js';
+import { renderPreview, renderDelay } from './preview.js';
 import { sync } from './scrollsync.js';
 import { suggestKey } from './suggest.js';
 import { setView, savePrefs } from './view.js';
@@ -186,8 +186,7 @@ export function onTextChanged() {
   draftTimer = setTimeout(saveDraftNow, 400);
   clearTimeout(renderTimer);
   if (!isMdDoc()) return;
-  const big = src().value.length > 200000;
-  renderTimer = setTimeout(() => renderPreview(), renderer() === 'github' ? 1200 : big ? 300 : 60);
+  renderTimer = setTimeout(() => renderPreview(), renderDelay());
 }
 
 export function updateDirty() {

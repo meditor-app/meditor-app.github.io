@@ -56,6 +56,9 @@ test('the Content Security Policy allows what the page needs and nothing inline'
   const dir = Object.fromEntries(csp.split(';').map((d) => d.trim().split(/\s+/)).map(([k, ...v]) => [k, v]));
   assert.deepEqual(dir['script-src'], ["'self'"]);
   assert.deepEqual(dir['style-src'], ["'self'"]);
+  // the render worker (src/render-worker.js), started from the page's own origin
+  assert.deepEqual(dir['worker-src'], ["'self'"]);
+  assert.match(read('src/ui/preview.js'), /new Worker\(new URL\('\.\.\/render-worker\.js', import\.meta\.url\), \{ type: 'module' \}\)/);
   assert.deepEqual(dir['object-src'], ["'none'"]);
   const { GITHUB_APP } = await import('../src/config.js');
   for (const origin of ['https://api.github.com', new URL(GITHUB_APP.relay).origin]) {
@@ -64,6 +67,15 @@ test('the Content Security Policy allows what the page needs and nothing inline'
   // nothing inline for the policy to block
   assert.doesNotMatch(html, /<script(?![^>]*\bsrc=)[^>]*>/, 'inline <script>');
   assert.doesNotMatch(html, /\son[a-z]+=|\sstyle=|<style/i, 'inline handler or style');
+});
+
+test('the scroller of the preview is laid out apart from its content, except in print', () => {
+  // a patched block is laid out again alone, not the whole page (src/ui/preview.js); printed,
+  // the page has the height of its content
+  const css = read('src/app.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.match(css, /\n\.previewscroll \{[^}]*contain: strict;/);
+  const print = css.slice(css.indexOf('@media print'));
+  assert.match(print, /\.previewscroll \{[^}]*contain: none;/);
 });
 
 test('whatever lays out the source text is set on its highlighted copy too', () => {

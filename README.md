@@ -415,6 +415,7 @@ same files are what GitHub Pages serves.
 | `src/transfer.js` | exporting the drafts to a file, and reading one back strictly |
 | `src/fork.js` | proposing a change through a fork: fork, branch, commit, pull request |
 | `src/localfile.js` | files from your computer: the kinds opened, saving back, a launch's files |
+| `src/render-worker.js`, `src/renderjob.js`, `src/renderqueue.js` | the preview rendered off the page's thread: the worker, the job (the HTML cut into its top-level blocks, and which of them an edit changed), one job at a time with the newest waiting |
 | `src/ui.js` | `boot()`: starts the page and wires its controls; with `src/ui/`, the only modules that touch the DOM |
 | `src/ui/context.js` | what the page's modules share: the state, local storage, the drafts, the status bar, toasts |
 | `src/ui/document.js` | the open document: which file it is, what it was opened as, its kind, name and draft key |
@@ -429,7 +430,7 @@ same files are what GitHub Pages serves.
 | `src/ui/suggest.js`, `src/ui/brokenlinks.js` | link completion; the broken links' count |
 | `src/ui/paste.js` | pasting and dropping: images (kept with the draft), links, formatted text |
 | `src/ui/menus.js` | the small menu under a toolbar button |
-| `src/ui/preview.js`, `src/ui/previewevents.js` | rendering the preview; clicks, copies and double-clicks in it |
+| `src/ui/preview.js`, `src/ui/previewevents.js` | rendering the preview (a long document in the render worker), replacing only the blocks that changed; clicks, copies and double-clicks in it |
 | `src/ui/scrollsync.js` | where the source's lines are drawn: scroll sync, the caret kept in sight |
 | `src/ui/keepdrafts.js` | storing drafts as they are typed, persistent storage, other tabs' drafts |
 | `src/ui/drafthistory.js`, `src/ui/draftexport.js` | the drafts' earlier versions and the bin; their export and import |

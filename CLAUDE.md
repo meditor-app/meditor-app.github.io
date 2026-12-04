@@ -30,6 +30,11 @@ after quedit (`~/quedit`), whose palette and panel layout it shares.
   relay).
 - The rendered page's top-level blocks carry `data-line` (source line); scroll sync and task
   box toggling depend on it.
+- Keep rendering off the typing path: a long document's preview is rendered in
+  `src/render-worker.js` (a module worker that imports only pure modules; the page renders
+  itself when there is no worker), and only the top-level blocks an edit changed are
+  replaced (`src/renderjob.js`). The renderers get no callbacks there: links and images are
+  resolved on the page once the HTML is back (`fixRelative` in `src/ui/preview.js`).
 - It installs as an app (`manifest.webmanifest`, `sw.js`). A new file in `src/` must also go
   into `SHELL` in `sw.js` (a test checks), and a new top-level file the page needs must be
   copied in `.github/workflows/pages.yml`. The PNG icons are rendered from `icons/icon.svg`
