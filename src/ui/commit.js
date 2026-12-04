@@ -12,13 +12,13 @@ import { listDrafts, commitRows, commitMessage, baseProblem, commitList } from '
 import { saveButton } from '../localfile.js';
 import {
   auth, installUrl, openSignin, go, routing, notTextReason, when, showBanner, hideBanner, showDoc,
-  hasSavePicker,
 } from '../ui.js';
 import { $, IS_MAC, store, drafts, state, toast, status, busy, draftWarning } from './context.js';
 import { draftKey, src, isDirty, local, localDirty } from './document.js';
 import { updateDirty } from './editor.js';
 import { idbDo } from './idb.js';
 import { saveDraftNow } from './keepdrafts.js';
+import { hasSavePicker } from './localfiles.js';
 import { mergeLatest, conflictsLeft, nextConflict } from './merge.js';
 import { imagesOf, forgetImages, imagesToCommit } from './paste.js';
 import { rememberRecent } from './recent.js';
