@@ -234,7 +234,8 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   delete the ref yourself (`git push origin --delete refs/meditor/drafts/<id>`). GitHub may
   keep the commits until it collects them.
 - **Without a repository** the editor is a scratchpad kept in the browser. *Open a local
-  file* (below the file list) opens a file from your computer into it, keeping what the
+  file* (below the file list, or *a file from this computer…* in the *open…* dialog,
+  with a repository open too) opens a file from your computer into it, keeping what the
   scratchpad held among its earlier versions; the file's name then names the document (a
   `.jimd` file is shown as a jimbeamer deck). In Chrome and Edge, **save** (where *commit* is)
   or Ctrl+S (⌘S) writes your changes back to the file, in its own line endings: the browser

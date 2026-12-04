@@ -736,7 +736,7 @@ async function main() {
   }, ['scratchpad']);
 
   // 3e ---------------------------------------------------------------
-  await check('launched with a file: talk.jimd opens as a deck; Ctrl+S saves it back, asking first if it changed on disk', async () => {
+  await check('launched with a file: talk.jimd opens as a deck; Ctrl+S saves it back, asking first if it changed on disk; open… opens another', async () => {
     await typeInEditor('Scratchpad text before the launch.\n', { replace: true });
     await waitFor('the scratchpad to be stored', `(localStorage.getItem('meditor:scratch') || '').includes('before the launch')`);
     await navigate(`${origin}/?launch`);
@@ -779,6 +779,17 @@ async function main() {
     assert(await evaluate('smokeDisk.writes') === 1, 'written without asking');
     await evaluate(`[...document.querySelectorAll('#banner button')].find((b) => b.textContent === 'overwrite it').click()`);
     await waitFor('the file to be overwritten', `smokeDisk.writes === 2 && smokeDisk.text.endsWith('And more.\\n') && document.getElementById('dirty').hidden`);
+
+    // the open… dialog opens a file from this computer too (the picker faked: a handle of notes.md)
+    await evaluate(`window.showOpenFilePicker = async () => [{
+      kind: 'file', name: 'notes.md',
+      getFile: async () => new File(['# Notes from disk\\n'], 'notes.md', { lastModified: 1 }),
+      queryPermission: async () => 'granted', requestPermission: async () => 'granted',
+    }]`);
+    await evaluate(`document.getElementById('openRepo').click()`);
+    await waitFor('the open… dialog', `document.getElementById('repoDlg').open`);
+    await evaluate(`document.getElementById('repoLocal').click()`);
+    await waitFor('notes.md to open', `document.getElementById('src').value === '# Notes from disk\\n' && document.getElementById('docPath').textContent.includes('notes.md') && !document.getElementById('repoDlg').open`);
   }, ['scratchpad']);
 
   // 3f ---------------------------------------------------------------

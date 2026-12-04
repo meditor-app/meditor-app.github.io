@@ -5013,6 +5013,11 @@ export async function boot() {
     e.preventDefault();
     pickLocal();
   });
+  // the same from the open… dialog (the input it clicks may be out of sight: it still opens)
+  $('repoLocal').addEventListener('click', () => {
+    $('repoDlg').close();
+    $('localFile').click();
+  });
   $('localFile').addEventListener('change', (e) => {
     const f = e.target.files[0];
     if (f) openLocal({ file: f });
