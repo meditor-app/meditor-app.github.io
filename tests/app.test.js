@@ -243,11 +243,12 @@ test('a chosen theme is remembered, set before boot, and draws native controls i
   const css = read('src/app.css').replace(/\/\*[\s\S]*?\*\//g, '');
   assert.match(css, /:root\[data-theme="light"\]\s*\{[^}]*color-scheme:\s*light\s*;/);
   assert.match(css, /:root\[data-theme="dark"\]\s*\{[^}]*color-scheme:\s*dark\s*;/);
-  const ui = read('src/ui.js');
+  const ui = read('src/ui/view.js');
   const at = ui.indexOf('function savePrefs()');
   assert.match(ui.slice(at, ui.indexOf('\n}\n', at)), /\btheme\b/, 'savePrefs does not keep the theme');
-  // read back and applied at the top level of the module, not in boot() or later
-  const top = ui.slice(0, ui.indexOf('\nfunction '));
+  // read back and applied at the top level of the module (src/ui.js imports it), not in boot() or later
+  assert.match(read('src/ui.js'), /^import \{[^}]*\} from '\.\/ui\/view\.js';$/m);
+  const top = ui.slice(0, ui.search(/\n(export )?(async )?function /));
   assert.match(top, /store\.get\(K\.prefs[^)]*\)\?\.theme/);
   assert.match(top, /^if \(theme\) document\.documentElement\.dataset\.theme = theme;$/m);
   // and the module is fetched from <head>, not after the body has been read

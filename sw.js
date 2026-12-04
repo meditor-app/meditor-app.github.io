@@ -38,6 +38,7 @@ const SHELL = [
   'src/ui/scrollsync.js',
   'src/ui/suggest.js',
   'src/ui/tree.js',
+  'src/ui/view.js',
   'src/markdown.js',
   'src/highlight.js',
   'src/emoji.js',

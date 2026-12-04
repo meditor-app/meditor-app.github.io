@@ -5,12 +5,12 @@ import { ID_PREFIX } from '../markdown.js';
 import { toggleTask } from '../edit.js';
 import { mathMarkdown } from '../htmlmd.js';
 import { findWordInLines, findWordInText, wordOrdinal } from '../find.js';
-import { setView } from '../ui.js';
 import { $, state, phone } from './context.js';
 import { renderer, src } from './document.js';
 import { applyEdit, updateStats } from './editor.js';
 import { renderPreview } from './preview.js';
 import { sync, caretBox, keepCaretInView } from './scrollsync.js';
+import { setView } from './view.js';
 
 export function onPreviewClick(e) {
   const box = e.target.closest('input.task-list-item-checkbox[data-line]');

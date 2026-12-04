@@ -3,7 +3,7 @@
 import { escapeHtml } from '../markdown.js';
 import { merge3, draftLabel } from '../diff.js';
 import { Backups, backupRef, backupPolicy, warningText } from '../backup.js';
-import { go, when, showBanner, hideBanner, closeDrawer } from '../ui.js';
+import { go, when, showBanner, hideBanner } from '../ui.js';
 import { $, store, onDraftStored, state, status, busy } from './context.js';
 import { draftKey, src } from './document.js';
 import { setText } from './editor.js';
@@ -12,6 +12,7 @@ import { saveDraftNow } from './keepdrafts.js';
 import { nextConflict } from './merge.js';
 import { imageId, imagesOf, pendingEntry } from './paste.js';
 import { renderPreview } from './preview.js';
+import { closeDrawer } from './view.js';
 
 // ---------------------------------------------------------------- backups on GitHub
 //
