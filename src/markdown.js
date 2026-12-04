@@ -6,8 +6,9 @@
 // task lists, tables, links and images (inline, reference, autolinks and bare URLs),
 // footnotes, rules, hard breaks and raw HTML, which goes through `sanitizeHtml`. Like
 // github.com it colours code blocks (`highlight.js`) and turns `:emoji:` shortcodes into
-// emoji; math (`$…$`, `$$…$$`, ```` ```math ````) and Mermaid diagrams, which GitHub draws with
-// scripts this page does not load, are shown as their source, set apart.
+// emoji; it sets math (`$…$`, `$$…$$`, ```` ```math ````) as MathML (texmath.js), which the
+// browser lays out, while Mermaid diagrams, which GitHub draws with a script this page does
+// not load, are shown as their source, set apart.
 //
 // Every top-level block carries `data-line` (its first source line, 0-based), which the
 // page uses to keep the editor and the preview scrolled to the same place, and every task
@@ -25,6 +26,7 @@
 import { highlight } from './highlight.js';
 import { EMOJI } from './emoji.js';
 import { ENTITIES } from './entities.js';
+import { texToMathML } from './texmath.js';
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
 export const escapeHtml = (s) => String(s).replace(/[&<>"]/g, (c) => ESC[c]);
@@ -1009,11 +1011,12 @@ class Renderer {
 
 // ---------------------------------------------------------------- inline helpers
 
-// GitHub typesets math with MathJax and draws Mermaid diagrams with a script of its own; this
-// page loads neither, so it shows their source, set apart (and only GitHub's renderer draws
+// GitHub typesets math with MathJax; this page lets the browser do it, as MathML (texmath.js),
+// the TeX in the tooltip. GitHub draws Mermaid diagrams with a script of its own, which this
+// page does not load: it shows their source, set apart (and only GitHub's renderer draws
 // them). The classes are the renderer's own: the sanitiser does not let documents use them.
-const mathBlock = (tex, at) => `<div class="math math-display"${at}>${escapeHtml(tex)}</div>`;
-const mathInline = (tex) => `<span class="math math-inline">${escapeHtml(tex)}</span>`;
+const mathBlock = (tex, at) => `<div class="math math-display"${at} title="${escapeHtml(tex)}">${texToMathML(tex, { display: true })}</div>`;
+const mathInline = (tex) => `<span class="math math-inline" title="$${escapeHtml(tex)}$">${texToMathML(tex)}</span>`;
 const mermaidBlock = (pre, at) => `<div class="mermaid-source"${at}><p class="mermaid-note">Mermaid diagram — shown by GitHub; <button type="button" class="mermaid-switch" data-renderer="github">switch the renderer to GitHub (exact)</button> to see it</p>${pre}</div>`;
 
 const isAlnum = (ch) => ch !== undefined && /[\p{L}\p{N}]/u.test(ch);

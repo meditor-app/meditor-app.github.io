@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { renderMarkdown, sanitizeHtml } from '../src/markdown.js';
-import { VECTORS } from './xss-vectors.js';
+import { VECTORS, withoutOwnMath } from './xss-vectors.js';
 
 // What the renderer may emit. Its output is canonical: every tag is rebuilt by the
 // sanitiser or written by the renderer itself, so a strict tokenizer is enough to read it.
@@ -51,7 +51,9 @@ test('the checker itself notices unsafe output', () => {
 
 for (const v of VECTORS) {
   test(`neutralised: ${JSON.stringify(v).slice(0, 70)}`, () => {
-    assert.deepEqual(problems(renderMarkdown(v)), [], renderMarkdown(v));
+    // (the maths the renderer writes is checked on its own: raw MathML is not allowed)
+    const { rest, wrong } = withoutOwnMath(renderMarkdown(v));
+    assert.deepEqual([...problems(rest), ...wrong], [], renderMarkdown(v));
     assert.deepEqual(problems(sanitizeHtml(v)), [], sanitizeHtml(v));
   });
 }

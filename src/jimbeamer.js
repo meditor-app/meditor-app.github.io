@@ -37,8 +37,8 @@
 //   "not in this build"), and any other name as a labelled box; `@preamble` is not shown;
 // - `\pausex` (and `\pause`, `\xpause`): everything is shown, with a marker where the next
 //   overlay starts;
-// - raw LaTeX: maths in its four spellings, drawn with Unicode where the TeX is common
-//   (Greek, operators, sub- and superscripts, \frac, \mathit…), the source as a tooltip;
+// - raw LaTeX: maths in its four spellings, typeset as MathML (texmath.js)
+//   (fractions, scripts, limits, fences, matrices, aligned …), the source as a tooltip;
 //   inline macros such as \textbf, \emph, \alert, \hlbl and the other highlight colours,
 //   \textcolor, \url, \href, \includegraphics, accents, ties, dashes; `\begin{…}`
 //   environments: maths ones as display maths, tabular(x) as a table, itemize / enumerate /
@@ -54,6 +54,7 @@
 // everything else here is built from escaped text. Each scan is (near) linear.
 
 import { renderMarkdown, escapeHtml, safeUrl, ID_PREFIX } from './markdown.js';
+import { texToMathML } from './texmath.js';
 
 // ---------------------------------------------------------------- the deck's lines
 
@@ -1789,7 +1790,7 @@ function rawEnvironment(name, text, ctx) {
   if (ctx.depth > MAX_DEPTH) return latexCode(text);
   ctx.depth++;
   try {
-    if (MATH_ENVS.has(name)) return mathHtml(body, true, text);
+    if (MATH_ENVS.has(name)) return mathHtml(text, true);
     if (VERBATIM_ENVS.has(name)) {
       if (name === 'minted') body = body.replace(/^(\[[^\]]*\])?\{[^}]*\}/, '');
       return `<pre class="jb-verbatim"><code>${escapeHtml(body.replace(/^\n/, '').replace(/\n[ \t]*$/, ''))}</code></pre>`;
@@ -2255,193 +2256,12 @@ function graphic(path, opt, ctx) {
 
 // ---------------------------------------------------------------- maths
 
-const MATH_SYMBOLS = {
-  alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ϵ', varepsilon: 'ε', zeta: 'ζ', eta: 'η', theta: 'θ', vartheta: 'ϑ',
-  iota: 'ι', kappa: 'κ', lambda: 'λ', mu: 'μ', nu: 'ν', xi: 'ξ', pi: 'π', varpi: 'ϖ', rho: 'ρ', varrho: 'ϱ', sigma: 'σ',
-  varsigma: 'ς', tau: 'τ', upsilon: 'υ', phi: 'ϕ', varphi: 'φ', chi: 'χ', psi: 'ψ', omega: 'ω',
-  Gamma: 'Γ', Delta: 'Δ', Theta: 'Θ', Lambda: 'Λ', Xi: 'Ξ', Pi: 'Π', Sigma: 'Σ', Upsilon: 'Υ', Phi: 'Φ', Psi: 'Ψ', Omega: 'Ω',
-  le: '≤', leq: '≤', ge: '≥', geq: '≥', neq: '≠', ne: '≠', approx: '≈', equiv: '≡', sim: '∼', simeq: '≃', cong: '≅',
-  propto: '∝', ll: '≪', gg: '≫', prec: '≺', succ: '≻', preceq: '⪯', succeq: '⪰', doteq: '≐', coloneqq: '≔', triangleq: '≜',
-  in: '∈', notin: '∉', ni: '∋', subset: '⊂', subseteq: '⊆', supset: '⊃', supseteq: '⊇', subsetneq: '⊊', sqsubseteq: '⊑',
-  sqsupseteq: '⊒', sqsubset: '⊏', sqsupset: '⊐', cup: '∪', cap: '∩', bigcup: '⋃', bigcap: '⋂', sqcup: '⊔', sqcap: '⊓',
-  setminus: '∖', emptyset: '∅', varnothing: '∅', forall: '∀', exists: '∃', nexists: '∄', neg: '¬', lnot: '¬', land: '∧',
-  wedge: '∧', lor: '∨', vee: '∨', bigwedge: '⋀', bigvee: '⋁', Rightarrow: '⇒', Leftarrow: '⇐', Leftrightarrow: '⇔',
-  rightarrow: '→', to: '→', leftarrow: '←', gets: '←', leftrightarrow: '↔', mapsto: '↦', implies: '⟹', iff: '⟺',
-  longrightarrow: '⟶', longleftarrow: '⟵', Longrightarrow: '⟹', hookrightarrow: '↪', rightharpoonup: '⇀', leadsto: '⇝',
-  rightsquigarrow: '⇝', uparrow: '↑', downarrow: '↓', nearrow: '↗', searrow: '↘', times: '×', cdot: '·', cdots: '⋯',
-  ldots: '…', dots: '…', vdots: '⋮', ddots: '⋱', div: '÷', pm: '±', mp: '∓', circ: '∘', bullet: '•', star: '⋆', ast: '∗',
-  oplus: '⊕', otimes: '⊗', ominus: '⊖', odot: '⊙', uplus: '⊎', infty: '∞', partial: '∂', nabla: '∇', sum: '∑', prod: '∏',
-  coprod: '∐', int: '∫', oint: '∮', iint: '∬', langle: '⟨', rangle: '⟩', lceil: '⌈', rceil: '⌉', lfloor: '⌊', rfloor: '⌋',
-  mid: '∣', nmid: '∤', parallel: '∥', perp: '⊥', top: '⊤', bot: '⊥', vdash: '⊢', dashv: '⊣', models: '⊨', Vdash: '⊩',
-  nvdash: '⊬', ell: 'ℓ', hbar: 'ℏ', aleph: 'ℵ', prime: '′', angle: '∠', triangle: '△', Box: '□', Diamond: '◇', square: '□',
-  blacksquare: '■', checkmark: '✓', colon: ':', lbrace: '{', rbrace: '}', vert: '|', Vert: '‖', backslash: '\\', wr: '≀',
-  quad: '\u2003', qquad: '\u2003\u2003', dagger: '†', ddagger: '‡', sharp: '♯', flat: '♭', natural: '♮', Re: 'ℜ', Im: 'ℑ',
-  wp: '℘', imath: 'ı', jmath: 'ȷ', lhd: '⊲', rhd: '⊳', unlhd: '⊴', unrhd: '⊵', bowtie: '⋈', smile: '⌣', frown: '⌢',
-  models_: '⊨', nleq: '≰', ngeq: '≱', nsubseteq: '⊈', approxeq: '≊', asymp: '≍', downharpoonright: '⇂', upharpoonright: '↾',
-  lbrack: '[', rbrack: ']', surd: '√', Leftarrow_: '⇐', mathellipsis: '…', varpropto: '∝', boxtimes: '⊠', boxplus: '⊞',
-};
-const MATH_FUNCTIONS = new Set('exp log ln lg sin cos tan cot sec csc arcsin arccos arctan sinh cosh tanh max min sup inf lim liminf limsup det dim ker deg gcd lcm Pr arg hom mod bmod'.split(' '));
-const MATH_FONTS = { mathit: 'jb-mi', mathrm: 'jb-mr', text: 'jb-mr', textrm: 'jb-mr', textit: 'jb-mi', mathbf: 'jb-mb', textbf: 'jb-mb', boldsymbol: 'jb-mb',
-  mathsf: 'jb-mr', mathtt: 'jb-mt', texttt: 'jb-mt', mathcal: 'jb-mr', mathbb: 'jb-mr', mathfrak: 'jb-mr', operatorname: 'jb-mr', mbox: 'jb-mr', textsf: 'jb-mr' };
-const BB = { N: 'ℕ', Z: 'ℤ', Q: 'ℚ', R: 'ℝ', C: 'ℂ', P: 'ℙ', B: '𝔹', E: '𝔼', F: '𝔽' };
-const ACCENT_MATH = { hat: '\u0302', bar: '\u0304', tilde: '\u0303', vec: '\u20D7', dot: '\u0307', ddot: '\u0308', overline: '\u0305', widehat: '\u0302', widetilde: '\u0303', check: '\u030C', breve: '\u0306', acute: '\u0301', grave: '\u0300' };
-const SPACING = new Set(['left', 'right', 'big', 'Big', 'bigg', 'Bigg', 'bigl', 'bigr', 'Bigl', 'Bigr', 'middle', 'displaystyle', 'textstyle', 'scriptstyle', 'limits', 'nolimits', 'nonumber', 'notag', 'label', 'mathstrut', 'allowbreak']);
-
-/** Maths as HTML, drawn where its TeX is common, the source in the tooltip. */
+/** Maths as MathML (texmath.js), the source in the tooltip. */
 function mathHtml(tex, display, title = null) {
   const t = String(tex).trim();
-  let html;
-  try {
-    html = mathRun(t, 0, t.length, 0);
-  } catch {
-    html = escapeHtml(t);
-  }
   const tip = escapeHtml(title ?? (display ? t : `$${t}$`));
+  const math = texToMathML(t, { display });
   return display
-    ? `<div class="jb-math jb-math-display" title="${tip}">${html}</div>`
-    : `<span class="jb-math" title="${tip}">${html}</span>`;
-}
-
-function mathRun(s, from, to, depth) {
-  if (depth > MAX_DEPTH) return escapeHtml(s.slice(from, to));
-  let out = '';
-  let i = from;
-  const arg = (j) => {
-    while (j < to && s[j] === ' ') j++;
-    if (s[j] === '{') {
-      const c = matchingBrace(s, j);
-      if (c > 0 && c < to) return [j + 1, c, c + 1];
-    }
-    if (s[j] === '\\') {
-      const m = s.slice(j, to).match(/^\\(?:[A-Za-z]+|.)/);
-      if (m) return [j, j + m[0].length, j + m[0].length];
-    }
-    return j < to ? [j, j + 1, j + 1] : null;
-  };
-  const sub = (g) => mathRun(s, g[0], g[1], depth + 1);
-  while (i < to) {
-    const c = s[i];
-    if (c === '\\') {
-      const m = s.slice(i, Math.min(to, i + 40)).match(/^\\([A-Za-z]+)\*?|^\\(.)/);
-      if (!m) { i++; continue; }
-      i += m[0].length;
-      if (m[2] !== undefined) {
-        const d = m[2];
-        out += d === '\\' ? '<br>' : { ',': '\u2009', ':': '\u2005', ';': '\u2005', '!': '', ' ': ' ', '|': '‖' }[d] ?? escapeHtml(d);
-        if (d === '\\') { const o = s.slice(i, to).match(/^\s*\[[^\]]*\]/); if (o) i += o[0].length; }
-        continue;
-      }
-      const name = m[1];
-      if (Object.hasOwn(MATH_SYMBOLS, name)) { out += escapeHtml(MATH_SYMBOLS[name]); continue; }
-      if (MATH_FUNCTIONS.has(name)) { out += `<span class="jb-mr">${name}</span>`; continue; }
-      if (SPACING.has(name)) {
-        if (name === 'label') { const g = arg(i); if (g) i = g[2]; }
-        if (name.startsWith('big') || name.startsWith('Big') || name === 'left' || name === 'right' || name === 'middle') {
-          if (s[i] === '.') i++;
-        }
-        continue;
-      }
-      if (name === 'not') {
-        const g = arg(i);
-        if (g) { out += `${sub(g)}\u0338`; i = g[2]; }
-        continue;
-      }
-      if (Object.hasOwn(MATH_FONTS, name)) {
-        const g = arg(i);
-        if (g) {
-          let inner = name === 'mathbb' ? escapeHtml([...s.slice(g[0], g[1])].map((ch) => BB[ch] || ch).join('')) : '';
-          if (!inner) inner = MATH_FONTS[name] === 'jb-mr' || MATH_FONTS[name] === 'jb-mt' ? mathText(s.slice(g[0], g[1]), name) : sub(g).replace(/<\/?i>/g, '');
-          out += `<span class="${MATH_FONTS[name]}">${inner}</span>`;
-          i = g[2];
-          continue;
-        }
-      }
-      if (Object.hasOwn(ACCENT_MATH, name)) {
-        const g = arg(i);
-        if (g) { out += `${sub(g)}${ACCENT_MATH[name]}`; i = g[2]; continue; }
-      }
-      if (name === 'frac' || name === 'dfrac' || name === 'tfrac' || name === 'binom') {
-        const a = arg(i);
-        const b = a && arg(a[2]);
-        if (b) {
-          out += name === 'binom'
-            ? `(<span class="jb-frac"><span>${sub(a)}</span><span class="jb-nobar">${sub(b)}</span></span>)`
-            : `<span class="jb-frac"><span>${sub(a)}</span><span>${sub(b)}</span></span>`;
-          i = b[2];
-          continue;
-        }
-      }
-      if (name === 'sqrt') {
-        let idx = '';
-        if (s[i] === '[') { const c = matchingBrace(s, i); if (c > 0) { idx = `<sup>${mathRun(s, i + 1, c, depth + 1)}</sup>`; i = c + 1; } }
-        const g = arg(i);
-        if (g) { out += `${idx}√<span class="jb-sqrt">${sub(g)}</span>`; i = g[2]; continue; }
-      }
-      if (name === 'overbrace' || name === 'underbrace' || name === 'underline' || name === 'boxed' || name === 'pmb') {
-        const g = arg(i);
-        if (g) { out += `<span class="jb-${name === 'underline' ? 'under' : 'plain'}">${sub(g)}</span>`; i = g[2]; continue; }
-      }
-      out += `<span class="jb-tex">\\${escapeHtml(name)}</span>`;
-      continue;
-    }
-    if (c === '^' || c === '_') {
-      const g = arg(i + 1);
-      if (g) {
-        const tagName = c === '^' ? 'sup' : 'sub';
-        out += `<${tagName}>${sub(g)}</${tagName}>`;
-        i = g[2];
-        continue;
-      }
-      i++;
-      continue;
-    }
-    if (c === '{') {
-      const e = matchingBrace(s, i);
-      if (e > 0 && e < to) { out += mathRun(s, i + 1, e, depth + 1); i = e + 1; continue; }
-      i++;
-      continue;
-    }
-    if (c === '}' || c === '&') { i++; continue; }
-    if (c === "'") { out += '′'; i++; continue; }
-    if (c === '\n') { out += ' '; i++; continue; }
-    if (/[A-Za-z]/.test(c)) {
-      let j = i;
-      while (j < to && /[A-Za-z]/.test(s[j])) j++;
-      out += `<i>${s.slice(i, j)}</i>`;
-      i = j;
-      continue;
-    }
-    if (c === '-') { out += '−'; i++; continue; }
-    if (c === '*') { out += '∗'; i++; continue; }
-    // relations next to each other (`::=`, `:=`, `=:`, `<=`) are one operator, as TeX sets
-    // them: the characters as typed, with no space between them and relation spacing around
-    // (≔ for `:=` would be one glyph of another font beside a plain `:`). Colons alone stay
-    // plain (`f: A`).
-    if ('=<>:'.includes(c)) {
-      let j = i;
-      while (j < to && '=<>:'.includes(s[j])) j++;
-      const run = s.slice(i, j);
-      if (/[=<>]/.test(run)) {
-        out += `<span class="jb-op">${escapeHtml(run)}</span>`;
-        i = j;
-        continue;
-      }
-    }
-    if (c === '+') {
-      out += '<span class="jb-op">+</span>';
-      i++;
-      continue;
-    }
-    out += escapeHtml(c);
-    i++;
-  }
-  return out;
-}
-
-/** Upright text in maths (\text{…}, \mathrm{…}): as written, with its own maths, spaces kept. */
-function mathText(s, name) {
-  if (name === 'text' || name === 'textrm' || name === 'mbox' || name === 'textsf') {
-    return s.split(/(\$[^$]*\$)/).map((p) => (p.startsWith('$') && p.length > 1 ? mathRun(p, 1, p.length - 1, 1) : escapeHtml(p))).join('');
-  }
-  return mathRun(s, 0, s.length, 1).replace(/<\/?i>/g, '');
+    ? `<div class="jb-math jb-math-display" title="${tip}">${math}</div>`
+    : `<span class="jb-math" title="${tip}">${math}</span>`;
 }

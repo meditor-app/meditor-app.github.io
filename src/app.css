@@ -731,13 +731,49 @@ a.minor:hover { color: var(--accent); }
 .markdown-body .pl-mc { color: var(--warning); }
 .markdown-body .pl-md .pl-md, .markdown-body .pl-mi1 .pl-mi1 { background: none; }
 
-/* math and Mermaid, which only GitHub's renderer draws: their source, set apart */
-.markdown-body .math { font-family: var(--mono); color: var(--important); }
-.markdown-body .math-inline { font-size: 88%; padding: 0.1em 0.3em; border-radius: 5px; background: color-mix(in srgb, var(--important) 9%, transparent); }
-.markdown-body .math-display {
-  margin: 0 0 16px; padding: 10px 16px; text-align: center; white-space: pre-wrap; font-size: 90%;
-  border-radius: 6px; background: color-mix(in srgb, var(--important) 7%, transparent);
+/* maths (texmath.js): MathML, which the browser lays out, in LaTeX's own maths font, Latin
+   Modern Math (fonts/, under the GUST Font License). Its x-height is 0.431 em: sized so that
+   it matches the text's (1ex / 0.431), as TeX's maths matches Computer Modern, but no more
+   than 15 % larger than the text. In the text's colour. A display too wide scrolls. */
+@font-face {
+  font-family: 'Latin Modern Math';
+  src: url('fonts/latinmodern-math.woff2') format('woff2');
+  font-display: swap;
 }
+.markdown-body math { font-family: 'Latin Modern Math', math; font-size: min(1.15em, calc(1ex / 0.431)); }
+.markdown-body .math-display { margin: 0 0 16px; }
+.markdown-body .math-display, .markdown-body .jb-math-display { overflow-x: auto; overflow-y: hidden; padding: 0.1em 0; }
+.markdown-body math .tex-unknown { font: 0.75em var(--mono); color: var(--ink-soft); }
+.markdown-body math .tex-bf { font-family: var(--serif); font-weight: 700; }
+.markdown-body math .tex-it { font-family: var(--serif); font-style: italic; }
+.markdown-body math .tex-tt { font-family: var(--mono); font-size: 0.9em; }
+.markdown-body math .tex-sf { font-family: var(--sans); }
+.markdown-body math .tex-sc { font-family: var(--serif); font-variant: small-caps; }
+.markdown-body math .tex-overline { padding-top: 0.12em; border-top: 0.04em solid; }
+.markdown-body math .tex-underline { padding-bottom: 0.12em; border-bottom: 0.04em solid; }
+.markdown-body math .tex-boxed { padding: 0.25em 0.3em; border: 0.04em solid; }
+.markdown-body math :is(.tex-cancel, .tex-not) { background: linear-gradient(to top right, transparent calc(50% - 0.03em), currentColor calc(50% - 0.03em) calc(50% + 0.03em), transparent calc(50% + 0.03em)); }
+.markdown-body math .tex-bcancel { background: linear-gradient(to bottom right, transparent calc(50% - 0.03em), currentColor calc(50% - 0.03em) calc(50% + 0.03em), transparent calc(50% + 0.03em)); }
+.markdown-body math .tex-sout { background: linear-gradient(transparent calc(50% - 0.03em), currentColor calc(50% - 0.03em) calc(50% + 0.03em), transparent calc(50% + 0.03em)); }
+.markdown-body math .tex-xlabel { padding: 0 0.4em; }
+.markdown-body math .tex-accent { padding-bottom: 0.1em; }
+.markdown-body math .tex-vec { font-size: 0.55em; }
+/* tables: aligned columns (right, left, right … with 2em between the pairs), matrices (1em
+   between columns), cases (1em before the conditions); TeX's row spacing */
+.markdown-body math mtd { padding: 0.12em 0.5em; }
+/* (Chrome aligns a cell's maths only by the -webkit- values, Firefox by columnalign) */
+.markdown-body math mtd.tex-left { text-align: left; text-align: -webkit-left; }
+.markdown-body math mtd.tex-right { text-align: right; text-align: -webkit-right; }
+.markdown-body math mtd.tex-center { text-align: center; text-align: -webkit-center; }
+.markdown-body math :is(.tex-matrix, .tex-cases, .tex-aligned, .tex-gathered) > mtr > mtd:first-child { padding-left: 0; }
+.markdown-body math :is(.tex-matrix, .tex-cases, .tex-aligned, .tex-gathered) > mtr > mtd:last-child { padding-right: 0; }
+.markdown-body math :is(.tex-aligned, .tex-gathered) > mtr > mtd { padding-top: 0.2em; padding-bottom: 0.2em; }
+.markdown-body math .tex-aligned > mtr > mtd.tex-right { padding-right: 0; padding-left: 1em; }
+.markdown-body math .tex-aligned > mtr > mtd.tex-left { padding-left: 0; padding-right: 1em; }
+.markdown-body math .tex-cases > mtr > mtd { padding: 0.1em 0 0.1em 1em; }
+.markdown-body math .tex-small > mtr > mtd { padding: 0 0.2em; }
+
+/* Mermaid, which only GitHub's renderer draws: its source, set apart */
 .markdown-body .mermaid-source { margin: 0 0 16px; border-left: 3px solid var(--rule); }
 .markdown-body .mermaid-source pre { margin: 0; border-radius: 0 6px 6px 0; }
 .markdown-body .mermaid-note { margin: 0; padding: 4px 16px; font-size: 0.85em; color: var(--ink-soft); }
@@ -929,21 +965,8 @@ a.minor:hover { color: var(--accent); }
 .markdown-body .jb-latex { border-left: 3px solid var(--rule); }
 .markdown-body .jb-latex code { font-size: 0.85em; }
 .markdown-body .jb-cite { color: var(--link); }
-/* maths, drawn (the TeX in the tooltip) */
-.markdown-body .jb-math { font-family: var(--serif); white-space: nowrap; }
-.markdown-body .jb-math-display { display: block; margin: 0.3em 0 0.5em; text-align: center; white-space: normal; }
-.markdown-body .jb-math i, .markdown-body .jb-mi { font-style: italic; }
-.markdown-body .jb-mr { font-style: normal; }
-.markdown-body .jb-mb { font-weight: 700; }
-.markdown-body .jb-mt { font-family: var(--mono); font-size: 0.9em; }
-.markdown-body .jb-op { padding: 0 0.2em; }
-.markdown-body .jb-math sub, .markdown-body .jb-math sup { font-size: 0.7em; }
-.markdown-body .jb-frac { display: inline-flex; flex-direction: column; vertical-align: middle; text-align: center; font-size: 0.85em; line-height: 1.15; }
-.markdown-body .jb-frac > span + span { border-top: 1px solid currentColor; }
-.markdown-body .jb-frac > span.jb-nobar { border-top: 0; }
-.markdown-body .jb-sqrt { border-top: 1px solid currentColor; }
-.markdown-body .jb-under { text-decoration: underline; }
-.markdown-body .jb-math .jb-tex { font-size: 0.75em; }
+/* maths: MathML (the TeX in the tooltip), styled with the Markdown's, below */
+.markdown-body .jb-math-display { margin: 0.3em 0 0.5em; }
 /* footnotes: at the foot of the slide (or the end of the document) */
 .markdown-body .jb-fnref { font-size: 0.7em; line-height: 0; }
 .markdown-body .jb-fnref a, .markdown-body .jb-fn sup { color: inherit; text-decoration: none; }
@@ -1218,6 +1241,7 @@ a.minor:hover { color: var(--accent); }
   .previewscroll { overflow: visible; }
   .markdown-body { max-width: none; padding: 0; margin: 0; font-size: 11pt; }
   .markdown-body .anchor, .markdown-body .mermaid-note { display: none; }
+  .markdown-body .math-display, .markdown-body .jb-math-display { overflow: visible; }
   .markdown-body h1, .markdown-body h2, .markdown-body h3, .markdown-body h4, .markdown-body h5, .markdown-body h6 { break-after: avoid; break-inside: avoid; }
   .markdown-body pre, .markdown-body table, .markdown-body figure, .markdown-body img, .markdown-body blockquote,
   .markdown-body .alert, .markdown-body .markdown-alert, .markdown-body .mermaid-source, .markdown-body .math-display,

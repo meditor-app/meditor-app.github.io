@@ -97,10 +97,13 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   strikethrough, autolinks, footnotes, alerts (`> [!NOTE]`), front matter, emoji shortcodes
   (`:tada:`), syntax colours in code blocks (the languages above), and HTML (sanitised much
   like GitHub does).
-  Math (`$…$`, `$$…$$`, ```` ```math ````) and Mermaid diagrams are shown as their source, set
-  apart: GitHub draws them with scripts this page does not load. *GitHub (exact)* asks GitHub
-  to render it, which is exactly what github.com shows (math and diagrams included) but costs
-  one API request per pause in typing.
+  Math (`$…$`, `$$…$$`, ```` ```math ````) is typeset as close to LaTeX as a browser gets
+  without TeX: the TeX becomes MathML, which the browser lays out (stacked fractions,
+  radicals, limits under a sum in display, stretchy brackets, matrices, `aligned`), with
+  TeX's spacing, in LaTeX's own maths font (Latin Modern Math); its source is the tooltip.
+  Mermaid diagrams are shown as their source, set apart: GitHub draws them with a script this
+  page does not load. *GitHub (exact)* asks GitHub to render it, which is exactly what
+  github.com shows (math and diagrams included) but costs one API request per pause in typing.
 - **jimbeamer decks and documents** — Markdown for LaTeX Beamer slides, or (with
   `documentclass: article`, `report`, `book`, …) for a LaTeX document, written for
   [jimbeamer](https://github.com/ondrik/jimbeamer) (0.5) — are told by their name (`.jimd`),
@@ -115,7 +118,7 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   (`aspectratio: 16:9` or `169`) and type size its metadata asks for: the title page, the
   outline, section slides, frame titles, blocks and theorems, columns, notes, footnotes at
   the foot of the slide, the branch of `@if` / `@ifnot` the metadata selects (the other one
-  dimmed), maths drawn with Unicode, and the common LaTeX macros and environments (tables,
+  dimmed), maths typeset as Markdown's is, and the common LaTeX macros and environments (tables,
   lists, `align`). Everything is shown at once: `\pausex` and overlays (`@only<2->`) are
   marked where they are, not played. A document is one long page, white like paper, set as
   its class sets it: `\maketitle`'s block, the `@abstract`, the contents (`toc: true`),
@@ -330,6 +333,8 @@ same files are what GitHub Pages serves.
 | `src/highlight.js` | syntax colours for code, line by line, with GitHub's class names |
 | `src/mdsyntax.js` | the colours of the source panel: Markdown (and jimbeamer's), and code through `highlight.js` |
 | `src/jimbeamer.js` | a jimbeamer deck as slides, or a jimbeamer document as a page: frames or numbered sections, directives, footnotes, raw LaTeX and maths, approximated in HTML |
+| `src/texmath.js` | TeX maths → MathML (for Markdown's math and jimbeamer's): symbols, alphabets, scripts and limits, fractions, fences, environments, with TeX's spacing |
+| `src/fonts/` | Latin Modern Math, the maths font (see *Credits*) |
 | `src/filetypes.js` | which files are Markdown (a jimbeamer deck or document among them), other text (in which language) or not text |
 | `src/emoji.js` | the emoji shortcodes (`:tada:`) |
 | `src/github.js` | the REST API calls (files, trees, branches, commits, pull requests) |
@@ -353,6 +358,16 @@ same files are what GitHub Pages serves.
 | `src/app.css` | the look, shared with [quedit](https://quantum.fit.vut.cz/quedit/) |
 | `manifest.webmanifest`, `sw.js` | installing as an app, and starting offline |
 | `icons/` | the logo (`icon.svg`) and its PNG renderings for app icons |
+
+### Credits
+
+The maths font, `src/fonts/latinmodern-math.woff2`, is [Latin Modern
+Math](https://www.gust.org.pl/projects/e-foundry/lm-math) 1.959 by B. Jackowski, P. Strzelczyk
+and P. Pianowski (GUST e-foundry), under the GUST Font License
+(`src/fonts/GUST-FONT-LICENSE.txt`, an instance of the LaTeX Project Public License; its
+README beside it). It is TeX Live's `latinmodern-math.otf`, unchanged but repackaged as WOFF2
+(with fontTools: every glyph and table, the MATH table among them); the original is on
+[CTAN](https://ctan.org/pkg/lm-math).
 
 ### Deploying
 

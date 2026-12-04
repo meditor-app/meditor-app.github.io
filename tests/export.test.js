@@ -11,9 +11,13 @@ test('exportCss: the rendered page\'s rules from app.css, light colours, dark on
   const css = exportCss(appCss);
   // the rendered page, the slides, the colours and fonts they use
   for (const s of ['.markdown-body {', '.markdown-body pre {', '.markdown-body .pl-k', '.markdown-body .alert-note',
-    '.markdown-body .math-display', '.markdown-body .task-list-item-checkbox', '.markdown-body .jb-frame {', '.jb-deck.jb-ar-169 {']) {
+    '.markdown-body .math-display', '.markdown-body .task-list-item-checkbox', '.markdown-body .jb-frame {', '.jb-deck.jb-ar-169 {',
+    '.markdown-body math {', '.markdown-body math mtd.tex-left']) {
     assert.ok(css.includes(s), `missing ${s}`);
   }
+  // (not the maths font, which the page's policy would not load: the reader's own maths font)
+  assert.doesNotMatch(css, /@font-face|woff2/);
+  assert.match(css, /\.markdown-body math \{ font-family: 'Latin Modern Math', math;/);
   const roots = [...css.matchAll(/:root \{([^}]*)\}/g)].map((m) => m[1]);
   assert.equal(roots.length, 3, 'the light :root, the dark one, and the light one again for print');
   // printing, as the editor prints the rendered page: light, decks landscape, documents portrait

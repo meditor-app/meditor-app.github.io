@@ -136,6 +136,7 @@ const TYPES = {
   '.ico': 'image/x-icon',
   '.txt': 'text/plain; charset=utf-8',
   '.md': 'text/markdown; charset=utf-8',
+  '.woff2': 'font/woff2',
 };
 
 /** Serves `dir` as Pages would, at the root; every 4xx is kept in `missing`. */
@@ -554,6 +555,36 @@ async function main() {
     assert(r.checked === 1, `${r.checked} task boxes ticked, not 1`);
     await waitFor('the scratchpad to be stored', `(localStorage.getItem('meditor:scratch') || '').includes('Smoke heading')`);
   }, ['boot']); // (in the page boot opened)
+
+  // 3a ---------------------------------------------------------------
+  await check('maths: $…$ and $$…$$ are MathML, laid out by the browser in Latin Modern Math', async () => {
+    await typeInEditor('Inline $x_1^2 + \\frac{a}{b}$ and\n\n$$\n\\sum_{i=1}^{n} i = \\frac{n(n+1)}{2}\n$$\n', { replace: true });
+    await waitFor('the maths', `document.querySelectorAll('#preview math').length === 2`);
+    await evaluate(`document.fonts.load('16px "Latin Modern Math"')`);
+    const r = await waitFor('the maths laid out', `(() => {
+      const box = (el) => { const b = el.getBoundingClientRect(); return { w: b.width, h: b.height }; };
+      const [inline, block] = document.querySelectorAll('#preview math');
+      const r = {
+        inline: box(inline), block: box(block),
+        x: box(inline.querySelector('mi')),
+        frac: box(block.querySelector('mfrac')),
+        sum: box(block.querySelector('munderover')),
+        font: document.fonts.check('16px "Latin Modern Math"'),
+        family: getComputedStyle(inline).fontFamily,
+        namespace: inline.namespaceURI,
+      };
+      return r.font && r.inline.w > 0 ? r : null;
+    })()`);
+    assert(r.namespace === 'http://www.w3.org/1998/Math/MathML', `<math> is in ${r.namespace}`);
+    assert(r.inline.w > 0 && r.inline.h > 0 && r.block.w > 0 && r.block.h > 0, `maths of no size: ${JSON.stringify(r)}`);
+    // laid out as maths, not as text: a fraction stacks, a sum's limits go under and over it
+    assert(r.frac.h > 1.5 * r.x.h, `the fraction does not stack: ${JSON.stringify(r)}`);
+    assert(r.sum.h > 2 * r.x.h, `the sum's limits are not under and over it: ${JSON.stringify(r)}`);
+    assert(/Latin Modern Math/.test(r.family), `the maths font is ${r.family}`);
+    const font = loaded.find((l) => l.url === '/src/fonts/latinmodern-math.woff2');
+    assert(font && font.status === 200, `the maths font was not loaded: ${JSON.stringify(font)}`);
+    log(`    inline ${r.inline.w.toFixed(0)}×${r.inline.h.toFixed(0)}, display ${r.block.w.toFixed(0)}×${r.block.h.toFixed(0)} px`);
+  }, ['scratchpad']);
 
   // 3b ---------------------------------------------------------------
   await check('paste: a URL over selected words makes a link, formatted text becomes Markdown; Ctrl+Z undoes', async () => {

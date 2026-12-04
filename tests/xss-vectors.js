@@ -101,4 +101,47 @@ export const VECTORS = [
   '<div\n\nonclick=__xss()>x</div>',
   '<a\t<img src=x onerror=__xss()>',
   'a <!-- b <img src=x onerror=__xss()>',
+  // MathML: raw, it is dropped; the page's own (texmath.js, from $…$) escapes the TeX
+  '<math><maction actiontype="statusline" xlink:href="javascript:__xss()">x<mtext>y</mtext></maction></math>',
+  '<math href="javascript:__xss()"><mi>x</mi></math>',
+  '<math><mi href="javascript:__xss()">x</mi></math>',
+  '<math><semantics><annotation-xml encoding="text/html"><img src=x onerror=__xss()></annotation-xml></semantics></math>',
+  '<math><mi><mglyph><svg><mtext><style><img src=x onerror=__xss()></style></mtext></svg></mglyph></mi></math>',
+  '<math><malignmark><style><img src=x onerror=__xss()></style></malignmark></math>',
+  '<math><mtext><table><mglyph><svg><mtext><textarea><path id="</textarea><img src=x onerror=__xss()>">',
+  '$<img src=x onerror=__xss()>$',
+  '$\\text{<script>__xss()</script>}$',
+  '$x$ <math><mi xlink:href="javascript:__xss()">x</mi></math>',
+  '$$\n\\href{javascript:__xss()}{x} \\unicode{60}script\\unicode{62}__xss()\n$$',
+  '```math\n</math><img src=x onerror=__xss()>\n```',
+  '$\\begin{array}{l" onclick="__xss()} a \\end{array}$',
 ];
+
+// The MathML the page writes itself (texmath.js): its tags and attributes.
+export const MATHML_TAGS = new Set(('math mi mn mo mtext mspace mrow msub msup msubsup munder mover munderover mfrac msqrt '
+  + 'mroot mtable mtr mtd mphantom mpadded').split(' '));
+export const MATHML_ATTRS = new Set(('display lspace rspace stretchy largeop movablelimits fence symmetric minsize maxsize '
+  + 'mathvariant accent accentunder linethickness displaystyle scriptlevel columnalign class width height depth').split(' '));
+
+/**
+ * `html` without the maths the page wrote (a <math> opening an element of class math or
+ * jb-math, which texmath.js filled: nothing it holds came from the document unescaped), and
+ * what is wrong with those, by `problems` (what is wrong with HTML) and the sets above.
+ */
+export function withoutOwnMath(html) {
+  const wrong = [];
+  const rest = html.replace(/(<(?:span|div)\b[^>]*\bclass="(?:jb-)?math\b[^"]*"[^>]*>)(<math[ >][\s\S]*?<\/math>)/g, (_, open, math) => {
+    for (let i = math.indexOf('<'); i >= 0; i = math.indexOf('<', i + 1)) {
+      const m = math.slice(i).match(/^<\/?([a-z]+)((?:\s+[a-z-]+="[^"<>]*")*)\s*\/?>/);
+      if (!m) { wrong.push(`a stray < in maths: ${math.slice(i, i + 30)}`); continue; }
+      if (!MATHML_TAGS.has(m[1])) wrong.push(`tag <${m[1]}> in maths`);
+      for (const [, a, v] of m[2].matchAll(/\s([a-z-]+)="([^"]*)"/g)) {
+        if (!MATHML_ATTRS.has(a)) wrong.push(`attribute ${a} in maths`);
+        if (!/^[\w .-]*$/.test(v)) wrong.push(`${a}="${v}" in maths`);
+      }
+    }
+    return open;
+  });
+  return { rest, wrong };
+}
+
