@@ -23,7 +23,7 @@ import {
 import { lineDiff, merge3, findConflicts, theirsLabel, draftLabel } from './diff.js';
 import { findShortcut, shortcutText, commandHeld, quickOpenShortcut } from './find.js';
 import { isMarkdown, notTextKind, fileLanguage, newFilePath, MAX_TEXT_BYTES } from './filetypes.js';
-import { deckLabels, jimbeamerOutline } from './jimbeamer.js';
+import { jimbeamerOutline } from './jimbeamer.js';
 import { proposeChange } from './fork.js';
 import { referencedPaths, formatSize } from './images.js';
 import {
@@ -36,13 +36,13 @@ import {
 import {
   exportData, exportName, parseImport, planImport, planSummary, applyImport, MAX_FILE, IMAGE_TYPES,
 } from './transfer.js';
-import { brokenLinks, headingAnchors } from './linkassist.js';
 import { parseQuery, rankFiles, highlightHtml, outline, filterHeadings } from './quickopen.js';
 import { Backups, backupRef, backupPolicy, warningText } from './backup.js';
 import {
   LOCAL_TYPES, LOCAL_ACCEPT, localTitle, saveButton, changedOnDisk, launchPick, asHint, restoreRule,
   suggestedName, saveOptions, noSaveBackText,
 } from './localfile.js';
+import { scheduleLinkCheck, nextBrokenLink } from './ui/brokenlinks.js';
 import {
   $, IS_MAC, keyInfo, K, PIXEL, store, onDraftStored, drafts, state, narrow, phone, toast, status, busy,
   draftWarning, el,
@@ -875,88 +875,6 @@ function onKeyDown(e) {
       if (ta.selectionEnd === ta.value.length) ta.scrollTop = ta.scrollHeight;
     }
   }
-}
-
-// ---------------------------------------------------------------- broken links
-//
-// The relative links and images of a Markdown document that lead to no file of the branch,
-// and the '#anchors' to no heading of it, are counted in the status bar (linkassist.js); a
-// click there goes to the next one. Checked a moment after typing stops, not at every key.
-
-export const linkCheck = { timer: 0, doc: null, headings: null, broken: [] };
-
-function scheduleLinkCheck() {
-  clearTimeout(linkCheck.timer);
-  if (!isMdDoc()) {
-    linkCheck.doc = null;
-    linkCheck.broken = [];
-    showBrokenLinks();
-    return;
-  }
-  linkCheck.timer = setTimeout(runLinkCheck, src().value.length > 200000 ? 2500 : 700);
-}
-
-function runLinkCheck() {
-  clearTimeout(linkCheck.timer);
-  if (!isMdDoc()) return;
-  const text = src().value;
-  const loc = state.loc;
-  // only a whole tree tells that a file is not there
-  const entries = loc && state.tree && state.tree.ref === loc.ref && !state.tree.truncated ? state.tree.entries : null;
-  try {
-    const labels = isDeckDoc() ? deckLabels(text) : null;
-    linkCheck.broken = brokenLinks(text, loc?.path ?? null, entries, { known: new Set(state.pending.keys()), labels });
-    // (in a deck, the frames' labels are the anchors)
-    linkCheck.headings = labels ? [...labels].map((slug) => ({ slug, text: slug, level: 1, line: 0 })) : headingAnchors(text);
-    linkCheck.doc = docId();
-  } catch {
-    linkCheck.broken = [];
-    linkCheck.doc = null;
-  }
-  showBrokenLinks();
-  // the tree may still be on its way
-  if (loc && !state.tree) linkCheck.timer = setTimeout(runLinkCheck, 3000);
-}
-
-function showBrokenLinks() {
-  const b = $('brokenLinks');
-  const list = linkCheck.broken;
-  b.hidden = !list.length;
-  if (!list.length) return;
-  const n = list.length;
-  b.textContent = `${n} broken link${n > 1 ? 's' : ''}`;
-  const shown = list.slice(0, 8).map((l) => `line ${l.line + 1}: ${l.url}`).join('\n');
-  b.title = `Links and images that lead to no file of this branch, or to no heading of this file; click to go to the next.\n${shown}${n > 8 ? '\n…' : ''}`;
-}
-
-/** Selects the next broken link after the caret (from the top after the last one). */
-function nextBrokenLink() {
-  const list = linkCheck.broken;
-  if (!list.length) return;
-  const ta = src();
-  const text = ta.value;
-  const starts = [0];
-  for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) starts.push(i + 1);
-  // the URL on its line (the line's start if it is written otherwise there)
-  const where = (l) => {
-    const from = starts[l.line] ?? 0;
-    const end = l.line + 1 < starts.length ? starts[l.line + 1] - 1 : text.length;
-    const p = text.slice(from, end).indexOf(l.url);
-    return p < 0 ? { start: from, end: from } : { start: from + p, end: from + p + l.url.length };
-  };
-  const at = list.map((l) => ({ l, ...where(l) })).sort((x, y) => x.start - y.start);
-  const c = ta.selectionStart;
-  // after the caret, or at it unless it is the one already selected
-  const hit = at.find((x) => x.start > c || (x.start === c && ta.selectionEnd === c)) || at[0];
-  const pick = hit.l;
-  if (state.view === 'preview') setView(phone.matches ? 'edit' : 'split');
-  ta.focus();
-  ta.setSelectionRange(hit.start, hit.end);
-  const top = measureLines()[pick.line] ?? 0;
-  if (top < ta.scrollTop + 4 || top > ta.scrollTop + ta.clientHeight - 30) ta.scrollTop = Math.max(0, top - ta.clientHeight / 3);
-  updateStats();
-  const k = at.indexOf(hit) + 1;
-  status(`Broken link ${k} of ${list.length}, line ${pick.line + 1}: ${pick.why === 'anchor' ? `no heading here has the anchor of “${pick.url}”` : `no file “${pick.url}” in this branch`}.`, 'warn');
 }
 
 // ---------------------------------------------------------------- draft history and the bin
