@@ -19,9 +19,7 @@ import { isMarkdown, notTextKind, newFilePath, MAX_TEXT_BYTES } from './filetype
 import { jimbeamerOutline } from './jimbeamer.js';
 import { proposeChange } from './fork.js';
 import { referencedPaths, formatSize } from './images.js';
-import {
-  newFileText, listDrafts, commitRows, commitMessage, baseProblem, commitList, shouldAskPersist,
-} from './drafts.js';
+import { newFileText, listDrafts, commitRows, commitMessage, baseProblem, commitList } from './drafts.js';
 import { loadLocation, latest, NotTextError } from './nav.js';
 import {
   shouldKeepVersion, pruneVersions, moveVersions, pruneBin, newestFirst, describeKey, textSize, KEEP_VERSIONS,
@@ -51,6 +49,7 @@ import {
 import { find, openFind, step, initFind } from './ui/findbar.js';
 import { hl, drawSource, fitHl, scrollHl } from './ui/highlighting.js';
 import { IDB, lifecycle, closeIdb, idbDo } from './ui/idb.js';
+import { saveDraftNow, showKeepState, askKeep, onStorage } from './ui/keepdrafts.js';
 import { menuFor, openMenu, closeMenu, onMenuKey } from './ui/menus.js';
 import {
   imageId, imagesOf, forgetImages, clearPending, pendingEntry, loadPending, imagesToCommit, onPaste,
@@ -359,7 +358,7 @@ export function notTextReason(path, size, found) {
   return '';
 }
 
-function when(t) {
+export function when(t) {
   if (!t) return 'earlier';
   const d = new Date(t);
   return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : d.toLocaleString();
@@ -387,7 +386,7 @@ function discardDraft() {
   draftWarning();
 }
 
-function showBanner(text, actions = [], kind = '') {
+export function showBanner(text, actions = [], kind = '') {
   const b = $('banner');
   b.dataset.kind = kind; // 'restored': a banner that asks nothing, which another may replace
   b.replaceChildren();
@@ -406,7 +405,7 @@ function showBanner(text, actions = [], kind = '') {
   b.hidden = false;
 }
 
-function hideBanner() {
+export function hideBanner() {
   $('banner').hidden = true;
   active.merging = null;
 }
@@ -455,114 +454,6 @@ function showDocKind() {
   drawSource(); // a rename may have changed the language
 }
 
-/** Stores the text as a draft, if the user changed it in this tab (see drafts.js). */
-export function saveDraftNow() {
-  clearTimeout(draftTimer);
-  // the tree marks files with a draft: rebuilt only when that changes (it is costly, and
-  // reopens directories the user closed)
-  const key = drafts.key;
-  const prev = key && store.get(key);
-  const had = state.loc && prev !== null;
-  const saved = drafts.save(src().value);
-  if (state.loc && had !== (store.get(drafts.key) !== null)) {
-    renderTree();
-    if (!had) suggestBackup();
-  }
-  draftWarning();
-  // what was stored before may be kept as an earlier version (see "draft history")
-  if (saved.ok && saved.action !== 'keep') versionBeforeSave(key, asStored(prev));
-  if (saved.action === 'set' && saved.ok) keepStorage();
-  // the scratchpad's file: the draft it is restored from (see "local files")
-  if (saved.action === 'set' && saved.ok && key === K.scratch) keptDraftAt(drafts.seen);
-}
-
-// ---------------------------------------------------------------- keeping drafts
-//
-// Unless asked to keep it, a browser may clear the site's storage, drafts and all, when it runs
-// short of room. It is asked once there is a draft (or a pasted image) to keep, not on a bare
-// visit, and after a refusal not again for a week (drafts.js shouldAskPersist). The account
-// dialog says which it is.
-
-const installedApp = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-let keepAsked = false; // (once per visit at most)
-
-export async function keepStorage() {
-  const s = navigator.storage;
-  if (keepAsked || !s?.persist || !s.persisted) return;
-  keepAsked = true;
-  try {
-    if (await s.persisted()) return;
-    const now = Date.now();
-    if (!shouldAskPersist({ last: store.get(K.persist), now, installed: installedApp() })) return;
-    store.set(K.persist, { at: now, app: installedApp() });
-    await s.persist();
-  } catch { /* not offered here: the drafts are kept as the browser sees fit */ }
-}
-
-/** The account dialog's line on the drafts: whether the browser may clear them. */
-async function showKeepState() {
-  const line = $('keepState');
-  const ask = $('keepAsk');
-  const s = navigator.storage;
-  let kept = null;
-  let used = '';
-  try {
-    if (s?.persisted) kept = await s.persisted();
-    const est = s?.estimate ? await s.estimate() : null;
-    if (est?.usage) used = ` They take ${formatSize(est.usage)} here.`;
-  } catch { /* unknown */ }
-  line.className = `help keepstate${kept ? ' kept' : ''}`;
-  line.textContent = kept === true
-    ? `Kept until you commit them: this browser will not clear them to make room.${used}`
-    : kept === false
-      ? `Kept until you commit them, but this browser may clear them if it runs short of space (Safari also after weeks unused). Commit what matters, or ask it to keep them.${used}`
-      : `Kept until you commit them, as long as this browser keeps the site's data.${used}`;
-  line.title = 'Drafts, the scratchpad and pasted images live in this browser\'s storage for this site. Browsers clear it when space runs out, unless the site is allowed to keep it ("persistent storage").';
-  ask.hidden = kept !== false;
-}
-
-async function askKeep() {
-  const s = navigator.storage;
-  let ok = false;
-  try { ok = await s.persist(); } catch { /* refused */ }
-  store.set(K.persist, { at: Date.now(), app: installedApp() });
-  await showKeepState();
-  if (!ok) toast('The browser did not agree to keep them (Chrome decides by how much you use the site; installing meditor as an app helps).', 8000);
-}
-
-/** Another tab stored a draft: show it in the file list, and offer it if it is of this document. */
-function onStorage(e) {
-  if (e.key?.startsWith('meditor:backup')) showBackupStatus(); // another tab backed up, or turned it on or off
-  if (e.key === K.local) {
-    // another tab opened a file into the scratchpad, saved it as one, or let go of it
-    const id = (v) => { try { return asHint(JSON.parse(v))?.id ?? null; } catch { return null; } };
-    if (id(e.oldValue) !== id(e.newValue)) syncLocal(true);
-    return;
-  }
-  if (e.key?.startsWith(K.draft)) backups.changedKey(e.key);
-  if (!e.key || (e.key !== K.scratch && !e.key.startsWith(K.draft))) return;
-  if (e.key.startsWith(K.draft) && (e.oldValue === null) !== (e.newValue === null)) renderTree();
-  let v = null;
-  try { v = e.newValue === null ? null : JSON.parse(e.newValue); } catch { return; }
-  const d = drafts.incoming(e.key, v, src().value);
-  if (!d) return;
-  // made on another version of the file: taking it, then committing, would undo a change
-  const stale = d.stale ? `, made on another version of it than the one open here (it has changed on GitHub)` : '';
-  showBanner(`Another tab or window saved changes to ${state.loc ? 'this file' : 'the scratchpad'} at ${when(d.at)}${stale}.`, [
-    ['show them', () => {
-      keepVersion(docId(), src().value, 'before another tab’s changes took its place');
-      setText(d.text);
-      drafts.take(d);
-      hideBanner();
-      draftWarning();
-      // the scratchpad's file: this tab's text is its draft now; or it may take the file now
-      if (!state.loc && local) keptDraftAt(d.at || 0);
-      else if (!state.loc) syncLocal(true);
-    }],
-    ['keep mine', () => { drafts.keepMine(d); hideBanner(); saveDraftNow(); }],
-  ]);
-}
-
 export function updateCommitButton() {
   const b = $('commit');
   const loc = state.loc;
@@ -593,7 +484,7 @@ export const canFork = () => !!state.user && !!state.repo && !state.repo.canPush
 // back in the editor (undoably), and the bin, across files.
 
 /** A stored draft as {text, sha, at}: the scratchpad was a bare string once. */
-const asStored = (v) => (typeof v === 'string' ? { text: v, at: 0 } : v && typeof v.text === 'string' ? v : null);
+export const asStored = (v) => (typeof v === 'string' ? { text: v, at: 0 } : v && typeof v.text === 'string' ? v : null);
 
 const versionsOf = (key) => idbDo('readonly', (s) => s.index('key').getAll(key), IDB.versions)
   .then((l) => l.sort(newestFirst)).catch(() => []);
@@ -634,7 +525,7 @@ async function addVersion(key, text, at, why = '') {
 }
 
 /** A save replaced the stored draft `prev` of `key`: it is kept as a version, if it is time. */
-function versionBeforeSave(key, prev) {
+export function versionBeforeSave(key, prev) {
   if (!prev) return;
   queueVersion(async () => {
     const now = Date.now();
@@ -643,7 +534,7 @@ function versionBeforeSave(key, prev) {
 }
 
 /** The text `text` of the document `key` is about to be replaced at once (a merge, a restore): keep it. */
-function keepVersion(key, text, why) {
+export function keepVersion(key, text, why) {
   if (key === K.scratch && text === WELCOME) return versioning;
   return queueVersion(() => addVersion(key, text, Date.now(), why));
 }
@@ -1003,7 +894,7 @@ function draftPaths() {
   return out;
 }
 
-function renderTree() {
+export function renderTree() {
   renderRecent();
   const repo = state.repo;
   $('filesEmpty').hidden = !!repo;
@@ -2191,7 +2082,7 @@ function nextConflict() {
 // is written where). Another device with backups of the repository turned on offers a newer
 // draft of the file it opens, to take or to merge, and lists the other devices' drafts.
 
-const backups = new Backups({
+export const backups = new Backups({
   store,
   keys: () => {
     const out = [];
@@ -2232,7 +2123,7 @@ function backupLineFor(repo) {
   return [`${warning}! · ${text}`, `${title} ${warningText(warning)}`, 'bad']; // (first: the line may be cut)
 }
 
-function showBackupStatus() {
+export function showBackupStatus() {
   const b = $('backupBtn');
   b.hidden = !canBackUp();
   if (b.hidden) return;
@@ -2244,7 +2135,7 @@ function showBackupStatus() {
 }
 
 /** The first draft of a repository that could be backed up: say once that it is only here. */
-function suggestBackup() {
+export function suggestBackup() {
   const repo = state.repo;
   // (never for a repository others can read: one click would publish the drafts)
   if (!canBackUp() || !backupPolicy(repo).suggest || backups.isOn(repo.full) || backups.asked(repo.full) || !$('banner').hidden) return;
@@ -2884,7 +2775,7 @@ function keepKnown(l) {
 }
 
 /** A tab with the file stored the scratchpad's draft of time `at`: the hint says so. */
-function keptDraftAt(at) {
+export function keptDraftAt(at) {
   const h = keptHint();
   if (local && h?.id === local.id && h.at !== at) store.set(K.local, { ...h, at });
 }
@@ -2905,7 +2796,7 @@ function forgetKept(hint, record) {
  * if the scratchpad is still its (see above), or lets go of its own, if another tab took the
  * scratchpad. `otherTab`: it comes of what another tab did (and is said so).
  */
-async function syncLocal(otherTab = false) {
+export async function syncLocal(otherTab = false) {
   if (state.loc) return;
   const hint = keptHint();
   // (this tab's own; or one this tab could not keep, which no other tab knows of)
