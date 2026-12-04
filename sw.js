@@ -15,6 +15,7 @@ const SHELL = [
   'src/ui/brokenlinks.js',
   'src/ui/context.js',
   'src/ui/document.js',
+  'src/ui/draftexport.js',
   'src/ui/drafthistory.js',
   'src/ui/editor.js',
   'src/ui/findbar.js',
