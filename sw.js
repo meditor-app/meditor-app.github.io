@@ -17,6 +17,8 @@ const SHELL = [
   'src/ui/highlighting.js',
   'src/ui/idb.js',
   'src/ui/paste.js',
+  'src/ui/preview.js',
+  'src/ui/previewevents.js',
   'src/ui/scrollsync.js',
   'src/markdown.js',
   'src/highlight.js',
