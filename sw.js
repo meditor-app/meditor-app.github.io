@@ -38,6 +38,8 @@ const SHELL = [
   'src/htmlmd.js',
   'src/table.js',
   'src/export.js',
+  'src/texmath.js',
+  'src/fonts/latinmodern-math.woff2',
   'icons/icon.svg',
   'icons/icon-192.png',
 ];

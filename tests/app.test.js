@@ -1,13 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 
 const root = new URL('../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, root), 'utf8');
 
 test('the service worker keeps every module and stylesheet the page loads', () => {
   const sw = read('sw.js');
-  for (const f of readdirSync(new URL('src/', root))) {
+  for (const f of readdirSync(new URL('src/', root), { recursive: true })) {
+    // (the fonts' licences are not the page's)
+    if (statSync(new URL(`src/${f}`, root)).isDirectory() || f.endsWith('.txt')) continue;
     assert.ok(sw.includes(`'src/${f}'`), `sw.js SHELL is missing src/${f}`);
   }
 });
