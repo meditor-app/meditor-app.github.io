@@ -300,6 +300,11 @@ time it is among the apps for Markdown files (`chrome://web-app-internals` shows
 update). Reinstalling it does the same at once. Safari and Firefox do not let web apps
 open files from the system; there, use *open a local file*.
 
+Saving back to a file, and *save as…*, need the browser's File System Access API: Chrome
+and Edge have it; Safari and Firefox do not, and **Brave** has it switched off. In Brave,
+enable `brave://flags/#file-system-access-api` and relaunch it. Without it a file still
+opens, but Ctrl+S downloads a copy (meditor says so).
+
 ## Signing in
 
 **Sign in with GitHub** (top right) goes through meditor's GitHub App: GitHub asks you to
