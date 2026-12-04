@@ -86,9 +86,6 @@
         <div class="repoline">
           <a id="repoName" class="reponame" target="_blank" rel="noopener"></a>
           <span id="repoBadge" class="badge" hidden></span>
-          <span class="spacer"></span>
-          <!-- drafts kept in this browser only, or backed up to GitHub (ui.js, "backups") -->
-          <button id="backupBtn" type="button" class="backupstate" hidden>drafts</button>
         </div>
         <label class="branch" id="branchBox" hidden>branch
           <select id="branch" title="branch"></select>
@@ -184,6 +181,8 @@
     <span id="status" class="status" role="status"></span>
     <span class="spacer"></span>
     <button id="brokenLinks" type="button" class="brokenlinks" hidden>broken links</button>
+    <!-- the open repository's drafts: kept in this browser only, or backed up to GitHub (ui.js, "backups") -->
+    <button id="backupBtn" type="button" class="backupstate" hidden>drafts</button>
     <span id="stats" class="stats"></span>
     <!-- the commit the site was deployed from: stamped by pages.yml, shown by ui.js -->
     <a id="build" class="build" data-sha="__MEDITOR_COMMIT__" data-date="__MEDITOR_DATE__" target="_blank" rel="noopener"></a>
