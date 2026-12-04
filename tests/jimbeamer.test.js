@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { renderDeck, parseMeta, deckLabels, asBool, aspectRatio, babelLanguage, highlightLevels, documentClass, jimbeamerOutline } from '../src/jimbeamer.js';
 import { isDeck, looksLikeDeck, isMarkdown, fileLanguage } from '../src/filetypes.js';
 import { brokenLinks } from '../src/linkassist.js';
-import { VECTORS } from './xss-vectors.js';
+import { VECTORS, withoutOwnMath } from './xss-vectors.js';
 import { assertLinear } from './timing.js';
 
 // Small decks, one construct (or a few) each; the shapes are those of jimbeamer's README and
@@ -153,7 +153,7 @@ test('the title page, the outline, the slides\' shape and type', () => {
   const s = slides(html);
   assert.match(s[0].cls, /jb-titlepage/);
   assert.match(s[0].body, /<div class="jb-title">Lecture 7<br>The Rules<\/div>/);
-  assert.match(s[0].body, /<strong>bold<\/strong> <span class="jb-math"[^>]*><i>x<\/i><sub>1<\/sub><\/span>/);
+  assert.match(s[0].body, /<strong>bold<\/strong> <span class="jb-math"[^>]*><math><msub><mi>x<\/mi><mn>1<\/mn><\/msub><\/math><\/span>/);
   assert.match(s[0].body, /<div class="jb-author"><span>A<\/span><span>B<\/span><\/div>/);
   assert.match(s[0].body, /jb-infolines/);
   assert.equal(s[1].title, 'Outline');
@@ -315,11 +315,12 @@ test('raw LaTeX: macros, maths in four spellings, environments; what is not know
     '\\begin{align} $x$ \\end{align}',
     '```',
   ].join('\n'));
-  assert.match(html, /<span class="jb-math" title="\$p \\land \\lnot q\$"><i>p<\/i> ∧ ¬ <i>q<\/i><\/span>/);
-  assert.match(html, /<span class="jb-math" title="\$x_1\$"><i>x<\/i><sub>1<\/sub><\/span>/);
-  assert.match(html, /<div class="jb-math jb-math-display" title="y\^2"><i>y<\/i><sup>2<\/sup><\/div>/);
-  assert.match(html, /title="\$a \*b\* c\$"><i>a<\/i> ∗<i>b<\/i>∗ <i>c<\/i>/);
-  assert.match(html, /<div data-line="2" class="jb-math jb-math-display" title="\\frac\{n\}\{2\} \\leq \\alpha"><span class="jb-frac"><span><i>n<\/i><\/span><span>2<\/span><\/span> ≤ α<\/div>/);
+  // maths is MathML (texmath.js), its TeX in the tooltip
+  assert.match(html, /<span class="jb-math" title="\$p \\land \\lnot q\$"><math><mi>p<\/mi><mo [^>]*>∧<\/mo><mi>¬<\/mi><mi>q<\/mi><\/math><\/span>/);
+  assert.match(html, /<span class="jb-math" title="\$x_1\$"><math><msub><mi>x<\/mi><mn>1<\/mn><\/msub><\/math><\/span>/);
+  assert.match(html, /<div class="jb-math jb-math-display" title="y\^2"><math display="block"><msup><mi>y<\/mi><mn>2<\/mn><\/msup><\/math><\/div>/);
+  assert.match(html, /title="\$a \*b\* c\$"><math><mi>a<\/mi><mo [^>]*>∗<\/mo><mi>b<\/mi><mo [^>]*>∗<\/mo><mi>c<\/mi>/);
+  assert.match(html, /<div data-line="2" class="jb-math jb-math-display" title="\\frac\{n\}\{2\} \\leq \\alpha"><math display="block"><mfrac><mi>n<\/mi><mn>2<\/mn><\/mfrac><mo [^>]*>≤<\/mo><mi>α<\/mi><\/math><\/div>/);
   assert.match(html, /<strong>bold<\/strong>/);
   assert.match(html, /<em>it<\/em>/);
   assert.match(html, /<span class="jb-alert">red<\/span>/);
@@ -328,9 +329,9 @@ test('raw LaTeX: macros, maths in four spellings, environments; what is not know
   assert.match(html, /<a href="https:\/\/e.example">https:\/\/e.example<\/a>/);
   assert.match(html, /<a href="https:\/\/e.example">there<\/a>/);
   assert.match(html, /<code class="jb-tex" title="LaTeX this page does not draw">\\foo\{bar\}<\/code>\[baz\] … LaTeX Strejček naïve % 100/);
-  assert.match(html, /<div data-line="7" class="jb-math jb-math-display" title="\\begin\{align\}/);
-  assert.match(html, /<table data-line="12" class="jb-table"><tbody><tr><td><span class="jb-math"[^>]*><i>a<\/i><sub>1<\/sub><\/span><\/td><td><code class="jb-tt">b<\/code><\/td><\/tr><tr><td colspan="2">wide<\/td><\/tr><\/tbody><\/table>/);
-  assert.match(html, /<ul data-line="18" class="jb-list"><li>one<\/li><li class="jb-labelled"><span class="jb-itemlabel"><span class="jb-math"[^>]*>⋆<\/span><\/span> two<\/li><\/ul>/);
+  assert.match(html, /<div data-line="7" class="jb-math jb-math-display" title="\\begin\{align\}[^"]*"><math display="block"><mtable class="tex-aligned" displaystyle="true"><mtr><mtd [^>]*><mi>x<\/mi><\/mtd><mtd [^>]*><mo [^>]*>=<\/mo><mi>y<\/mi><\/mtd><\/mtr><mtr><mtd [^>]*><mi>z<\/mi><\/mtd><mtd [^>]*><mo [^>]*>≠<\/mo><mi>w<\/mi><\/mtd><\/mtr><\/mtable><\/math><\/div>/);
+  assert.match(html, /<table data-line="12" class="jb-table"><tbody><tr><td><span class="jb-math"[^>]*><math><msub><mi>a<\/mi><mn>1<\/mn><\/msub><\/math><\/span><\/td><td><code class="jb-tt">b<\/code><\/td><\/tr><tr><td colspan="2">wide<\/td><\/tr><\/tbody><\/table>/);
+  assert.match(html, /<ul data-line="18" class="jb-list"><li>one<\/li><li class="jb-labelled"><span class="jb-itemlabel"><span class="jb-math"[^>]*><math><mo [^>]*>⋆<\/mo><\/math><\/span><\/span> two<\/li><\/ul>/);
   assert.match(html, /<pre data-line="23" class="jb-verbatim"><code># not a heading<\/code><\/pre>/);
   assert.match(html, /<pre data-line="27" class="jb-latex"[^>]*><code><span class="pl-k">\\begin<\/span>\{tikzpicture\}/);
   // in a fence it is code
@@ -388,7 +389,7 @@ test('jimbeamer\'s README example and its test deck render without leaking place
   const html = renderDeck(readme);
   const s = slides(html);
   assert.deepEqual(s.map((x) => x.title ?? '-'), ['-', 'Outline', 'The rules']);
-  assert.match(s[2].body, /<i>n<\/i> ≤ 3/);
+  assert.match(s[2].body, /<mi>n<\/mi><mo [^>]*>≤<\/mo><mn>3<\/mn>/);
   assert.match(s[2].body, /Theorem \(Murphy’s law\)/);
   assert.doesNotMatch(html, /[\uE000\uE001]|@theorem|@end/);
 });
@@ -792,8 +793,9 @@ test('neutralised: every XSS vector in every place a deck takes text', () => {
   const failures = [];
   for (const v of VECTORS) {
     for (let p = 0; p < PLACES.length; p++) {
-      const html = renderDeck(PLACES[p](v));
-      const bad = problems(html);
+      // (the maths texmath.js writes is checked on its own: raw MathML is not allowed)
+      const { rest, wrong } = withoutOwnMath(renderDeck(PLACES[p](v)));
+      const bad = [...problems(rest), ...wrong];
       if (bad.length) failures.push(`${JSON.stringify(v).slice(0, 60)} at ${p}: ${bad.join(', ')}`);
     }
   }
@@ -833,14 +835,16 @@ test('linear time: a long deck, and inputs built to make a careless scanner quad
   assertLinear('a long document', (n) => { const s = doc(n); return [() => renderDeck(s), s]; }, { n: 500, fast: 100 });
 });
 
-test('maths: relations side by side (::=, :=, <=) are one operator, as typed; a colon alone stays plain', () => {
+test('maths: relations side by side (::=, :=, <=) are one operator, as typed, spaced as a relation', () => {
   const html = renderDeck(['# G', '$e ::= x \\mid y$, $a := b$, $a =: b$, $p <= q$, $f: A$, $x+y=z$, $a \\coloneqq b$'].join('\n'));
-  assert.match(html, /<i>e<\/i> <span class="jb-op">::=<\/span> <i>x<\/i>/);
-  assert.match(html, /<span class="jb-op">:=<\/span> <i>b<\/i>/);
-  assert.match(html, /<span class="jb-op">=:<\/span>/);
-  assert.match(html, /<span class="jb-op">&lt;=<\/span>/);
-  assert.match(html, /<i>f<\/i>: <i>A<\/i>/);
-  assert.match(html, /<i>x<\/i><span class="jb-op">\+<\/span><i>y<\/i><span class="jb-op">=<\/span><i>z<\/i>/);
-  assert.match(html, /<i>a<\/i> ≔ <i>b<\/i>/); // spelt out, it is the one glyph
-  assert.doesNotMatch(html.replace(/<i>a<\/i> ≔/, ''), /≔/);
+  const rel = (op) => `<mo lspace="0.2778em" rspace="0.2778em">${op}</mo>`;
+  assert.ok(html.includes(`<mi>e</mi>${rel('::=')}<mi>x</mi>`));
+  assert.ok(html.includes(`<mi>a</mi>${rel(':=')}<mi>b</mi>`));
+  assert.ok(html.includes(rel('=:')));
+  assert.ok(html.includes(rel('&lt;=')));
+  // a colon alone is a relation too, as in TeX ($f\colon A$ is the punctuation)
+  assert.ok(html.includes(`<mi>f</mi>${rel(':')}<mi>A</mi>`));
+  assert.ok(html.includes('<mi>x</mi><mo lspace="0.2222em" rspace="0.2222em">+</mo><mi>y</mi><mo lspace="0.2778em" rspace="0.2778em">=</mo><mi>z</mi>'));
+  assert.ok(html.includes(`<mi>a</mi>${rel('≔')}<mi>b</mi>`)); // spelt out, it is the one glyph
+  assert.equal(html.match(/≔/g).length, 1);
 });

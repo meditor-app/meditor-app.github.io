@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { renderMarkdown, sanitizeHtml, slugify, isExternalLink } from '../src/markdown.js';
+import { renderMarkdown, sanitizeHtml, slugify, isExternalLink, escapeHtml } from '../src/markdown.js';
+import { texToMathML } from '../src/texmath.js';
 import { toggleTask } from '../src/edit.js';
 import { assertLinear } from './timing.js';
 
@@ -140,9 +141,11 @@ test('a 5,000-line code block renders quickly', () => {
 });
 
 test('inline math follows GitHub\'s rules for what counts as a delimiter', () => {
-  const m = (tex) => `<span class="math math-inline">${tex}</span>`;
+  // set as MathML (texmath.js), the TeX in the tooltip
+  const m = (tex) => `<span class="math math-inline" title="$${escapeHtml(tex)}$">${texToMathML(tex)}</span>`;
   assert.equal(md('Euler: $e^{i\\pi} + 1 = 0$.'), `<p>Euler: ${m('e^{i\\pi} + 1 = 0')}.</p>`);
-  assert.equal(md('$$a$$ and $`b < c`$'), `<p>${m('a')} and ${m('b &lt; c')}</p>`);
+  assert.match(md('Euler: $e^{i\\pi} + 1 = 0$.'), /<math><msup><mi>e<\/mi><mrow><mi>i<\/mi><mi>π<\/mi><\/mrow><\/msup><mo [^>]*>\+<\/mo><mn>1<\/mn><mo [^>]*>=<\/mo><mn>0<\/mn><\/math>/);
+  assert.equal(md('$$a$$ and $`b < c`$'), `<p>${m('a')} and ${m('b < c')}</p>`);
   assert.equal(md('$`a\\$b`$'), `<p>${m('a\\$b')}</p>`);
   // what stays prose
   assert.equal(md('It costs $5 and $10.'), '<p>It costs $5 and $10.</p>');
@@ -150,18 +153,21 @@ test('inline math follows GitHub\'s rules for what counts as a delimiter', () =>
   assert.equal(md('\\$a$ and $b\\$c$'), '<p>$a$ and $b$c$</p>');
   assert.equal(md('`$a$`'), '<p><code>$a$</code></p>');
   // the TeX is kept as written: no emphasis, no entities, no emoji
-  assert.equal(md('$a_1 *b* c_2 :tada: &amp;$'), `<p>${m('a_1 *b* c_2 :tada: &amp;amp;')}</p>`);
+  assert.equal(md('$a_1 *b* c_2 :tada: &amp;$'), `<p>${m('a_1 *b* c_2 :tada: &amp;')}</p>`);
   assert.equal(md('*$x$*'), `<p><em>${m('x')}</em></p>`);
 });
 
 test('display math: $$ blocks and math fences, set apart', () => {
-  assert.equal(md('$$\n\\sum_i x_i < 1\n$$'), '<div class="math math-display">\\sum_i x_i &lt; 1</div>');
-  assert.equal(md('```math\na^2 + b^2\n```'), '<div class="math math-display">a^2 + b^2</div>');
-  assert.equal(md('$$\na\nb$$\n\nnext'), '<div class="math math-display">a\nb</div>\n<p>next</p>');
-  assert.equal(md('> $$\n> x\n> $$'), '<blockquote>\n<div class="math math-display">x</div>\n</blockquote>');
+  const d = (tex, at = '') => `<div class="math math-display"${at} title="${escapeHtml(tex)}">${texToMathML(tex, { display: true })}</div>`;
+  assert.equal(md('$$\n\\sum_i x_i < 1\n$$'), d('\\sum_i x_i < 1'));
+  // the limits of a sum under it, in display
+  assert.match(md('$$\n\\sum_i x_i < 1\n$$'), /<math display="block"><munder><mo [^>]*largeop="true"[^>]*>∑<\/mo><mi>i<\/mi><\/munder>/);
+  assert.equal(md('```math\na^2 + b^2\n```'), d('a^2 + b^2'));
+  assert.equal(md('$$\na\nb$$\n\nnext'), `${d('a\nb')}\n<p>next</p>`);
+  assert.equal(md('> $$\n> x\n> $$'), `<blockquote>\n${d('x')}\n</blockquote>`);
   // unclosed, or broken by a blank line: a paragraph, as on GitHub
   assert.equal(md('$$\nx\n\ny'), '<p>$$\nx</p>\n<p>y</p>');
-  assert.match(renderMarkdown('$$\nx\n$$\n\ntext'), /^<div class="math math-display" data-line="0">x<\/div>\n<p data-line="4">/);
+  assert.match(renderMarkdown('$$\nx\n$$\n\ntext'), /^<div class="math math-display" data-line="0" title="x"><math display="block"><mi>x<\/mi><\/math><\/div>\n<p data-line="4">/);
 });
 
 test('Mermaid diagrams show their source and point to GitHub\'s renderer', () => {
