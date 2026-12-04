@@ -149,19 +149,21 @@ test('frames: headings, breaks, a slide\'s own block, setext; sections; content 
 test('the title page, the outline, the slides\' shape and type', () => {
   const deck = "---\ntitle: 'Lecture 7\\\\The Rules'\nsubtitle: '**bold** $x_1$'\nauthor: [A, B]\ndate: today\ntoc: true\naspectratio: 169\nfontsize: 10pt\ntheme: Madrid\n---\n# Intro {.section}\n# F\nx\n# Sub {.subsection}\n";
   const html = renderDeck(deck);
-  assert.match(html, /<div class="jb-deck jb-ar-169 jb-fs-10 jb-bar" data-jb-ratio="1.7778">/);
+  assert.match(html, /<div class="jb-deck jb-ar-169 jb-fs-10 jb-bar jb-theme-madrid" data-jb-ratio="1.7778">/);
   const s = slides(html);
   assert.match(s[0].cls, /jb-titlepage/);
   assert.match(s[0].body, /<div class="jb-title">Lecture 7<br>The Rules<\/div>/);
-  assert.match(s[0].body, /<strong>bold<\/strong> <span class="jb-math"[^>]*><math><semantics><mrow><msub><mi>x<\/mi><mn>1<\/mn><\/msub><\/mrow><annotation encoding="application\/x-tex">[^<]*<\/annotation><\/semantics><\/math><\/span>/);
+  assert.match(s[0].body, /<strong>bold<\/strong> <span class="jb-math"[^>]*><math><semantics><mrow><msub><mi class="jb-v">x<\/mi><mn>1<\/mn><\/msub><\/mrow><annotation encoding="application\/x-tex">[^<]*<\/annotation><\/semantics><\/math><\/span>/);
   assert.match(s[0].body, /<div class="jb-author"><span>A<\/span><span>B<\/span><\/div>/);
-  assert.match(s[0].body, /jb-infolines/);
+  // infolines: author (institute) | title | date, and the slide's number out of how many (the
+  // separator slides, plain and unnumbered, not among them)
+  assert.match(s[0].body, /<div class="jb-footline jb-infolines"><span>A, B<\/span><span>Lecture 7<br>The Rules<\/span><span>today<span class="jb-num">1 \/ 3<\/span><\/span><\/div>/);
   assert.equal(s[1].title, 'Outline');
   assert.match(s[1].body, /<li>Intro<\/li><li class="jb-sub">Sub<\/li>/);
   // no title: no title page; titlepage: false, none either; default shape 4:3 at 11pt
   assert.doesNotMatch(renderDeck('# a\nb'), /jb-titlepage/);
   assert.doesNotMatch(renderDeck('---\ntitle: x\ntitlepage: false\n---\n# a\n'), /jb-titlepage/);
-  assert.match(renderDeck('# a'), /class="jb-deck jb-ar-43 jb-fs-11"/);
+  assert.match(renderDeck('# a'), /class="jb-deck jb-ar-43 jb-fs-11 jb-theme-default"/);
   // an unclosed block is no metadata at all
   assert.doesNotMatch(renderDeck('---\ntitle: x\n\n# a\n'), /jb-titlepage/);
   // section-titles: false: no separator slide, a mark in its place
@@ -200,9 +202,10 @@ test('directives: columns, blocks, theorem-likes, notes, overlays, anything else
     'after',
   ].join('\n');
   const html = renderDeck(deck);
-  assert.match(html, /<div class="jb-columns" data-line="1"><div class="jb-column" data-jb-width="40%" data-line="2">/);
+  // (the widths of the text's, 108 mm, as the slide's, 128 mm: beamer spreads columns across it)
+  assert.match(html, /<div class="jb-columns" data-line="1"><div class="jb-column" data-jb-width="33.75cqw" data-line="2">/);
   // a sibling @column closes the one before and what is open in it
-  assert.match(html, /<div class="jb-column" data-jb-width="60%" data-line="5">/);
+  assert.match(html, /<div class="jb-column" data-jb-width="50.63cqw" data-line="5">/);
   assert.match(html, /<div class="jb-block jb-plainblock" data-line="3"><div class="jb-blocktitle">Results <strong>so far<\/strong><\/div>/);
   assert.match(html, /<div class="jb-block jb-alertblock" data-line="6"><div class="jb-blocktitle">Careful <em>now<\/em><\/div>/);
   assert.match(html, /<div class="jb-blocktitle">Theorem \(Pumping lemma\)<\/div>/);
@@ -316,11 +319,11 @@ test('raw LaTeX: macros, maths in four spellings, environments; what is not know
     '```',
   ].join('\n'));
   // maths is MathML (texmath.js), its TeX in the tooltip
-  assert.match(html, /<span class="jb-math" title="\$p \\land \\lnot q\$"><math><semantics><mrow><mi>p<\/mi><mo [^>]*>∧<\/mo><mi>¬<\/mi><mi>q<\/mi><\/mrow><annotation encoding="application\/x-tex">[^<]*<\/annotation><\/semantics><\/math><\/span>/);
-  assert.match(html, /<span class="jb-math" title="\$x_1\$"><math><semantics><mrow><msub><mi>x<\/mi><mn>1<\/mn><\/msub><\/mrow><annotation encoding="application\/x-tex">[^<]*<\/annotation><\/semantics><\/math><\/span>/);
-  assert.match(html, /<div class="jb-math jb-math-display" title="y\^2"><math display="block"><semantics><mrow><msup><mi>y<\/mi><mn>2<\/mn><\/msup><\/mrow><annotation encoding="application\/x-tex">[^<]*<\/annotation><\/semantics><\/math><\/div>/);
-  assert.match(html, /title="\$a \*b\* c\$"><math><semantics><mrow><mi>a<\/mi><mo [^>]*>∗<\/mo><mi>b<\/mi><mo [^>]*>∗<\/mo><mi>c<\/mi>/);
-  assert.match(html, /<div data-line="2" class="jb-math jb-math-display" title="\\frac\{n\}\{2\} \\leq \\alpha"><math display="block"><semantics><mrow><mfrac><mi>n<\/mi><mn>2<\/mn><\/mfrac><mo [^>]*>≤<\/mo><mi>α<\/mi><\/mrow><annotation encoding="application\/x-tex">[^<]*<\/annotation><\/semantics><\/math><\/div>/);
+  assert.match(html, /<span class="jb-math" title="\$p \\land \\lnot q\$"><math><semantics><mrow><mi class="jb-v">p<\/mi><mo [^>]*>∧<\/mo><mi>¬<\/mi><mi class="jb-v">q<\/mi><\/mrow><annotation encoding="application\/x-tex">[^<]*<\/annotation><\/semantics><\/math><\/span>/);
+  assert.match(html, /<span class="jb-math" title="\$x_1\$"><math><semantics><mrow><msub><mi class="jb-v">x<\/mi><mn>1<\/mn><\/msub><\/mrow><annotation encoding="application\/x-tex">[^<]*<\/annotation><\/semantics><\/math><\/span>/);
+  assert.match(html, /<div class="jb-math jb-math-display" title="y\^2"><math display="block"><semantics><mrow><msup><mi class="jb-v">y<\/mi><mn>2<\/mn><\/msup><\/mrow><annotation encoding="application\/x-tex">[^<]*<\/annotation><\/semantics><\/math><\/div>/);
+  assert.match(html, /title="\$a \*b\* c\$"><math><semantics><mrow><mi class="jb-v">a<\/mi><mo [^>]*>∗<\/mo><mi class="jb-v">b<\/mi><mo [^>]*>∗<\/mo><mi class="jb-v">c<\/mi>/);
+  assert.match(html, /<div data-line="2" class="jb-math jb-math-display" title="\\frac\{n\}\{2\} \\leq \\alpha"><math display="block"><semantics><mrow><mfrac><mi class="jb-v">n<\/mi><mn>2<\/mn><\/mfrac><mo [^>]*>≤<\/mo><mi>α<\/mi><\/mrow><annotation encoding="application\/x-tex">[^<]*<\/annotation><\/semantics><\/math><\/div>/);
   assert.match(html, /<strong>bold<\/strong>/);
   assert.match(html, /<em>it<\/em>/);
   assert.match(html, /<span class="jb-alert">red<\/span>/);
@@ -329,8 +332,8 @@ test('raw LaTeX: macros, maths in four spellings, environments; what is not know
   assert.match(html, /<a href="https:\/\/e.example">https:\/\/e.example<\/a>/);
   assert.match(html, /<a href="https:\/\/e.example">there<\/a>/);
   assert.match(html, /<code class="jb-tex" title="LaTeX this page does not draw">\\foo\{bar\}<\/code>\[baz\] … LaTeX Strejček naïve % 100/);
-  assert.match(html, /<div data-line="7" class="jb-math jb-math-display" title="\\begin\{align\}[^"]*"><math display="block"><semantics><mrow><mtable class="tex-aligned" displaystyle="true"><mtr><mtd [^>]*><mi>x<\/mi><\/mtd><mtd [^>]*><mo [^>]*>=<\/mo><mi>y<\/mi><\/mtd><\/mtr><mtr><mtd [^>]*><mi>z<\/mi><\/mtd><mtd [^>]*><mo [^>]*>≠<\/mo><mi>w<\/mi><\/mtd><\/mtr><\/mtable><\/mrow><annotation encoding="application\/x-tex">[^<]*<\/annotation><\/semantics><\/math><\/div>/);
-  assert.match(html, /<table data-line="12" class="jb-table"><tbody><tr><td><span class="jb-math"[^>]*><math><semantics><mrow><msub><mi>a<\/mi><mn>1<\/mn><\/msub><\/mrow><annotation encoding="application\/x-tex">[^<]*<\/annotation><\/semantics><\/math><\/span><\/td><td><code class="jb-tt">b<\/code><\/td><\/tr><tr><td colspan="2">wide<\/td><\/tr><\/tbody><\/table>/);
+  assert.match(html, /<div data-line="7" class="jb-math jb-math-display" title="\\begin\{align\}[^"]*"><math display="block"><semantics><mrow><mtable class="tex-aligned" displaystyle="true"><mtr><mtd [^>]*><mi class="jb-v">x<\/mi><\/mtd><mtd [^>]*><mo [^>]*>=<\/mo><mi class="jb-v">y<\/mi><\/mtd><\/mtr><mtr><mtd [^>]*><mi class="jb-v">z<\/mi><\/mtd><mtd [^>]*><mo [^>]*>≠<\/mo><mi class="jb-v">w<\/mi><\/mtd><\/mtr><\/mtable><\/mrow><annotation encoding="application\/x-tex">[^<]*<\/annotation><\/semantics><\/math><\/div>/);
+  assert.match(html, /<table data-line="12" class="jb-table"><tbody><tr><td><span class="jb-math"[^>]*><math><semantics><mrow><msub><mi class="jb-v">a<\/mi><mn>1<\/mn><\/msub><\/mrow><annotation encoding="application\/x-tex">[^<]*<\/annotation><\/semantics><\/math><\/span><\/td><td><code class="jb-tt">b<\/code><\/td><\/tr><tr><td colspan="2">wide<\/td><\/tr><\/tbody><\/table>/);
   assert.match(html, /<ul data-line="18" class="jb-list"><li>one<\/li><li class="jb-labelled"><span class="jb-itemlabel"><span class="jb-math"[^>]*><math><semantics><mrow><mo [^>]*>⋆<\/mo><\/mrow><annotation encoding="application\/x-tex">[^<]*<\/annotation><\/semantics><\/math><\/span><\/span> two<\/li><\/ul>/);
   assert.match(html, /<pre data-line="23" class="jb-verbatim"><code># not a heading<\/code><\/pre>/);
   assert.match(html, /<pre data-line="27" class="jb-latex"[^>]*><code><span class="pl-k">\\begin<\/span>\{tikzpicture\}/);
@@ -389,7 +392,7 @@ test('jimbeamer\'s README example and its test deck render without leaking place
   const html = renderDeck(readme);
   const s = slides(html);
   assert.deepEqual(s.map((x) => x.title ?? '-'), ['-', 'Outline', 'The rules']);
-  assert.match(s[2].body, /<mi>n<\/mi><mo [^>]*>≤<\/mo><mn>3<\/mn>/);
+  assert.match(s[2].body, /<mi class="jb-v">n<\/mi><mo [^>]*>≤<\/mo><mn>3<\/mn>/);
   assert.match(s[2].body, /Theorem \(Murphy’s law\)/);
   assert.doesNotMatch(html, /[\uE000\uE001]|@theorem|@end/);
 });
@@ -501,7 +504,7 @@ test('aspectratio as it is written: 169, 16:9, \'16/9\', 969 (YAML\'s base 60), 
     assert.equal(aspectRatio(written), out, String(written));
   }
   for (const bad of ['17:9', '', null, true, '0']) assert.equal(aspectRatio(bad), null, String(bad));
-  assert.match(renderDeck('---\naspectratio: 16:9\n---\n# a'), /class="jb-deck jb-ar-169 jb-fs-11" data-jb-ratio="1.7778"/);
+  assert.match(renderDeck('---\naspectratio: 16:9\n---\n# a'), /class="jb-deck jb-ar-169 jb-fs-11 jb-theme-default" data-jb-ratio="1.7778"/);
   assert.match(renderDeck("---\naspectratio: '16:10'\n---\n# a"), /jb-ar-1610 .*data-jb-ratio="1.6000"/);
   assert.match(renderDeck('---\naspectratio: 17:9\n---\n# a'), /jb-ar-43 /);
 });
@@ -513,7 +516,7 @@ test('lang: hyphenation and babel\'s words; @if !x and if: !x turn the question 
   assert.equal(babelLanguage('en_GB'), 'british');
   assert.equal(babelLanguage('x1'), null);
   const cs = renderDeck('---\nlang: czech\n---\n# P {.part}\n# F\n![Graf](g.png)\n');
-  assert.match(cs, /<div class="jb-deck jb-ar-43 jb-fs-11" lang="cs"/);
+  assert.match(cs, /<div class="jb-deck jb-ar-43 jb-fs-11 jb-theme-default" lang="cs"/);
   assert.match(cs, /<div class="jb-partname">Část I<\/div>/);
   assert.match(cs, /<span class="jb-figlabel">Obrázek:<\/span> Graf/);
   assert.doesNotMatch(renderDeck('# a'), /lang=/);
@@ -868,14 +871,14 @@ test('linear time: a long deck, and inputs built to make a careless scanner quad
 test('maths: relations side by side (::=, :=, <=) are one operator, as typed, spaced as a relation', () => {
   const html = renderDeck(['# G', '$e ::= x \\mid y$, $a := b$, $a =: b$, $p <= q$, $f: A$, $x+y=z$, $a \\coloneqq b$'].join('\n'));
   const rel = (op) => `<mo lspace="0.2778em" rspace="0.2778em">${op}</mo>`;
-  assert.ok(html.includes(`<mi>e</mi>${rel('::=')}<mi>x</mi>`));
-  assert.ok(html.includes(`<mi>a</mi>${rel(':=')}<mi>b</mi>`));
+  assert.ok(html.includes(`<mi class="jb-v">e</mi>${rel('::=')}<mi class="jb-v">x</mi>`));
+  assert.ok(html.includes(`<mi class="jb-v">a</mi>${rel(':=')}<mi class="jb-v">b</mi>`));
   assert.ok(html.includes(rel('=:')));
   assert.ok(html.includes(rel('&lt;=')));
   // a colon alone is a relation too, as in TeX ($f\colon A$ is the punctuation)
-  assert.ok(html.includes(`<mi>f</mi>${rel(':')}<mi>A</mi>`));
-  assert.ok(html.includes('<mi>x</mi><mo lspace="0.2222em" rspace="0.2222em">+</mo><mi>y</mi><mo lspace="0.2778em" rspace="0.2778em">=</mo><mi>z</mi>'));
-  assert.ok(html.includes(`<mi>a</mi>${rel('≔')}<mi>b</mi>`)); // spelt out, it is the one glyph
+  assert.ok(html.includes(`<mi class="jb-v">f</mi>${rel(':')}<mi class="jb-v">A</mi>`));
+  assert.ok(html.includes('<mi class="jb-v">x</mi><mo lspace="0.2222em" rspace="0.2222em">+</mo><mi class="jb-v">y</mi><mo lspace="0.2778em" rspace="0.2778em">=</mo><mi class="jb-v">z</mi>'));
+  assert.ok(html.includes(`<mi class="jb-v">a</mi>${rel('≔')}<mi class="jb-v">b</mi>`)); // spelt out, it is the one glyph
   assert.equal(html.match(/≔/g).length, 1);
 });
 
@@ -910,18 +913,53 @@ const refused = (html) => {
 test('a column\'s width: a fraction of the line, as a number or a percentage; a length as it is', () => {
   const widths = (head, deck = true) => [...renderDeck(`${deck ? '' : '---\ndocumentclass: article\n---\n'}# S\n\n@block T\n@columns\n${head}\nx\n@column 0.5\ny\n@end columns\n@end block\n`)
     .matchAll(/<div class="jb-column"(?: data-jb-width="([^"]*)")?/g)].map((m) => m[1] ?? '');
+  // (on a slide, the text's width, 108 mm of 4:3's 128, as the slide's: cqw)
   for (const deck of [true, false]) {
-    assert.deepEqual(widths('@column 0.4', deck), ['40%', '50%']);
-    assert.deepEqual(widths('@column 40%', deck), ['40%', '50%']);
-    assert.deepEqual(widths('@column 33.3%', deck), ['33.3%', '50%']);
-    assert.deepEqual(widths('@column .5%', deck), ['0.5%', '50%']);
-    assert.deepEqual(widths('@column {0.4\\textwidth}', deck), ['40%', '50%']);
+    const w = (pct) => (deck ? `${Math.round(pct * 108 / 128 * 100) / 100}cqw` : `${pct}%`);
+    assert.deepEqual(widths('@column 0.4', deck), [w(40), w(50)]);
+    assert.deepEqual(widths('@column 40%', deck), [w(40), w(50)]);
+    assert.deepEqual(widths('@column 33.3%', deck), [w(33.3), w(50)]);
+    assert.deepEqual(widths('@column .5%', deck), [w(0.5), w(50)]);
+    assert.deepEqual(widths('@column {0.4\\textwidth}', deck), [w(40), w(50)]);
     assert.match(widths('@column 4cm', deck)[0], /^\d+(\.\d+)?cqw$/);
     // written as LaTeX, `{40%}` is a comment to LaTeX, and no width here
-    assert.deepEqual(widths('@column {40%}', deck), ['', '50%']);
-    assert.deepEqual(widths('@column 20 %', deck), ['', '50%']);
+    assert.deepEqual(widths('@column {40%}', deck), ['', w(50)]);
+    assert.deepEqual(widths('@column 20 %', deck), ['', w(50)]);
   }
-  assert.match(renderDeck('# S\n\n@minipage 30%\nx\n@end\n'), /<div class="jb-column" data-jb-width="30%" data-line="2">/);
+  assert.match(renderDeck('# S\n\n@minipage 30%\nx\n@end\n'), /<div class="jb-column" data-jb-width="25.31cqw" data-line="2">/);
+  // Madrid's text is 1 em from the edges (10.95 pt at 11 pt), not 1 cm: more of the slide
+  const madrid = [...renderDeck('---\ntheme: Madrid\n---\n# S\n\n@columns\n@column 0.5\nx\n@column 0.5\ny\n@end columns\n')
+    .matchAll(/data-jb-width="([\d.]+)cqw"/g)].map((m) => +m[1]);
+  const half = Math.round(50 * (128 - 2 * 10.95 * 0.3515) / 128 * 100) / 100;
+  assert.deepEqual(madrid, [half, half]);
+});
+
+test('beamer\'s look: the theme on the deck; a separator slide plain and unnumbered; the headline and footline a theme draws', () => {
+  const deck = (theme) => renderDeck(`---\ntitle: T\nauthor: A\ninstitute: I\n${theme ? `theme: ${theme}\n` : ''}---\n# One {.section}\n# F\nx\n# Two {.section}\n# G\ny\n`);
+  assert.match(deck(''), /<div class="jb-deck jb-ar-43 jb-fs-11 jb-theme-default"/);
+  assert.match(deck('Madrid'), /<div class="jb-deck jb-ar-43 jb-fs-11 jb-bar jb-theme-madrid"/);
+  // the separator slides: no number, headline or footline (\frame[plain,noframenumbering])
+  const s = slides(deck('Madrid'));
+  assert.deepEqual(s.map((x) => x.cls), ['jb-frame jb-titlepage', 'jb-frame jb-sectionpage jb-plain', 'jb-frame', 'jb-frame jb-sectionpage jb-plain', 'jb-frame']);
+  assert.doesNotMatch(s[1].body, /jb-footline|jb-headline/);
+  assert.deepEqual(s.map((x) => (x.body.match(/class="jb-num">([^<]*)</) || [])[1] ?? '-'), ['1 / 3', '-', '2 / 3', '-', '3 / 3']);
+  assert.match(s[2].body, /<div class="jb-footline jb-infolines"><span>A<span class="jb-inst">\(I\)<\/span><\/span><span>T<\/span>/);
+  // Warsaw: every section above, the current one marked; author | title below
+  const w = slides(deck('Warsaw'));
+  assert.match(w[4].body, /^<div class="jb-headline"><span><span>One<\/span><span class="jb-current">Two<\/span><\/span><span><\/span><\/div><div class="jb-frametitle">G<\/div>/);
+  assert.match(w[4].body, /<div class="jb-footline jb-split"><span>A<\/span><span>T<\/span><\/div>$/);
+  assert.doesNotMatch(slides(deck(''))[2].body, /jb-headline/);
+  // a formula's single letters marked, for the sans serif beamer sets them in; not in a document
+  assert.match(renderDeck('# F\n$x + \\sin y$'), /<mi class="jb-v">x<\/mi>.*<mi>sin<\/mi>.*<mi class="jb-v">y<\/mi>/);
+  assert.doesNotMatch(renderDeck('---\ndocumentclass: article\n---\n$x$'), /jb-v/);
+});
+
+test('a lettered list after a numbered one (and the other way round) is a list of its own, as jimbeamer has it', () => {
+  const lists = (src) => [...renderDeck(`# L\n\n${src}`).matchAll(/<ol( class="[^"]*")?[^>]*>/g)].map((m) => m[1] ?? '');
+  assert.deepEqual(lists('1. one\n2. two\n\n(a) x\n(b) y\n'), ['', ' class="jb-ol-lower-alpha"']);
+  assert.deepEqual(lists('(a) x\n(b) y\n\n1. one\n'), [' class="jb-ol-lower-alpha"', '']);
+  assert.deepEqual(lists('1. one\n   (a) in\n2. two\n'), ['', ' class="jb-ol-lower-alpha"']);
+  assert.equal((renderDeck('# L\n\n1. one\n\n(a) x\n').match(/<li/g) || []).length, 2);
 });
 
 test('a document\'s columns are paracol\'s: side by side, the widths scaled to fill the line', () => {
@@ -955,7 +993,7 @@ test('a document\'s columns are paracol\'s: side by side, the widths scaled to f
   assert.deepEqual(cols(article('@if yes\n@columns\n@column 0.5\nx\n@column 0.5\ny\n@end columns\n@end if\n', 'yes: true\n'))[0], 'paracol');
   assert.deepEqual(cols(article('* item\n\n  @columns\n  @column 0.5\n  x\n  @column 0.5\n  y\n  @end columns\n'))[0], 'paracol');
   // a deck's are beamer's, as given
-  assert.deepEqual(cols(renderDeck('# A\n\n@columns\n@column 0.2\nx\n@column 0.6\ny\n@end columns\n')), ['minipages', '20%', '60%']);
+  assert.deepEqual(cols(renderDeck('# A\n\n@columns\n@column 0.2\nx\n@column 0.6\ny\n@end columns\n')), ['minipages', '16.88cqw', '50.63cqw']);
 });
 
 test('a document refuses what only a slide means: each one named, and marked where it is', () => {

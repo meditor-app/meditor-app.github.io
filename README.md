@@ -134,8 +134,12 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   what only a slide means there (`\pause`, `\alert`, `@only`, an overlay such as `\item<2>`,
   `\begin{frame}`; the conversion would stop at them, writing nothing), a footnote with no definition, one in a heading (left out).
   LaTeX it does not know (a macro of the deck's own, a `tikzpicture`) is shown as it is
-  written; a slide whose content would not fit is marked. It approximates what
-  `jimbeamer --pdf` makes — the PDF is the judge.
+  written; a slide whose content would not fit is marked. A slide looks as beamer sets it,
+  measured against jimbeamer's PDF (`tests/fidelity`): Latin Modern Sans at beamer's sizes,
+  its margins, bullets, numbered squares, blocks and title page, the body centred as beamer
+  centres it, and Madrid, Warsaw and metropolis (and their kin, approximately) with their
+  frame title bars, blocks, headlines and footlines. It approximates what `jimbeamer --pdf`
+  makes — the PDF is the judge.
 - **Download and export**: *download* (an icon on a phone) saves the file as it is; for a
   Markdown file it opens a menu with *Markdown (.md)*, *web page (.html)* and *print or
   PDF…*. The web page is one file with the rendered page, styled as here (light, or dark
@@ -382,6 +386,7 @@ sign-in) are better reported privately, through
 python3 -m http.server 8000     # then open http://localhost:8000/
 node --test tests/*.test.js     # no npm install needed
 node tests/smoke.mjs            # the page in headless Chrome (CHROME=… to pick one), GitHub faked
+PYTHONPATH=~/jimbeamer python3 tests/fidelity/compare.py   # decks: the preview beside jimbeamer's PDF (needs LaTeX)
 ```
 
 The page is `index.html` plus native ES modules in `src/`; there is no build step, and the
@@ -394,7 +399,8 @@ same files are what GitHub Pages serves.
 | `src/mdsyntax.js` | the colours of the source panel: Markdown (and jimbeamer's), and code through `highlight.js` |
 | `src/jimbeamer.js` | a jimbeamer deck as slides, or a jimbeamer document as a page: frames or numbered sections, directives, footnotes, raw LaTeX and maths, approximated in HTML |
 | `src/texmath.js` | TeX maths → MathML (for Markdown's math and jimbeamer's): symbols, alphabets, scripts and limits, fractions, fences, environments, with TeX's spacing |
-| `src/fonts/` | Latin Modern Math, the maths font (see *Credits*) |
+| `src/fonts/` | Latin Modern Math, the maths font, and Latin Modern Sans and Mono, a deck's (see *Credits*) |
+| `tests/fidelity/` | decks to compare the preview with jimbeamer's PDF, and the script that does (see its README) |
 | `src/filetypes.js` | which files are Markdown (a jimbeamer deck or document among them), other text (in which language) or not text |
 | `src/emoji.js` | the emoji shortcodes (`:tada:`) |
 | `src/github.js` | the REST API calls (files, trees, branches, commits, pull requests) |
@@ -429,6 +435,15 @@ and P. Pianowski (GUST e-foundry), under the GUST Font License
 README beside it). It is TeX Live's `latinmodern-math.otf`, unchanged but repackaged as WOFF2
 (with fontTools: every glyph and table, the MATH table among them); the original is on
 [CTAN](https://ctan.org/pkg/lm-math).
+
+A deck's type, `src/fonts/lmsans10-{regular,bold,oblique}.woff2` and
+`src/fonts/lmmono10-regular.woff2`, is [Latin
+Modern](https://www.gust.org.pl/projects/e-foundry/latin-modern) 2.004 (LM Sans 10 and LM
+Mono 10) by B. Jackowski and J. M. Nowacki (GUST e-foundry), under the same GUST Font License
+(its README, `src/fonts/README-Latin-Modern.txt`). They are TeX Live's OpenType files cut down
+with fontTools to Latin (Basic, Latin-1, Extended-A and a few more: Czech's and Slovak's
+letters among them) and common punctuation, without hinting, as WOFF2, 66 kB in all; the
+originals are on [CTAN](https://ctan.org/pkg/lm).
 
 ### Deploying
 
