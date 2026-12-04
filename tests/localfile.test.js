@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  LOCAL_TYPES, LOCAL_ACCEPT, localTitle, saveButton, changedOnDisk, editorText, launchPick, asHint, restoreRule, suggestedName, saveOptions,
+  LOCAL_TYPES, LOCAL_ACCEPT, localTitle, saveButton, changedOnDisk, editorText, launchPick, asHint, restoreRule, suggestedName, saveOptions, noSaveBackText,
 } from '../src/localfile.js';
 import { isMarkdown, isDeck } from '../src/filetypes.js';
 
@@ -94,4 +94,10 @@ test('save as: the name suggested, and the kinds of file offered', () => {
   // any other file goes as named, with no kinds that would change its extension
   assert.equal(saveOptions('main.js').types, undefined);
   assert.equal(saveOptions('Makefile').types, undefined);
+});
+
+test('noSaveBackText: Brave is told of its flag; other browsers that Chrome and Edge can', () => {
+  assert.match(noSaveBackText(true), /brave:\/\/flags\/#file-system-access-api/);
+  assert.match(noSaveBackText(false), /Chrome and Edge/);
+  assert.match(noSaveBackText(false), /downloads a copy/);
 });

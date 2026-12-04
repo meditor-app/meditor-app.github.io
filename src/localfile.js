@@ -119,3 +119,13 @@ export function saveOptions(name) {
   if (own) o.types = [own, ...LOCAL_TYPES.filter((t) => t !== own)];
   return o;
 }
+
+/**
+ * Why a file opened here cannot be saved back (the browser has no File System Access API:
+ * Safari, Firefox; Brave has it switched off unless its flag is on), for the status line.
+ */
+export function noSaveBackText(brave = false) {
+  return brave
+    ? 'Brave keeps web pages from writing files unless brave://flags/#file-system-access-api is enabled (then relaunch Brave and open the file again); until then Ctrl+S downloads a copy.'
+    : 'This browser does not let web pages write files, so it cannot be saved back to it: Ctrl+S downloads a copy (Chrome and Edge can save back).';
+}

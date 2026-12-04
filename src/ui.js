@@ -44,7 +44,7 @@ import { suggest, brokenLinks, headingAnchors } from './linkassist.js';
 import { parseQuery, rankFiles, highlightHtml, outline, filterHeadings } from './quickopen.js';
 import { Backups, backupRef, backupPolicy, warningText } from './backup.js';
 import {
-  LOCAL_TYPES, LOCAL_ACCEPT, localTitle, saveButton, changedOnDisk, launchPick, asHint, restoreRule, suggestedName, saveOptions,
+  LOCAL_TYPES, LOCAL_ACCEPT, localTitle, saveButton, changedOnDisk, launchPick, asHint, restoreRule, suggestedName, saveOptions, noSaveBackText,
 } from './localfile.js';
 
 const $ = (id) => document.getElementById(id);
@@ -4800,8 +4800,9 @@ async function openLocal({ handle = null, file = null }, note = '') {
   const how = read.format.utf8 === false
     ? `It is not UTF-8 text: the characters meditor cannot read show as �, and it is not saved back.`
     : handle ? shortcutText('Ctrl+S saves it back to the file.', IS_MAC)
-      : 'Download it when done, or open a repository to commit it there.';
-  status(`${file.name} is in the scratchpad now. ${how}${note ? ` ${note}` : ''}`, read.format.utf8 === false || note ? 'warn' : '');
+      : canPickFiles() ? 'Download it when done, or open a repository to commit it there.'
+        : shortcutText(noSaveBackText(isBrave()), IS_MAC);
+  status(`${file.name} is in the scratchpad now. ${how}${note ? ` ${note}` : ''}`, read.format.utf8 === false || note || (!handle && !canPickFiles()) ? 'warn' : '');
 }
 
 /** "open a local file" where the browser has showOpenFilePicker: a file with a handle. */
@@ -4830,6 +4831,10 @@ async function writeHandle(handle, text, format) {
 }
 
 const hasSavePicker = () => typeof showSaveFilePicker === 'function';
+/** The browser lets a page open a file it can write back (Chrome, Edge; not Safari, Firefox, nor Brave by default). */
+const canPickFiles = () => typeof showOpenFilePicker === 'function';
+/** Brave, which says so (its users are told of the flag that lets pages write files). */
+const isBrave = () => !!navigator.brave;
 
 /**
  * "save as…": the open document, to a file on this computer chosen in the browser's dialog
@@ -4840,6 +4845,11 @@ const hasSavePicker = () => typeof showSaveFilePicker === 'function';
 async function saveAs() {
   if (!hasSavePicker()) {
     download();
+    // (a file opened from this computer, downloaded instead: say why, once per file)
+    if (!state.loc && local && !local.handle && !local.toldNoSave) {
+      local.toldNoSave = true;
+      status(shortcutText(noSaveBackText(isBrave()), IS_MAC), 'warn');
+    }
     return false;
   }
   const loc = state.loc;
