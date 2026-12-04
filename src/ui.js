@@ -1,38 +1,29 @@
-// The page: account, repository and file navigation, the editor, the preview, commits.
-// The only module that touches the DOM.
+// The page: boot() starts it, and wires its controls to what they do. Its parts (account,
+// repository and file navigation, the editor, the preview, commits…) are the modules in
+// src/ui/; they and this module are the only ones that touch the DOM.
 
 import { escapeHtml } from './markdown.js';
-import { GitHub, PLAIN_FORMAT } from './github.js';
+import { GitHub } from './github.js';
 import { AUTH_KEY, keepSignIn } from './auth.js';
 import { buildLabel } from './config.js';
-import { parseFragment, formatFragment, githubUrl, basename } from './links.js';
-import { findShortcut, shortcutText, commandHeld, quickOpenShortcut } from './find.js';
-import { notTextKind, MAX_TEXT_BYTES } from './filetypes.js';
-import { formatSize } from './images.js';
-import { newFileText } from './drafts.js';
-import { loadLocation, latest, NotTextError } from './nav.js';
-import { LOCAL_ACCEPT, localTitle, launchPick } from './localfile.js';
+import { findShortcut, commandHeld, quickOpenShortcut } from './find.js';
+import { LOCAL_ACCEPT, launchPick } from './localfile.js';
 import {
   credStore, auth, useCredentials, signInWithToken, signInWithGitHub, finishSignIn, signOut, accountChanged,
   showAccount, openSignin,
 } from './ui/account.js';
 import {
-  backups, showBackupStatus, openBackupDialog, onBackupSwitch, setBackup, deleteOwnBackup, checkOtherDevices,
+  backups, showBackupStatus, openBackupDialog, onBackupSwitch, setBackup, deleteOwnBackup,
 } from './ui/backups.js';
 import { nextBrokenLink } from './ui/brokenlinks.js';
-import { commitSet, openCommitDialog, showDiff, doCommit, updateCommitButton } from './ui/commit.js';
-import {
-  $, IS_MAC, keyInfo, K, store, drafts, state, narrow, phone, toast, status, busy, draftWarning,
-} from './ui/context.js';
-import {
-  active, WELCOME, isMdDoc, renderer, setRenderer, draftKey, src, local, localDirty,
-} from './ui/document.js';
+import { commitSet, openCommitDialog, showDiff, doCommit } from './ui/commit.js';
+import { $, IS_MAC, keyInfo, K, store, drafts, state, narrow, phone, toast, busy } from './ui/context.js';
+import { renderer, setRenderer, src, local, localDirty } from './ui/document.js';
 import { onDownloadClick } from './ui/download.js';
 import { exportDrafts, importDrafts, doImport } from './ui/draftexport.js';
-import { toBin, draftsToLose, restoreBinned, pruneKept, openHistory } from './ui/drafthistory.js';
+import { pruneKept, openHistory } from './ui/drafthistory.js';
 import {
-  setText, subst, applySubstitution, initSubstitution, command, onTextChanged, updateDirty, updateStats,
-  onKeyDown,
+  subst, applySubstitution, initSubstitution, command, onTextChanged, updateStats, onKeyDown,
 } from './ui/editor.js';
 import { suggestMoveMessage, doFileAction, openNewDialog, createNew } from './ui/fileops.js';
 import { find, openFind, step, initFind } from './ui/findbar.js';
@@ -40,263 +31,21 @@ import { hl, drawSource, fitHl, scrollHl } from './ui/highlighting.js';
 import { lifecycle, closeIdb } from './ui/idb.js';
 import { initInstall } from './ui/install.js';
 import { saveDraftNow, askKeep, onStorage } from './ui/keepdrafts.js';
-import { dropLocal, syncLocal, openLocal, pickLocal, saveAs, saveLocal } from './ui/localfiles.js';
+import { openLocal, pickLocal, saveAs, saveLocal } from './ui/localfiles.js';
 import { menuFor, closeMenu, onMenuKey } from './ui/menus.js';
-import { mergeDraft } from './ui/merge.js';
-import { forgetImages, clearPending, loadPending, onPaste, onDragOver, onDrop } from './ui/paste.js';
+import { go, route } from './ui/navigation.js';
+import { onPaste, onDragOver, onDrop } from './ui/paste.js';
 import { renderPreview } from './ui/preview.js';
 import { onPreviewClick, onPreviewCopy, onPreviewDblClick } from './ui/previewevents.js';
 import { openQuick, initQuick } from './ui/quickswitch.js';
-import { rememberRecent, onRecentClick } from './ui/recent.js';
+import { onRecentClick } from './ui/recent.js';
 import { refreshRepos, openRepoDialog, renderRepoList, openByUrl } from './ui/repos.js';
 import { sync, syncFrom } from './ui/scrollsync.js';
 import { initSuggest } from './ui/suggest.js';
-import { renderTree, onTreeClick, renderBranches } from './ui/tree.js';
+import { renderTree, onTreeClick } from './ui/tree.js';
 import {
-  setView, applyView, setFilesVisible, closeDrawer, savePrefs, initSplits, initViewport, initTheme,
+  setView, setFilesVisible, closeDrawer, savePrefs, initSplits, initViewport, initTheme,
 } from './ui/view.js';
-
-// ---------------------------------------------------------------- navigation
-
-export function go(loc, replace = false) {
-  const frag = loc ? formatFragment(loc) : '';
-  const url = frag || location.pathname + location.search;
-  if (replace) history.replaceState(null, '', url);
-  else if (frag !== location.hash) history.pushState(null, '', url);
-  route();
-}
-
-export let routing = Promise.resolve();
-function route() {
-  // one navigation at a time, in order
-  routing = routing.then(() => applyLocation(parseFragment(location.hash))).catch((e) => console.error(e));
-  return routing;
-}
-
-// a branch list asked for one repository must not land in another (#31)
-const branchRequests = latest();
-
-async function applyLocation(want) {
-  if (!want) {
-    if (state.loc) saveDraftNow();
-    state.repo = null;
-    state.tree = null;
-    openScratch();
-    renderTree();
-    return;
-  }
-  let r;
-  try {
-    const notText = (loc) => state.notText.get(notTextKey(loc));
-    r = await loadLocation(state.gh, { repo: state.repo, tree: state.tree, loc: state.loc, notText }, want, busy);
-  } catch (e) {
-    // a file that is not text (or too large) opens on GitHub instead: say so, with a link
-    if (e instanceof NotTextError) {
-      state.notText.set(notTextKey(e.loc), e.notText);
-      toast(`${escapeHtml(notTextReason(e.loc.path, e.size, e.notText))} <a href="${escapeHtml(githubUrl(e.loc, e.loc.path))}" target="_blank" rel="noopener">Open it on GitHub ↗</a>`, 10000);
-      renderTree();
-    }
-    // nothing has changed (busy said why): the address goes back to what is still open. With
-    // nothing open it is kept, so that reloading (signed in, say) tries it again.
-    if (state.repo) history.replaceState(null, '', formatFragment(state.loc || { owner: state.repo.owner, name: state.repo.name, ref: state.tree?.ref }));
-    else if (!state.loc) openScratch();
-    return;
-  }
-  const { repo, tree, loc } = r;
-  dropLocal(); // a repository's file is open now, or its scratchpad
-  if (!want.ref || want.path !== loc.path) history.replaceState(null, '', formatFragment(loc));
-  if (r.branches) {
-    const current = branchRequests.begin();
-    state.branches = [];
-    state.open = new Set();
-    r.branches.then((bs) => {
-      if (!bs || !current()) return;
-      state.branches = bs;
-      renderBranches();
-    });
-  }
-  state.repo = repo;
-  state.tree = tree;
-  if (!loc.path) {
-    openScratch();
-    renderBranches();
-    status('This branch has no Markdown file to start with: open any file from the list, or create one with “＋ new”.', 'warn');
-    return;
-  }
-  if (!r.same) showFile(loc, r.file);
-  else renderTree(); // the text stays, but the file list may be another (a fork's)
-  renderBranches();
-}
-
-export function openScratch() {
-  if (state.loc) saveDraftNow();
-  state.loc = null;
-  clearPending();
-  state.doc = { base: null, sha: null, isNew: false };
-  setText(drafts.openScratch(K.scratch, WELCOME));
-  hideBanner();
-  showDoc();
-  draftWarning();
-  syncLocal(); // (the scratchpad's file, if it still is)
-}
-
-/** Shows the file at `loc`, as getFile read it (null: a new file). */
-export function showFile(loc, file) {
-  if (state.loc) saveDraftNow();
-  state.loc = loc;
-  // the text has LF line endings and no BOM, as the textarea will; `format` writes them back
-  state.doc = file ? { base: file.text, sha: file.sha, isNew: false, format: file.format }
-    : { base: '', sha: null, isNew: true, format: PLAIN_FORMAT };
-  clearPending();
-  rememberRecent(loc);
-  // a new file starts with a heading, but is not a draft until the user types
-  const opened = drafts.openFile(draftKey(loc), state.doc, state.doc.isNew ? newFileText(loc.path) : '');
-  const { draft } = opened;
-  setText(opened.text);
-  let banner = null;
-  if (opened.kind === 'restored') {
-    banner = {
-      text: `Restored your unsaved changes from ${when(draft.at)}.`,
-      actions: [['discard them', () => discardDraft()], ['history…', () => openHistory()]],
-    };
-  } else if (opened.kind === 'conflict') {
-    // the draft stays stored until one of these is chosen (or the file is committed)
-    banner = {
-      text: `You have unsaved changes from ${when(draft.at)}, but the file has changed on GitHub since.`,
-      actions: [
-        ['merge with GitHub’s version', () => mergeDraft(draft), 'primary'],
-        ['restore my version', () => { drafts.resolve(); setText(draft.text, true); hideBanner(); }],
-        ['discard it', () => discardDraft()],
-      ],
-    };
-  }
-  showDoc();
-  if (banner) showBanner(banner.text, banner.actions, opened.kind);
-  else hideBanner();
-  if (drafts.unstored) draftWarning();
-  else if (state.doc.isNew) status(`${loc.path} is new: it will be created when you commit it.`, 'warn');
-  else status('');
-  loadPending(loc, draft?.text);
-  checkOtherDevices(loc);
-  $('src').setSelectionRange(0, 0);
-  $('src').scrollTop = 0;
-  $('previewScroll').scrollTop = 0;
-}
-
-export const notTextKey = (loc) => `${loc.owner}/${loc.name}@${loc.ref}:${loc.path}`;
-
-/**
- * Why the file at `path` is not opened in the editor, or '' when it is: `found` is what
- * opening it found ('binary', 'encoding', 'large'), else its name and `size` tell.
- */
-export function notTextReason(path, size, found) {
-  const name = basename(path);
-  const kind = found || notTextKind(path, size);
-  if (kind === 'binary') return `${name} is not a text file, so meditor does not edit it.`;
-  if (kind === 'encoding') {
-    return `${name} is not UTF-8 text (it may be Latin-1 or another old encoding): meditor could neither show nor commit it as it is.`;
-  }
-  if (kind === 'large') {
-    return `${name} is ${size ? formatSize(size) : 'too large'}: meditor opens text files up to ${formatSize(MAX_TEXT_BYTES)}.`;
-  }
-  return '';
-}
-
-export function when(t) {
-  if (!t) return 'earlier';
-  const d = new Date(t);
-  return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : d.toLocaleString();
-}
-
-/** Discards the open file's draft: into the bin (with its images), which the toast offers to undo. */
-function discardDraft() {
-  if (!state.loc) return;
-  const key = draftKey(state.loc);
-  const lose = draftsToLose();
-  // into the bin first: it takes the images with it, then they are forgotten here
-  const binned = lose.reduce((p, d) => p.then(async (ids) => [...ids, await toBin(key, d, 'discarded')]), Promise.resolve([]));
-  binned.catch(() => []).then((ids) => {
-    forgetImages(key);
-    if (!ids.length) return;
-    // (a draft made before the file changed on GitHub, and edits made since: the first comes
-    // back, offered as on opening; the edits stay in the bin)
-    toast('Your changes are in the bin (draft history…).', 12000, ['undo', () => restoreBinned(ids[0])]);
-  });
-  drafts.discard();
-  clearPending();
-  setText(state.doc.base, true);
-  hideBanner();
-  renderTree();
-  draftWarning();
-}
-
-export function showBanner(text, actions = [], kind = '') {
-  const b = $('banner');
-  b.dataset.kind = kind; // 'restored': a banner that asks nothing, which another may replace
-  b.replaceChildren();
-  const span = document.createElement('span');
-  span.textContent = text;
-  b.append(span);
-  active.merging = null; // (a merge's banner says so again, after this)
-  for (const [label, fn, cls] of actions) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.textContent = label;
-    if (cls) btn.className = cls;
-    btn.addEventListener('click', fn);
-    b.append(btn);
-  }
-  b.hidden = false;
-}
-
-export function hideBanner() {
-  $('banner').hidden = true;
-  active.merging = null;
-}
-
-export function showDoc() {
-  const loc = state.loc;
-  $('docPath').textContent = loc ? `‎${loc.path}` : local ? `‎${local.name}` : 'scratchpad';
-  $('docPath').title = loc ? `${loc.owner}/${loc.name} @ ${loc.ref} : ${loc.path}`
-    : !local ? 'kept in this browser only'
-      : local.handle ? shortcutText('a file on this computer, opened into the scratchpad: Ctrl+S saves it there', IS_MAC)
-        : 'a file on this computer, opened into the scratchpad: download it to keep your changes';
-  const gh = $('viewOnGh');
-  gh.hidden = !loc || state.doc.isNew;
-  if (loc) gh.href = githubUrl(loc, loc.path);
-  document.title = loc ? `${basename(loc.path)} · ${loc.owner}/${loc.name} — meditor` : local ? localTitle(local.name) : 'meditor';
-  showDocKind();
-  renderTree();
-  updateDirty();
-  updateCommitButton();
-  renderPreview(true);
-}
-
-/**
- * Markdown is edited beside its rendered page, with the formatting toolbar and a word count;
- * any other text file in the editor alone, full width (the view chosen for Markdown is kept
- * for the next Markdown file), as code.
- */
-function showDocKind() {
-  const md = isMdDoc();
-  document.body.classList.toggle('codefile', !md);
-  const ta = src();
-  ta.spellcheck = md;
-  ta.setAttribute('aria-label', md ? 'Markdown source' : 'source');
-  for (const b of document.querySelectorAll('button[data-view]')) {
-    b.dataset.title ??= b.title;
-    b.disabled = !md;
-    b.title = md ? b.dataset.title : 'only Markdown files are rendered';
-  }
-  // download: a Markdown file also as its rendered page, or printed (a menu)
-  const dl = $('download');
-  if (md) dl.setAttribute('aria-haspopup', 'menu');
-  else dl.removeAttribute('aria-haspopup');
-  dl.title = md ? 'download this file, or its rendered page as a web page, or print it (or save it as a PDF)' : 'download this file';
-  applyView();
-  updateStats();
-  drawSource(); // a rename may have changed the language
-}
 
 // ---------------------------------------------------------------- boot
 
