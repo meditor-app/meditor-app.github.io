@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LOCAL_TYPES, LOCAL_ACCEPT, localTitle, saveButton, changedOnDisk, editorText, launchPick } from '../src/localfile.js';
+import {
+  LOCAL_TYPES, LOCAL_ACCEPT, localTitle, saveButton, changedOnDisk, editorText, launchPick, asHint, restoreRule, suggestedName, saveOptions,
+} from '../src/localfile.js';
 import { isMarkdown, isDeck } from '../src/filetypes.js';
 
 const file = (text, lastModified) => ({ lastModified, text: async () => text });
@@ -46,4 +48,50 @@ test('a launch opens the first file and says so if there were more', () => {
   assert.equal(p.handle, a);
   assert.match(p.note, /^Opened a\.md only.*2 more were given/);
   assert.match(launchPick([a, { name: 'b.md' }]).note, /1 more was given/);
+});
+
+test('the hint kept in local storage', () => {
+  assert.deepEqual(asHint({ id: 'x', name: 'a.md', at: 5 }), { id: 'x', name: 'a.md', at: 5 });
+  assert.deepEqual(asHint({ id: 'x', name: 'a.md' }), { id: 'x', name: 'a.md', at: 0 });
+  for (const v of [null, undefined, 'x', {}, { id: 1, name: 'a.md' }, { id: 'x' }]) assert.equal(asHint(v), null, JSON.stringify(v));
+});
+
+test('restoring the scratchpad’s file: only while the scratchpad is still its', () => {
+  const hint = { id: 'f1', name: 'a.md', at: 200 };
+  const record = { id: 'f1', name: 'a.md', handle: {}, known: { lastModified: 1, text: 'on disk\n' } };
+  const r = (over) => restoreRule({ hint, record, stored: { text: 'on disk\n', at: 100 }, shown: 'on disk\n', ...over });
+  // unchanged since it was read or saved, whoever stored the draft
+  assert.equal(r({}), 'restore');
+  // changed, as last stored by a tab with the file
+  assert.equal(r({ stored: { text: 'edited\n', at: 200 }, shown: 'edited\n' }), 'restore');
+  // replaced since by a tab without it (or an import, the bin): forgotten
+  assert.equal(r({ stored: { text: 'other\n', at: 300 }, shown: 'other\n' }), 'drop');
+  // a draft without a time (a bare string, once) proves nothing either
+  assert.equal(r({ hint: { ...hint, at: 0 }, stored: { text: 'other\n', at: 0 }, shown: 'other\n' }), 'drop');
+  // nothing stored, the record gone or another's
+  assert.equal(r({ stored: null }), 'drop');
+  assert.equal(r({ record: null }), 'drop');
+  assert.equal(r({ record: { ...record, id: 'f2' } }), 'drop');
+  // nothing kept; or the database did not answer: nothing to take, nothing to forget
+  assert.equal(r({ hint: null }), 'none');
+  assert.equal(r({ record: undefined }), 'none');
+  // this tab shows other text than is stored (another tab's, not taken): not yet
+  assert.equal(r({ shown: 'mine\n' }), 'wait');
+  assert.equal(r({ stored: { text: 'edited\n', at: 200 }, shown: 'mine\n' }), 'wait');
+});
+
+test('save as: the name suggested, and the kinds of file offered', () => {
+  assert.equal(suggestedName(), 'scratchpad.md');
+  assert.equal(suggestedName({ deck: true }), 'scratchpad.jimd');
+  assert.equal(suggestedName({ local: { name: 'notes.txt' }, deck: true }), 'notes.txt');
+  assert.equal(suggestedName({ path: 'docs/guide.md' }), 'guide.md');
+  assert.equal(suggestedName({ path: 'Makefile' }), 'Makefile');
+  const md = saveOptions('talk.jimd');
+  assert.equal(md.suggestedName, 'talk.jimd');
+  assert.equal(md.id, 'meditor-local'); // (the folder "open a local file" was last in)
+  assert.deepEqual(md.types.map((t) => t.description), ['Markdown', 'Text']);
+  assert.deepEqual(saveOptions('notes.TXT').types.map((t) => t.description), ['Text', 'Markdown']);
+  // any other file goes as named, with no kinds that would change its extension
+  assert.equal(saveOptions('main.js').types, undefined);
+  assert.equal(saveOptions('Makefile').types, undefined);
 });

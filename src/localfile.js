@@ -60,3 +60,62 @@ export function launchPick(files) {
     note: rest ? `Opened ${list[0].name} only: meditor opens one file at a time (${rest} more ${rest === 1 ? 'was' : 'were'} given).` : '',
   };
 }
+
+// ---------------------------------------------------------------- kept over a reload
+//
+// The scratchpad's file is kept for the next visit (ui.js "local files"): its handle, name,
+// format and `known` in IndexedDB (a record), and in local storage a small hint, {id, name,
+// at}, that other tabs see change ('storage' events) and that says, without opening the
+// database, whether there is a file to look for at all. `at` is the time of the scratchpad's
+// draft as last stored by a tab that had the file.
+
+/** A stored hint, or null if it is not one. */
+export function asHint(v) {
+  return v && typeof v === 'object' && typeof v.id === 'string' && typeof v.name === 'string'
+    ? { id: v.id, name: v.name, at: typeof v.at === 'number' ? v.at : 0 } : null;
+}
+
+/**
+ * Whether the scratchpad is (still) the file kept for it:
+ *   'none'    no file is kept (no hint), or the database could not be read (`record`
+ *             undefined): nothing to take, and nothing to forget;
+ *   'drop'    what is kept is stale: the record is gone or another's, or the scratchpad was
+ *             replaced meanwhile (by a tab without the file, an import, the bin), as its
+ *             stored text is neither the file's as last read or saved (`known.text`) nor the
+ *             draft a tab with the file last stored (`hint.at`): forget it;
+ *   'wait'    what is kept holds, but this tab shows other text than is stored (another tab's
+ *             change, not taken here): it does not take the file, not yet;
+ *   'restore' the scratchpad is the file's: take it.
+ * `stored`: the scratchpad's draft ({text, at}) or null; `shown`: the text in the editor.
+ */
+export function restoreRule({ hint, record, stored, shown }) {
+  if (!hint || record === undefined) return 'none';
+  if (!record || record.id !== hint.id || !record.known || !stored) return 'drop';
+  if (stored.text !== record.known.text && !(hint.at && (stored.at || 0) === hint.at)) return 'drop';
+  return shown === stored.text ? 'restore' : 'wait';
+}
+
+const extOf = (name) => (/\.[^./\\]+$/.exec(name)?.[0] || '').toLowerCase();
+const extsOf = (type) => Object.values(type.accept).flat();
+
+/**
+ * The name "save as" suggests: the local file's (`local`), the repository file's (`path`), or
+ * the scratchpad's: `scratchpad.jimd` for a deck, so that it opens as one again.
+ */
+export function suggestedName({ local = null, path = null, deck = false } = {}) {
+  if (local?.name) return local.name;
+  if (path) return path.slice(path.lastIndexOf('/') + 1);
+  return deck ? 'scratchpad.jimd' : 'scratchpad.md';
+}
+
+/**
+ * showSaveFilePicker's options for `name`: if it is a kind of file meditor opens, those kinds,
+ * its own first (the dialog starts with it); else none, so that any name goes as given.
+ */
+export function saveOptions(name) {
+  const o = { id: 'meditor-local', suggestedName: name };
+  const ext = extOf(name);
+  const own = LOCAL_TYPES.find((t) => extsOf(t).includes(ext));
+  if (own) o.types = [own, ...LOCAL_TYPES.filter((t) => t !== own)];
+  return o;
+}

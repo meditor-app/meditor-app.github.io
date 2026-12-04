@@ -238,10 +238,23 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   scratchpad held among its earlier versions; the file's name then names the document (a
   `.jimd` file is shown as a jimbeamer deck). In Chrome and Edge, **save** (where *commit* is)
   or Ctrl+S (⌘S) writes your changes back to the file, in its own line endings: the browser
-  asks once whether meditor may change it, and meditor asks before it overwrites a file that
-  another program changed meanwhile. A ● marks changes not saved yet, and closing the window
-  asks first. In other browsers, download the result. Opening a repository's file lets go of
-  the local file (your text stays in the scratchpad), and so does reloading the page.
+  asks whether meditor may change it, and meditor asks before it overwrites a file that
+  another program changed meanwhile, and says so if the file was moved or deleted (then
+  *save as…* saves it elsewhere). A ● marks changes not saved yet, and closing the window
+  asks first. In other browsers, download the result.
+  The scratchpad stays the file's when you reload the page, restart the app, or open a
+  repository and come back, until you open another file into it, save it as another, or
+  choose *forget* in the download menu (▾); after a restart the browser asks again, at the
+  first save, whether meditor may change the file. Should the scratchpad's text be replaced
+  meanwhile by something else (a tab without the file, an import, a draft from the bin), it
+  is no longer the file's. The scratchpad is one for all of meditor's tabs and windows, and so
+  is its file: a tab that opens a file into it (or saves it as one) takes it, and the others
+  let go of theirs, saying so, and take the new one if they show the same text.
+  **Save as**: in Chrome and Edge, Ctrl+S in a scratchpad that is no file's yet, or *save
+  as…* in the download menu, asks where to save it (as `scratchpad.md`, or `.jimd` for a
+  deck); the scratchpad is then that file's, and Ctrl+S saves it there. For a repository's
+  file, *save as…* saves a copy on your computer, and the file stays the repository's. Other
+  browsers have no such dialog: there Ctrl+S downloads the scratchpad.
 - The address names the open file (`#repo=owner/name&ref=main&path=README.md`), so it can be
   bookmarked or shared.
 
@@ -274,7 +287,7 @@ that open Markdown files (`.md`, `.markdown`, `.mdx`, jimbeamer's `.jimd`) and t
 The first time, Chrome asks whether meditor may open files of that kind (*Allow*; it
 remembers the answer), and the first save whether it may change the file. The file opens
 into the scratchpad, as *open a local file* does, and saves back with **save** or Ctrl+S
-(see *Without a repository* above). With meditor already open, the file goes to the open
+(see *Without a repository* above), also after the app was closed and started again. With meditor already open, the file goes to the open
 window (Chrome 110 and later; older ones open another window): if that window holds a
 local file with unsaved changes, meditor asks whether to save it first. Given several files
 at once, meditor opens the first and says so.
