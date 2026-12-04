@@ -3,7 +3,7 @@
 
 import { renderMarkdown, sanitizeHtml, escapeHtml, isExternalLink, ID_PREFIX } from './markdown.js';
 import {
-  GitHub, GitHubError, MARKDOWN_EXT, bytesToBase64, base64ToBytes, recordCommit, encodeFile, PLAIN_FORMAT,
+  GitHub, GitHubError, MARKDOWN_EXT, bytesToBase64, base64ToBytes, recordCommit, encodeFile, decodeFile, PLAIN_FORMAT,
 } from './github.js';
 import { Auth, AUTH_KEY, credentialStore, keepSignIn, signInReturn } from './auth.js';
 import { GITHUB_APP, buildLabel } from './config.js';
@@ -43,6 +43,7 @@ import {
 import { suggest, brokenLinks, headingAnchors } from './linkassist.js';
 import { parseQuery, rankFiles, highlightHtml, outline, filterHeadings } from './quickopen.js';
 import { Backups, backupRef, backupPolicy, warningText } from './backup.js';
+import { LOCAL_TYPES, LOCAL_ACCEPT, localTitle, saveButton, changedOnDisk, launchPick } from './localfile.js';
 
 const $ = (id) => document.getElementById(id);
 const IS_MAC = /mac|iphone|ipad/i.test(navigator.userAgentData?.platform || navigator.platform || '');
@@ -197,8 +198,11 @@ async function busy(label, fn) {
 /** The open document is Markdown (the scratchpad is): rendered beside its source, with the toolbar. */
 const isMdDoc = () => !state.loc || isMarkdown(state.loc.path);
 
+/** The open document's name: its path, or the local file's in the scratchpad (if any). */
+const docName = () => (state.loc ? state.loc.path : local?.name ?? null);
+
 /** The open document is a jimbeamer deck (filetypes.js isDeck: by its name or its text). */
-const isDeckDoc = () => isMdDoc() && isDeck(state.loc ? state.loc.path : null, src().value);
+const isDeckDoc = () => isMdDoc() && isDeck(docName(), src().value);
 
 /** How the open document is rendered: the choice made for its kind (Markdown, or a deck). */
 const renderer = () => (isDeckDoc() ? state.deckRenderer : state.renderer);
@@ -403,6 +407,7 @@ async function applyLocation(want) {
     return;
   }
   const { repo, tree, loc } = r;
+  dropLocal(); // a repository's file is open now, or its scratchpad
   if (!want.ref || want.path !== loc.path) history.replaceState(null, '', formatFragment(loc));
   if (r.branches) {
     const current = branchRequests.begin();
@@ -557,12 +562,15 @@ function hideBanner() {
 
 function showDoc() {
   const loc = state.loc;
-  $('docPath').textContent = loc ? `‎${loc.path}` : 'scratchpad';
-  $('docPath').title = loc ? `${loc.owner}/${loc.name} @ ${loc.ref} : ${loc.path}` : 'kept in this browser only';
+  $('docPath').textContent = loc ? `‎${loc.path}` : local ? `‎${local.name}` : 'scratchpad';
+  $('docPath').title = loc ? `${loc.owner}/${loc.name} @ ${loc.ref} : ${loc.path}`
+    : !local ? 'kept in this browser only'
+      : local.handle ? shortcutText('a file on this computer, opened into the scratchpad: Ctrl+S saves it there', IS_MAC)
+        : 'a file on this computer, opened into the scratchpad: download it to keep your changes';
   const gh = $('viewOnGh');
   gh.hidden = !loc || state.doc.isNew;
   if (loc) gh.href = githubUrl(loc, loc.path);
-  document.title = loc ? `${basename(loc.path)} · ${loc.owner}/${loc.name} — meditor` : 'meditor';
+  document.title = loc ? `${basename(loc.path)} · ${loc.owner}/${loc.name} — meditor` : local ? localTitle(local.name) : 'meditor';
   showDocKind();
   renderTree();
   updateDirty();
@@ -949,7 +957,10 @@ function onStorage(e) {
 const isDirty = () => !!state.loc && (state.doc.isNew || src().value !== state.doc.base);
 
 function updateDirty() {
-  $('dirty').hidden = !isDirty();
+  const was = $('dirty').hidden;
+  $('dirty').hidden = !isDirty() && !localDirty();
+  // the save button's tooltip says whether there is anything to save
+  if (local && was !== $('dirty').hidden) updateCommitButton();
 }
 
 function updateStats() {
@@ -965,6 +976,14 @@ function updateStats() {
 function updateCommitButton() {
   const b = $('commit');
   const loc = state.loc;
+  // a local file in the scratchpad: the button saves it back (see "local files")
+  const save = !loc && saveButton(local, localDirty());
+  b.textContent = save ? save.label : 'commit…';
+  if (save) {
+    b.disabled = false;
+    b.title = shortcutText(save.title, IS_MAC);
+    return;
+  }
   b.disabled = !loc;
   b.title = shortcutText(!loc ? 'open a file from a repository to commit it'
     : !state.user ? 'sign in to commit'
@@ -1053,7 +1072,7 @@ function drawSource() {
   const text = src().value;
   const nl = text.indexOf('\n');
   let lang = state.loc ? fileLanguage(state.loc.path, text.slice(0, nl < 0 ? 200 : Math.min(nl, 200))) : 'markdown';
-  if (lang === 'markdown' && isDeck(state.loc ? state.loc.path : null, text)) lang = 'jimbeamer';
+  if (lang === 'markdown' && isDeck(docName(), text)) lang = 'jimbeamer';
   const syntax = syntaxFor(lang);
   if (syntax !== hl.syntax) {
     hl.syntax = syntax;
@@ -4433,7 +4452,7 @@ function createNew() {
 }
 
 function download() {
-  const name = state.loc ? basename(state.loc.path) : 'scratchpad.md';
+  const name = state.loc ? basename(state.loc.path) : local?.name ?? 'scratchpad.md';
   const blob = new Blob([src().value], { type: `${isMdDoc() ? 'text/markdown' : 'text/plain'};charset=utf-8` });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -4477,7 +4496,7 @@ async function exportHtml() {
   await renderedNow();
   const out = $('preview');
   const loc = state.loc;
-  const name = loc ? basename(loc.path) : 'scratchpad.md';
+  const name = loc ? basename(loc.path) : local?.name ?? 'scratchpad.md';
   status('Making the web page…');
   const css = await fetch('src/app.css').then((r) => (r.ok ? r.text() : '')).catch(() => '');
   const data = new Map();
@@ -4524,14 +4543,158 @@ async function printPage() {
   print();
 }
 
-async function openLocalFile(file) {
-  const text = await file.text();
+// ---------------------------------------------------------------- local files
+//
+// A file on this computer is opened into the scratchpad (state.loc stays null): with "open a
+// local file", or from the operating system (the installed app handles Markdown files:
+// manifest.webmanifest "file_handlers", and the launch queue at the end of boot). It stays
+// associated with the scratchpad, as `local`, until another file is opened, or a repository:
+// its name names the document (the title, the pane head, a `.jimd` deck, the download). With
+// a FileSystemFileHandle (Chrome, Edge: launched, or picked with showOpenFilePicker) the
+// commit button, which then says "save", and Ctrl+S write the text back to the file, in its
+// own line endings, after asking if it has changed on disk meanwhile. Without one (the file
+// input of other browsers) the text is downloaded, as the scratchpad's.
+//
+// The association is not kept over a reload: a handle could be kept in IndexedDB, but that
+// needs a store of its own, an upgrade of the database, for little. The text is kept, as the
+// scratchpad's always is.
+
+/** { name, handle (or null), format (decodeFile's), known: {lastModified, text} as last read or written } */
+let local = null;
+
+/** The local file open has changes not saved to it (only a file that can be saved has). */
+const localDirty = () => !!local?.handle && !state.loc && src().value !== local.known.text;
+
+/** Lets go of the local file (a repository's file or scratchpad is opened). */
+function dropLocal() {
+  if (!local) return;
+  if (localDirty()) toast(`Your changes to ${escapeHtml(local.name)} were not saved to it; they stay in the scratchpad.`, 8000);
+  local = null;
+  updateCommitButton();
+}
+
+/** The text of `file` as the editor holds it, and how to write it back. */
+async function readLocal(file) {
+  const { text, format } = decodeFile(new Uint8Array(await file.arrayBuffer()));
+  return { text, format, known: { lastModified: file.lastModified, text } };
+}
+
+/** Asks (in the banner) before a local file with unsaved changes gives way to `next`: true to go on. */
+function askLeaveLocal(next) {
+  return new Promise((resolve) => {
+    const name = local.name;
+    showBanner(`${name} has changes not saved to it.`, [
+      [`save, then open ${next}`, async () => { hideBanner(); resolve(await saveLocal()); }, 'primary'],
+      [`open ${next} anyway`, () => { hideBanner(); resolve(true); }],
+      ['cancel', () => { hideBanner(); resolve(false); }],
+    ]);
+  });
+}
+
+/**
+ * Opens a local file into the scratchpad, keeping the text there as an earlier version:
+ * `handle` (a FileSystemFileHandle) or `file` (a File, from the file input). `note`: said
+ * after it (that a launch gave more files).
+ */
+async function openLocal({ handle = null, file = null }, note = '') {
+  const name = handle?.name || file?.name || 'the file';
+  let read;
+  try {
+    file ??= await handle.getFile();
+    if (file.size > MAX_TEXT_BYTES) {
+      status(`${name} is too large to edit here (${formatSize(file.size)}; at most ${formatSize(MAX_TEXT_BYTES)}).`, 'warn');
+      return;
+    }
+    read = await readLocal(file);
+  } catch (e) {
+    status(`Could not read ${name}: ${e.message}`, 'bad');
+    return;
+  }
+  // (the same file again, its version on disk: what is in the editor is kept as a version)
+  if (localDirty() && handle !== local.handle && !(await askLeaveLocal(file.name))) return;
   if (state.loc) go(null);
   await routing;
   keepVersion(K.scratch, src().value, `before ${file.name} was opened into it`);
-  setText(text, true);
+  local = { name: file.name, handle, format: read.format, known: read.known };
+  setText(read.text, true);
   saveDraftNow();
-  status(`${file.name} is in the scratchpad now. Download it when done, or open a repository to commit it there.`);
+  hideBanner();
+  showDoc();
+  const how = read.format.utf8 === false
+    ? `It is not UTF-8 text: the characters meditor cannot read show as �, and it is not saved back.`
+    : handle ? shortcutText('Ctrl+S saves it back to the file.', IS_MAC)
+      : 'Download it when done, or open a repository to commit it there.';
+  status(`${file.name} is in the scratchpad now. ${how}${note ? ` ${note}` : ''}`, read.format.utf8 === false || note ? 'warn' : '');
+}
+
+/** "open a local file" where the browser has showOpenFilePicker: a file with a handle. */
+async function pickLocal() {
+  let handles;
+  try {
+    handles = await showOpenFilePicker({ id: 'meditor-local', types: LOCAL_TYPES });
+  } catch (e) {
+    if (e.name !== 'AbortError') status(`Could not open a file: ${e.message}`, 'bad');
+    return;
+  }
+  if (handles?.[0]) openLocal({ handle: handles[0] });
+}
+
+let localSaving = null;
+/**
+ * Saves the scratchpad's text to the local file (asking for permission to write, if need be);
+ * `force`: even if it has changed on disk. Resolves with whether it was written.
+ */
+function saveLocal(force = false) {
+  if (!local?.handle || state.loc) return Promise.resolve(false);
+  localSaving ??= writeLocal(local, force).finally(() => { localSaving = null; });
+  return localSaving;
+}
+
+async function writeLocal(l, force) {
+  const { handle, name } = l;
+  if (l.format.utf8 === false) {
+    status(`${name} is not UTF-8 text, so meditor does not write over the characters it could not read: download it instead.`, 'bad');
+    return false;
+  }
+  try {
+    const mode = { mode: 'readwrite' };
+    if (handle.queryPermission && (await handle.queryPermission(mode)) !== 'granted'
+      && (await handle.requestPermission(mode)) !== 'granted') {
+      status(`meditor may not write to ${name}: allow it when asked, or download the text instead.`, 'warn');
+      return false;
+    }
+    if (!force) {
+      let file = null;
+      try { file = await handle.getFile(); } catch { /* gone from the disk: written anew */ }
+      if (file && await changedOnDisk(l.known, file)) {
+        showBanner(`${name} has changed on disk since meditor last read or saved it.`, [
+          ['overwrite it', () => { hideBanner(); saveLocal(true); }],
+          ['open the version on disk', () => { hideBanner(); openLocal({ handle }); }],
+          ['cancel', () => hideBanner()],
+        ]);
+        return false;
+      }
+    }
+    const text = src().value;
+    const w = await handle.createWritable();
+    try {
+      await w.write(encodeFile(text, l.format));
+      await w.close();
+    } catch (e) {
+      await w.abort?.().catch(() => {});
+      throw e;
+    }
+    let lastModified = Date.now();
+    try { lastModified = (await handle.getFile()).lastModified; } catch { /* as now */ }
+    l.known = { lastModified, text };
+    updateDirty();
+    updateCommitButton();
+    status(`Saved ${name}.`);
+    return true;
+  } catch (e) {
+    status(`Could not save ${name}: ${e.message}. Download it instead.`, 'bad');
+    return false;
+  }
 }
 
 // ---------------------------------------------------------------- view, panels, theme
@@ -4823,10 +4986,17 @@ export async function boot() {
   $('openRepo').addEventListener('click', openRepoDialog);
   $('openRepo2').addEventListener('click', openRepoDialog);
   $('download').addEventListener('click', onDownloadClick);
-  $('commit').addEventListener('click', openCommitDialog);
+  $('commit').addEventListener('click', () => (!state.loc && local?.handle ? saveLocal() : openCommitDialog()));
+  $('localFile').accept = LOCAL_ACCEPT;
+  // where the browser has it, a picker that gives a handle, so that the file can be saved back
+  $('localFile').addEventListener('click', (e) => {
+    if (typeof showOpenFilePicker !== 'function') return;
+    e.preventDefault();
+    pickLocal();
+  });
   $('localFile').addEventListener('change', (e) => {
     const f = e.target.files[0];
-    if (f) openLocalFile(f);
+    if (f) openLocal({ file: f });
     e.target.value = '';
   });
 
@@ -5041,6 +5211,7 @@ export async function boot() {
     if (k === 's') {
       e.preventDefault();
       if (state.loc) openCommitDialog();
+      else if (local?.handle) saveLocal();
       else download();
     } else if (k === 'o') {
       e.preventDefault();
@@ -5073,8 +5244,9 @@ export async function boot() {
   addEventListener('beforeunload', (e) => {
     leaving = true;
     saveDraftNow();
-    // edits storage refused (or held back by a conflicting draft) would be lost: ask first
-    if (drafts.pending) e.preventDefault();
+    // edits storage refused (or held back by a conflicting draft) would be lost, or a local
+    // file's are not saved to it: ask first
+    if (drafts.pending || localDirty()) e.preventDefault();
   });
   addEventListener('storage', onStorage);
 
@@ -5104,5 +5276,14 @@ export async function boot() {
   showAccount();
   await route();
   updateStats();
+  // files opened with the installed app, from the operating system (manifest "file_handlers"):
+  // the launch's, now that the page is ready, and those of later launches, which come to this
+  // same window (manifest "launch_handler": focus-existing)
+  if (window.launchQueue?.setConsumer) {
+    window.launchQueue.setConsumer((params) => {
+      const pick = launchPick(params?.files);
+      if (pick) openLocal({ handle: pick.handle }, pick.note);
+    });
+  }
   setTimeout(() => pruneKept().catch(() => {}), 10000);
 }
