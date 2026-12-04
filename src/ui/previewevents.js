@@ -5,9 +5,10 @@ import { ID_PREFIX } from '../markdown.js';
 import { toggleTask } from '../edit.js';
 import { mathMarkdown } from '../htmlmd.js';
 import { findWordInLines, findWordInText, wordOrdinal } from '../find.js';
-import { applyEdit, updateStats, setView } from '../ui.js';
+import { setView } from '../ui.js';
 import { $, state, phone } from './context.js';
 import { renderer, src } from './document.js';
+import { applyEdit, updateStats } from './editor.js';
 import { renderPreview } from './preview.js';
 import { sync, caretBox, keepCaretInView } from './scrollsync.js';
 

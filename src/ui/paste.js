@@ -6,9 +6,10 @@ import { inCode, pasteLink, insertMarkdown } from '../edit.js';
 import { markdownToPaste } from '../htmlmd.js';
 import { shortcutText } from '../find.js';
 import { proposeImagePath, imageMarkdown, referencedPaths } from '../images.js';
-import { applyEdit, keepStorage, canFork } from '../ui.js';
+import { keepStorage, canFork } from '../ui.js';
 import { IS_MAC, state, toast, status } from './context.js';
 import { isMdDoc, isDeckDoc, draftKey, src, sel } from './document.js';
+import { applyEdit } from './editor.js';
 import { idbDo } from './idb.js';
 import { renderPreview } from './preview.js';
 

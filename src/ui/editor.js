@@ -1,0 +1,248 @@
+// The editor: its text replaced or edited (undoably), what follows a change, its keys and
+// toolbar commands, and autocorrect.
+
+import {
+  wrap, togglePrefix, orderedList, taskList, heading, link, codeBlock, table, rule, indent, continueList,
+  countWords, indentUnit, newlineIndent, isSubstitution,
+} from '../edit.js';
+import {
+  formatTable, nextCell, tableEnter, addRow, removeRow, addColumn, removeColumn, inTable,
+} from '../table.js';
+import { commandHeld } from '../find.js';
+import { fileLanguage } from '../filetypes.js';
+import { saveDraftNow, updateCommitButton, showMergeBanner, setView, savePrefs } from '../ui.js';
+import { scheduleLinkCheck } from './brokenlinks.js';
+import { $, IS_MAC, drafts, state, phone } from './context.js';
+import { active, isMdDoc, renderer, src, sel, isDirty, local, localDirty } from './document.js';
+import { find, closeFind, searchText } from './findbar.js';
+import { drawSource } from './highlighting.js';
+import { openMenu } from './menus.js';
+import { paste } from './paste.js';
+import { renderPreview } from './preview.js';
+import { sync } from './scrollsync.js';
+import { suggestKey } from './suggest.js';
+
+// ---------------------------------------------------------------- the editor
+
+/** Replace the whole text (opening a file); `undoable` keeps it on the undo stack. */
+export function setText(text, undoable = false) {
+  const ta = src();
+  if (undoable) {
+    applyEdit({ text, start: 0, end: 0 });
+    return;
+  }
+  ta.value = text;
+  sync.lineTops = null;
+  onTextChanged();
+}
+
+/** Apply an edit computed by edit.js through the browser, so Ctrl+Z can undo it. */
+export function applyEdit(r) {
+  const ta = src();
+  const old = ta.value;
+  let p = 0;
+  while (p < old.length && p < r.text.length && old[p] === r.text[p]) p++;
+  let s = 0;
+  while (s < old.length - p && s < r.text.length - p && old[old.length - 1 - s] === r.text[r.text.length - 1 - s]) s++;
+  const ins = r.text.slice(p, r.text.length - s);
+  ta.focus();
+  ta.setSelectionRange(p, old.length - s);
+  let ok = false;
+  ownEdit = true; // not a substitution, whatever the selection
+  try {
+    ok = ins ? document.execCommand('insertText', false, ins) : (p === old.length - s || document.execCommand('delete'));
+  } catch { ok = false; } finally { ownEdit = false; }
+  if (!ok || ta.value !== r.text) {
+    ta.value = r.text;
+  }
+  ta.setSelectionRange(r.start, r.end);
+  drafts.edit();
+  onTextChanged();
+}
+
+// ---------------------------------------------------------------- autocorrect
+//
+// With *autocorrect* off, what is typed stays as typed: no smart quotes or dashes, no text
+// replacements, no autocorrection (macOS above all; the Markdown and LaTeX they corrupt).
+// The attributes stop what the browser honours them for (Chrome on macOS: all of it, through
+// autocorrect="off"); the rest is cancelled as it arrives (isSubstitution, edit.js). Spelling
+// is still underlined.
+
+let ownEdit = false; // applyEdit is editing
+export const subst = {
+  on: true, // substitutions allowed (the browser's and system's default)
+  sel: [0, 0], // the selection last seen made by the user
+  picked: false, // the context menu was opened since the user last typed
+};
+
+export function applySubstitution() {
+  const ta = src();
+  if (subst.on) {
+    ta.removeAttribute('autocorrect');
+    ta.removeAttribute('writingsuggestions');
+  } else {
+    ta.setAttribute('autocorrect', 'off');
+    ta.setAttribute('writingsuggestions', 'false');
+  }
+}
+
+export function initSubstitution() {
+  const ta = src();
+  const seen = () => { subst.sel = [ta.selectionStart, ta.selectionEnd]; };
+  // what the user does to the selection; a substitution's selection comes with none of these
+  ta.addEventListener('keydown', () => { subst.picked = false; seen(); });
+  ta.addEventListener('input', seen);
+  ta.addEventListener('pointerup', seen);
+  ta.addEventListener('select', seen);
+  ta.addEventListener('focus', seen);
+  document.addEventListener('selectionchange', () => { if (document.activeElement === ta) seen(); });
+  ta.addEventListener('contextmenu', () => { subst.picked = true; });
+  ta.addEventListener('beforeinput', (e) => {
+    if (subst.on || ownEdit) return;
+    const [s, t] = [ta.selectionStart, ta.selectionEnd];
+    if (!isSubstitution({
+      inputType: e.inputType,
+      data: e.data,
+      composing: e.isComposing,
+      replaced: ta.value.slice(s, t),
+      chosen: s === subst.sel[0] && t === subst.sel[1],
+      picked: subst.picked,
+    })) return;
+    e.preventDefault();
+    // Chrome selected what it meant to replace, Safari may move the caret once it has given
+    // up: back to where the user left it
+    const [a, b] = subst.sel;
+    const value = ta.value;
+    ta.setSelectionRange(a, b);
+    setTimeout(() => {
+      if (ta.value === value && (ta.selectionStart !== a || ta.selectionEnd !== b)) ta.setSelectionRange(a, b);
+    });
+  });
+  $('substitute').addEventListener('change', (e) => {
+    subst.on = e.target.checked;
+    savePrefs();
+    applySubstitution();
+  });
+}
+
+const COMMANDS = {
+  bold: (s) => wrap(s, '**', '**', 'bold text'),
+  italic: (s) => wrap(s, '*', '*', 'italic text'), // '_' does not work inside a word
+  strike: (s) => wrap(s, '~~', '~~', 'struck text'),
+  code: (s) => wrap(s, '`', '`', 'code'),
+  h1: (s) => heading(s, 1),
+  h2: (s) => heading(s, 2),
+  h3: (s) => heading(s, 3),
+  ul: (s) => togglePrefix(s, '- '),
+  ol: (s) => orderedList(s),
+  task: (s) => taskList(s),
+  quote: (s) => togglePrefix(s, '> '),
+  link: (s) => link(s),
+  image: (s) => link(s, true),
+  codeblock: (s) => codeBlock(s),
+  table: (s) => table(s),
+  rule: (s) => rule(s),
+};
+
+export function command(name, button = null, viaKeyboard = false) {
+  if (state.view === 'preview') setView(phone.matches ? 'edit' : 'split');
+  // the table button, in a table: what to do with it
+  if (name === 'table' && button && inTable(sel())) {
+    openTableMenu(button, viaKeyboard);
+    return;
+  }
+  applyEdit(COMMANDS[name](sel()));
+}
+
+const TABLE_ACTIONS = [
+  ['format table', formatTable, 'pad the columns to their widest cell'],
+  ['add row below', addRow, 'a new row under this one (Tab in the last cell, or Enter at the end of the last row, add one too)'],
+  ['add column after', addColumn, 'a new column right of this one'],
+  ['delete row', removeRow, 'remove this row (not the header)'],
+  ['delete column', removeColumn, 'remove this column'],
+];
+
+function openTableMenu(button, viaKeyboard) {
+  const s = sel();
+  openMenu(button, TABLE_ACTIONS.map(([label, fn, title]) => ({
+    label, title, disabled: !fn(s), run: () => { const r = fn(sel()); if (r) applyEdit(r); },
+  })), viaKeyboard);
+}
+
+export let draftTimer;
+export let renderTimer;
+export function onTextChanged() {
+  sync.lineTops = null;
+  if (find.open) searchText(false);
+  drawSource();
+  updateDirty();
+  updateStats();
+  scheduleLinkCheck();
+  if (active.merging) showMergeBanner();
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(saveDraftNow, 400);
+  clearTimeout(renderTimer);
+  if (!isMdDoc()) return;
+  const big = src().value.length > 200000;
+  renderTimer = setTimeout(() => renderPreview(), renderer() === 'github' ? 1200 : big ? 300 : 60);
+}
+
+export function updateDirty() {
+  const was = $('dirty').hidden;
+  $('dirty').hidden = !isDirty() && !localDirty();
+  // the save button's tooltip says whether there is anything to save
+  if (local && was !== $('dirty').hidden) updateCommitButton();
+}
+
+export function updateStats() {
+  const ta = src();
+  const text = ta.value;
+  const before = text.slice(0, ta.selectionStart);
+  const line = before.split('\n').length;
+  const col = ta.selectionStart - before.lastIndexOf('\n');
+  const words = isMdDoc() ? `${countWords(text).toLocaleString()} words · ` : '';
+  $('stats').textContent = `Ln ${line}, Col ${col} · ${words}${text.split('\n').length.toLocaleString()} lines`;
+}
+
+export function onKeyDown(e) {
+  if (suggestKey(e)) return;
+  const ta = src();
+  const mod = e.ctrlKey || e.metaKey;
+  const md = isMdDoc();
+  // Ctrl+Shift+V (⌘⇧V): the paste that follows is plain text, as it was
+  if (mod && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'v') {
+    paste.plainPaste = true;
+    setTimeout(() => { paste.plainPaste = false; }, 500);
+  }
+  if (md && commandHeld(e, IS_MAC) && !e.altKey) {
+    const k = e.key.toLowerCase();
+    const map = { b: 'bold', i: 'italic', k: 'link', e: 'code', 1: 'h1', 2: 'h2', 3: 'h3' };
+    if (map[k] && !e.shiftKey) {
+      e.preventDefault();
+      command(map[k]);
+      return;
+    }
+  }
+  if (e.key === 'Escape' && find.open && !e.isComposing) {
+    e.preventDefault();
+    closeFind();
+    return;
+  }
+  if (e.key === 'Tab' && !mod && !e.altKey) {
+    e.preventDefault();
+    // in a table: to the next (previous) cell, unless several lines are selected
+    const s = sel();
+    const cell = md && !s.text.slice(s.start, s.end).includes('\n') ? nextCell(s, e.shiftKey) : null;
+    applyEdit(cell || indent(s, e.shiftKey, md ? null : indentUnit(ta.value, fileLanguage(state.loc.path) === 'make')));
+    return;
+  }
+  if (e.key === 'Enter' && !mod && !e.shiftKey && !e.altKey && !e.isComposing) {
+    const r = md ? tableEnter(sel()) || continueList(sel()) : newlineIndent(sel());
+    if (r) {
+      e.preventDefault();
+      applyEdit(r);
+      // keep the new line in view
+      if (ta.selectionEnd === ta.value.length) ta.scrollTop = ta.scrollHeight;
+    }
+  }
+}

@@ -5,9 +5,10 @@ import {
   findAll, matchFrom, matchBefore, replaceOne, replaceAll, escapeRegExp, MAX_MATCHES, anchorAfter,
   findOptionKey, shortcutText, commandHeld,
 } from '../find.js';
-import { applyEdit, updateStats, setView } from '../ui.js';
+import { setView } from '../ui.js';
 import { $, IS_MAC, keyInfo, state, phone, status } from './context.js';
 import { src } from './document.js';
+import { applyEdit, updateStats } from './editor.js';
 import { drawSource } from './highlighting.js';
 import { sync, measureLines } from './scrollsync.js';
 
