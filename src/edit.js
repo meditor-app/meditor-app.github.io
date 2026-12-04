@@ -459,3 +459,28 @@ export function insertMarkdown(sel, md) {
   const p = start + pre.length + md.length;
   return { text: text.slice(0, start) + ins + text.slice(end), start: p, end: p };
 }
+
+/**
+ * Whether an edit the editor is about to take (a `beforeinput` event) is the system rewriting
+ * what was typed rather than the user's own edit: macOS's smart quotes and dashes, its text
+ * replacements ("omw" → "On my way!"), autocorrection. With *autocorrect* off the editor
+ * cancels it. What is known of the edit:
+ * - `inputType`, `data`: the event's
+ * - `composing`: an input method is composing (dead keys, Japanese, press-and-hold accents):
+ *   never stopped
+ * - `replaced`: the text the edit replaces, the textarea's selection as the event fires
+ * - `chosen`: whether that selection is the user's own, the one last seen when they typed,
+ *   clicked or selected. Chrome on macOS makes a substitution by selecting what was just
+ *   typed (the `"`) and inserting text over it (`“`), with no keystroke in between: a
+ *   selection nobody made.
+ * - `picked`: whether the context menu was opened since the user last typed. A spelling
+ *   suggestion chosen there arrives as `insertReplacementText`, as Safari's substitutions do.
+ */
+export function isSubstitution({ inputType, data = '', composing = false, replaced = '', chosen = true, picked = false }) {
+  if (composing) return false;
+  if (inputType === 'insertReplacementText') return !picked;
+  if (inputType !== 'insertText' || !replaced || chosen || data === replaced) return false;
+  // an accent put on the letter just typed (press-and-hold "e" for "é") is the user's choice
+  const bare = (s) => (s ?? '').normalize('NFD').replace(/\p{M}/gu, '');
+  return bare(data) !== bare(replaced);
+}

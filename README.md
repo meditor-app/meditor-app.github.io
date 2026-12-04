@@ -91,6 +91,10 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
     toggle the options (`Ctrl+H` stays delete-backward)
   - the Markdown in the source is lightly coloured, and the code in fenced blocks in its
     language (` ```js `); *colours* in the panel's header turns it off
+  - *autocorrect* in the panel's header, unticked, keeps what you type as typed: no smart
+    quotes or dashes, no text replacements (macOS's "omw" → "On my way!"), no
+    autocorrection, which would corrupt Markdown and LaTeX. Spelling is still underlined,
+    and a suggestion picked from the context menu still goes in
   - *source / both / rendered* choose the panels; *files* hides the file list; drag the gaps
     between panels to resize them (double-click to reset)
 - **Rendering**: *meditor (live)* renders as you type, GitHub-flavoured: tables, task lists,
