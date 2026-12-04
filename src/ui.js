@@ -8,8 +8,7 @@ import {
 import { Auth, AUTH_KEY, credentialStore, keepSignIn, signInReturn } from './auth.js';
 import { GITHUB_APP, buildLabel } from './config.js';
 import {
-  parseFragment, formatFragment, parseGitHubUrl, splitRefPath, githubUrl, dirname, basename, joinPath,
-  removeRecent, renameRecent, ago,
+  parseFragment, formatFragment, githubUrl, dirname, basename, joinPath, removeRecent, renameRecent,
 } from './links.js';
 import { exportCss, exportTitle, exportBody, standaloneHtml, exportFileName } from './export.js';
 import { lineDiff, merge3, findConflicts, theirsLabel, draftLabel } from './diff.js';
@@ -53,7 +52,10 @@ import {
 import { renderPreview } from './ui/preview.js';
 import { onPreviewClick, onPreviewCopy, onPreviewDblClick } from './ui/previewevents.js';
 import { openQuick, initQuick } from './ui/quickswitch.js';
-import { rememberRecent, renderRecent, onRecentClick } from './ui/recent.js';
+import { rememberRecent, onRecentClick } from './ui/recent.js';
+import {
+  repoList, forgetRepos, refreshRepos, openRepoDialog, renderRepoList, openByUrl,
+} from './ui/repos.js';
 import { sync, measureLines, syncFrom, keepCaretInView } from './ui/scrollsync.js';
 import { initSuggest } from './ui/suggest.js';
 import { renderTree, onTreeClick, renderBranches } from './ui/tree.js';
@@ -68,8 +70,8 @@ if (theme) document.documentElement.dataset.theme = theme;
 // ---------------------------------------------------------------- account
 
 const credStore = credentialStore(() => localStorage, () => sessionStorage);
-const auth = new Auth(GITHUB_APP, credStore);
-const installUrl = () => `https://github.com/apps/${GITHUB_APP.slug}/installations/new`;
+export const auth = new Auth(GITHUB_APP, credStore);
+export const installUrl = () => `https://github.com/apps/${GITHUB_APP.slug}/installations/new`;
 
 /** Whoever the stored credentials say, checked with GitHub. */
 async function useCredentials() {
@@ -78,7 +80,7 @@ async function useCredentials() {
   state.gh = gh;
   // keep the cached repository list: it is checked against the user, and refreshed anyway
   state.repos = null;
-  reposFresh = false;
+  repoList.reposFresh = false;
   showAccount();
 }
 
@@ -473,130 +475,6 @@ export function updateCommitButton() {
 /** The user cannot push to the open repository, but can fork it and propose the change. */
 export const canFork = () => !!state.user && !!state.repo && !state.repo.canPush
   && state.user.login.toLowerCase() !== state.repo.owner.toLowerCase();
-
-// ---------------------------------------------------------------- repositories
-
-// The list of the user's repositories takes GitHub several requests to produce, so the last
-// one is kept in this browser and shown at once, then refreshed in the background once per
-// visit (or on ↻). It is dropped on signing in or out, and when the app's repositories change.
-
-let reposFresh = false;
-let reposLoading = null;
-
-function forgetRepos() {
-  state.repos = null;
-  reposFresh = false;
-  store.del(K.repos);
-}
-
-function cachedRepos() {
-  const c = store.get(K.repos);
-  if (!c || !state.user || c.login !== state.user.login || c.kind !== auth.kind || !Array.isArray(c.repos)) return null;
-  return c;
-}
-
-/** Fetch the list from GitHub (one fetch at a time) and keep it. */
-function loadRepos() {
-  if (reposLoading) return reposLoading;
-  const login = state.user.login;
-  reposLoading = state.gh.repos().then((repos) => {
-    if (state.user?.login !== login) return;
-    state.repos = repos;
-    reposFresh = true;
-    store.set(K.repos, { login, kind: auth.kind, at: Date.now(), repos });
-  }).finally(() => { reposLoading = null; });
-  return reposLoading;
-}
-
-function showReposAge() {
-  const c = cachedRepos();
-  $('reposAge').textContent = c ? `updated ${ago(c.at, Date.now())}` : '';
-}
-
-async function refreshRepos(quiet) {
-  const btn = $('reposRefresh');
-  btn.disabled = true;
-  if (!quiet || !state.repos) $('repoNote').textContent = 'loading your repositories…';
-  try {
-    await loadRepos();
-    if ($('repoNote').textContent === 'loading your repositories…') $('repoNote').textContent = '';
-  } catch (e) {
-    // with a list on screen already, a failed background refresh is not worth an alarm
-    if (!quiet || !state.repos) $('repoNote').textContent = e.message;
-  } finally {
-    btn.disabled = false;
-  }
-  if ($('repoDlg').open) {
-    renderRepoList();
-    showReposAge();
-  }
-}
-
-async function openRepoDialog() {
-  const dlg = $('repoDlg');
-  $('repoUrl').value = '';
-  $('repoFilter').value = '';
-  $('repoNote').textContent = state.user ? '' : 'Sign in to list your repositories, including private ones.';
-  $('repoListBox').hidden = !state.user;
-  $('repoInstall').hidden = auth.kind !== 'app';
-  $('repoInstallLink').href = installUrl();
-  renderRecent();
-  dlg.showModal();
-  $('repoUrl').focus();
-  if (!state.user) return;
-  if (!state.repos) state.repos = cachedRepos()?.repos ?? null;
-  renderRepoList();
-  showReposAge();
-  if (!reposFresh) refreshRepos(true);
-}
-
-// owner/name in alphabetical order, ignoring case
-const byName = (a, b) => a.full.localeCompare(b.full, 'en', { sensitivity: 'base' });
-
-function renderRepoList() {
-  const list = $('repoList');
-  if (!state.repos) { list.replaceChildren(); return; }
-  const f = $('repoFilter').value.trim().toLowerCase();
-  const hits = state.repos
-    .filter((r) => !f || r.full.toLowerCase().includes(f) || r.description.toLowerCase().includes(f))
-    .sort(byName)
-    .slice(0, 200);
-  list.replaceChildren(...hits.map((r) => {
-    const li = document.createElement('li');
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.dataset.repo = r.full;
-    b.innerHTML = `<span class="full">${escapeHtml(r.full)}</span>${r.private ? '<span class="badge">private</span>' : ''}${r.canPush ? '' : '<span class="badge">read-only</span>'}<span class="desc">${escapeHtml(r.description)}</span>`;
-    li.append(b);
-    return li;
-  }));
-  if (!hits.length) $('repoNote').textContent = 'No repository matches.';
-  else if ($('repoNote').textContent === 'No repository matches.') $('repoNote').textContent = '';
-}
-
-async function openByUrl(input) {
-  const p = parseGitHubUrl(input);
-  if (!p) {
-    $('repoNote').textContent = 'That is not a GitHub repository URL or owner/name.';
-    return false;
-  }
-  if (!p.rest) {
-    go({ owner: p.owner, name: p.name });
-    return true;
-  }
-  let branches = [];
-  try {
-    $('repoNote').textContent = 'looking up the branch…';
-    branches = (await state.gh.branches(p.owner, p.name)).map((b) => b.name);
-  } catch (e) {
-    $('repoNote').textContent = e.message;
-    return false;
-  }
-  const { ref, path } = splitRefPath(p.rest, branches);
-  // any file (one that is not text says so); a directory opens its README
-  go({ owner: p.owner, name: p.name, ref, path: path || undefined });
-  return true;
-}
 
 // ---------------------------------------------------------------- committing
 
