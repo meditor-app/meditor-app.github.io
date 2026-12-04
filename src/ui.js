@@ -62,6 +62,9 @@ import {
   imageId, imagesOf, forgetImages, clearPending, pendingEntry, loadPending, imagesToCommit, paste, onPaste,
   onDragOver, onDrop, movePending,
 } from './ui/paste.js';
+import {
+  sync, mirror, prepareMirror, measureLines, syncFrom, caretBox, keepCaretInView,
+} from './ui/scrollsync.js';
 
 // The theme chosen with ◐ ('light' or 'dark'; null follows the system), kept in the prefs. It
 // is set the moment this module runs, before boot() and, as a rule, before the page is first
@@ -467,7 +470,7 @@ function setText(text, undoable = false) {
     return;
   }
   ta.value = text;
-  lineTops = null;
+  sync.lineTops = null;
   onTextChanged();
 }
 
@@ -672,7 +675,7 @@ function onMenuKey(e) {
 let draftTimer;
 let renderTimer;
 function onTextChanged() {
-  lineTops = null;
+  sync.lineTops = null;
   if (find.open) searchText(false);
   drawSource();
   updateDirty();
@@ -1324,7 +1327,7 @@ function openFind(replace) {
     find.open = true;
     $('findBar').hidden = false;
     showReplace(replace);
-    lineTops = null;
+    sync.lineTops = null;
   } else if (replace) showReplace(true);
   const to = replace && input.value ? $('replaceInput') : input;
   to.focus();
@@ -1340,7 +1343,7 @@ function closeFind() {
   find.matches = [];
   find.cur = -1;
   $('findBar').hidden = true;
-  lineTops = null;
+  sync.lineTops = null;
   drawSource();
   src().focus();
 }
@@ -1956,7 +1959,7 @@ export async function renderPreview(now = false) {
     out.replaceChildren();
     out.dataset.rendered = '';
     $('renderNote').textContent = '';
-    previewBlocks = null;
+    sync.previewBlocks = null;
     return;
   }
   const by = renderer();
@@ -1997,7 +2000,7 @@ export async function renderPreview(now = false) {
   for (const box of out.querySelectorAll('input.task-list-item-checkbox[data-line]')) box.disabled = false;
   for (const img of out.querySelectorAll('img')) img.addEventListener('error', () => img.classList.add('missing'), { once: true });
   fixRelative(out);
-  previewBlocks = null;
+  sync.previewBlocks = null;
   if (by === 'jimbeamer') sizeSlides(out);
 }
 
@@ -2218,8 +2221,8 @@ function onPreviewDblClick(e) {
   ta.setSelectionRange(start, end);
   if (state.view === 'split') {
     // the rendered page stays where it is: sync scroll is held off while the source moves
-    syncSource = 'preview';
-    syncLock = performance.now() + 200;
+    sync.syncSource = 'preview';
+    sync.syncLock = performance.now() + 200;
     const { top, bottom } = caretBox(start);
     const off = Math.min(Math.max(0, y), Math.max(0, ta.clientHeight - (bottom - top) - 8));
     ta.scrollTop = Math.max(0, top - off);
@@ -2227,99 +2230,6 @@ function onPreviewDblClick(e) {
     keepCaretInView();
   }
   updateStats();
-}
-
-// ---------------------------------------------------------------- scroll sync
-//
-// Each top-level block of the preview says which source line it starts at. A hidden copy
-// of the textarea, one div per line, tells where each line is drawn once wrapped. The
-// two scroll positions are matched by interpolating between neighbouring blocks.
-
-let lineTops = null;
-let previewBlocks = null;
-let mirror = null;
-
-/** Style the hidden copy of the textarea like it; returns the textarea's top padding. */
-function prepareMirror() {
-  const ta = src();
-  if (!mirror) {
-    mirror = document.createElement('div');
-    mirror.setAttribute('aria-hidden', 'true');
-    Object.assign(mirror.style, { position: 'absolute', visibility: 'hidden', left: '-9999px', top: '0' });
-    document.body.append(mirror);
-  }
-  const cs = getComputedStyle(ta);
-  // the font property by property: with font-variant-ligatures set, the `font` shorthand
-  // reads as '' and the copy fell back to the page's size
-  for (const p of ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontVariantLigatures', 'letterSpacing', 'paddingLeft', 'paddingRight', 'tabSize', 'whiteSpace', 'overflowWrap', 'wordBreak', 'lineHeight']) {
-    mirror.style[p] = cs[p];
-  }
-  mirror.style.width = `${ta.clientWidth}px`;
-  mirror.style.boxSizing = 'border-box';
-  return parseFloat(cs.paddingTop) || 0;
-}
-
-function measureLines() {
-  if (lineTops) return lineTops;
-  const ta = src();
-  const pad = prepareMirror();
-  const lines = ta.value.split('\n');
-  const frag = document.createDocumentFragment();
-  for (const l of lines) {
-    const d = document.createElement('div');
-    d.textContent = l || '​';
-    frag.append(d);
-  }
-  mirror.replaceChildren(frag);
-  lineTops = Array.from(mirror.children, (d) => d.offsetTop + pad);
-  lineTops.push(mirror.scrollHeight + pad);
-  mirror.replaceChildren();
-  return lineTops;
-}
-
-function blocks() {
-  if (previewBlocks) return previewBlocks;
-  const root = $('preview');
-  const scroller = $('previewScroll');
-  const base = scroller.getBoundingClientRect().top - scroller.scrollTop;
-  // Top-level blocks and list items: only they carry data-line (checkboxes aside). Some sit
-  // inside a raw HTML element (<div align="center">), and some are hidden (a closed <details>).
-  previewBlocks = [...root.querySelectorAll('[data-line]:not(input)')]
-    .filter((el) => el.getClientRects().length)
-    .map((el) => ({ line: +el.dataset.line, top: el.getBoundingClientRect().top - base }))
-    .sort((a, b) => a.line - b.line || a.top - b.top);
-  return previewBlocks;
-}
-
-let syncLock = 0;
-let syncSource = null;
-
-function syncFrom(which) {
-  if (!state.sync || state.view !== 'split') return;
-  if (syncSource && syncSource !== which && performance.now() < syncLock) return;
-  syncSource = which;
-  syncLock = performance.now() + 80;
-  const ta = src();
-  const pv = $('previewScroll');
-  const bl = renderer() !== 'github' ? blocks() : [];
-  if (bl.length < 2) {
-    // no landmarks: proportional
-    const [from, to] = which === 'editor' ? [ta, pv] : [pv, ta];
-    const f = from.scrollTop / Math.max(1, from.scrollHeight - from.clientHeight);
-    to.scrollTop = f * (to.scrollHeight - to.clientHeight);
-    return;
-  }
-  const tops = measureLines();
-  const pts = [{ e: 0, p: 0 }, ...bl.map((b) => ({ e: tops[b.line] ?? 0, p: b.top })),
-    { e: Math.max(ta.scrollHeight, tops[tops.length - 1]), p: pv.scrollHeight }];
-  const [key, other, from, to] = which === 'editor' ? ['e', 'p', ta, pv] : ['p', 'e', pv, ta];
-  const y = from.scrollTop;
-  let k = 0;
-  while (k < pts.length - 2 && pts[k + 1][key] <= y) k++;
-  const a = pts[k];
-  const b = pts[k + 1];
-  const f = b[key] > a[key] ? (y - a[key]) / (b[key] - a[key]) : 0;
-  to.scrollTop = a[other] + Math.min(1, Math.max(0, f)) * (b[other] - a[other]);
 }
 
 // ---------------------------------------------------------------- the file tree
@@ -4504,8 +4414,8 @@ function applyView() {
   for (const b of document.querySelectorAll('[data-view]')) {
     if (b.tagName === 'BUTTON') b.setAttribute('aria-checked', String(b.dataset.view === v));
   }
-  lineTops = null;
-  previewBlocks = null;
+  sync.lineTops = null;
+  sync.previewBlocks = null;
   placeSplits();
 }
 
@@ -4518,8 +4428,8 @@ function setFilesVisible(on) {
     state.filesPref = on;
     savePrefs();
   }
-  lineTops = null;
-  previewBlocks = null;
+  sync.lineTops = null;
+  sync.previewBlocks = null;
   placeSplits();
 }
 
@@ -4574,8 +4484,8 @@ function initSplits() {
       delete saved[which];
       store.set(K.panels, saved);
       apply(saved);
-      lineTops = null;
-      previewBlocks = null;
+      sync.lineTops = null;
+      sync.previewBlocks = null;
     });
     h.addEventListener('pointerdown', (e) => {
       e.preventDefault();
@@ -4601,8 +4511,8 @@ function initSplits() {
         h.classList.remove('active');
         document.body.classList.remove('resizing');
         store.set(K.panels, saved);
-        lineTops = null;
-        previewBlocks = null;
+        sync.lineTops = null;
+        sync.previewBlocks = null;
       };
       h.addEventListener('pointermove', move);
       h.addEventListener('pointerup', up);
@@ -4611,8 +4521,8 @@ function initSplits() {
   }
   new ResizeObserver(() => {
     placeSplits();
-    lineTops = null;
-    previewBlocks = null;
+    sync.lineTops = null;
+    sync.previewBlocks = null;
   }).observe(ws);
 }
 
@@ -4648,29 +4558,6 @@ function initViewport() {
   vv.addEventListener('scroll', fit);
   addEventListener('focusout', () => setTimeout(fit, 100));
   fit();
-}
-
-/** Where the text at `pos` is drawn in the editor, wrapping included: its top and bottom. */
-function caretBox(pos) {
-  const ta = src();
-  const pad = prepareMirror();
-  const mark = document.createElement('span');
-  mark.textContent = '\u200b';
-  mirror.replaceChildren(document.createTextNode(ta.value.slice(0, pos)), mark);
-  const top = mark.offsetTop + pad;
-  const bottom = top + mark.offsetHeight;
-  mirror.replaceChildren();
-  return { top, bottom };
-}
-
-/** Scroll the editor so that the caret is in sight, if it is not (`at`: where in the panel, then). */
-function keepCaretInView(at = 1 / 3) {
-  const ta = src();
-  if (document.activeElement !== ta) return;
-  const { top, bottom } = caretBox(ta.selectionEnd);
-  if (top < ta.scrollTop || bottom > ta.scrollTop + ta.clientHeight) {
-    ta.scrollTop = Math.max(0, top - ta.clientHeight * at);
-  }
 }
 
 function initTheme() {
@@ -4821,7 +4708,7 @@ export async function boot() {
   $('preview').addEventListener('copy', onPreviewCopy);
   // an image that loads (or is swapped in) or a <details> that opens moves the blocks below
   // it; neither event bubbles, so they are caught on the way down (#31)
-  const moved = () => { previewBlocks = null; };
+  const moved = () => { sync.previewBlocks = null; };
   $('preview').addEventListener('load', moved, true);
   $('preview').addEventListener('toggle', moved, true);
   $('renderer').addEventListener('change', (e) => {

@@ -16,6 +16,7 @@ const SHELL = [
   'src/ui/document.js',
   'src/ui/idb.js',
   'src/ui/paste.js',
+  'src/ui/scrollsync.js',
   'src/markdown.js',
   'src/highlight.js',
   'src/emoji.js',
