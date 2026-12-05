@@ -750,6 +750,7 @@ a.minor:hover { color: var(--accent); }
 .markdown-body .math-display { margin: 0 0 16px; }
 .markdown-body .math-display, .markdown-body .jb-math-display { overflow-x: auto; overflow-y: hidden; padding: 0.1em 0; }
 .markdown-body math .tex-unknown { font: 0.75em var(--mono); color: var(--ink-soft); }
+.markdown-body math .tex-error { font: 0.75em var(--mono); color: var(--bad); text-decoration: underline wavy color-mix(in srgb, var(--bad) 60%, transparent); }
 .markdown-body math .tex-bf { font-family: var(--serif); font-weight: 700; }
 .markdown-body math .tex-it { font-family: var(--serif); font-style: italic; }
 .markdown-body math .tex-tt { font-family: var(--mono); font-size: 0.9em; }

@@ -47,8 +47,13 @@
 //   \textcolor, \url, \href, \includegraphics, accents, ties, dashes; `\begin{…}`
 //   environments: maths ones as display maths, tabular(x) as a table, itemize / enumerate /
 //   description as lists, center / flushleft / flushright / quote as text; verbatim ones as
-//   code. What it does not know (a \foo{…} of the deck's own, a tikzpicture) is shown as
-//   its LaTeX, set apart, never dropped;
+//   code. What it does not know (a package's \foo{…}, a tikzpicture) is shown as its LaTeX,
+//   set apart, never dropped;
+// - the deck's own macros (\newcommand, \def, \DeclareMathOperator …, texmacros.js): from
+//   `header-includes`, the `@preamble` blocks, then the body as it is read, expanded in prose
+//   and maths; a frame, an environment and a formula are groups, as in LaTeX, so what they
+//   define ends with them; a line of definitions shows nothing, but what jimbeamer or LaTeX
+//   would make of it otherwise (a `[2]{…}` read as a span, a `#1` in a frame not fragile);
 // - Markdown with jimbeamer's additions: `==highlight==`, `[text]{.macro}`, lettered and
 //   roman lists (`(a)`, `ii)`), an image's `{width=0.5 height=…}` (or `20%`), a lone image with alt
 //   text as a figure with a caption; `%` lines are comments; a single `~` is a tie; a pipe
@@ -61,6 +66,7 @@
 
 import { renderMarkdown, escapeHtml, safeUrl, ID_PREFIX } from './markdown.js';
 import { texToMathML } from './texmath.js';
+import { expandMacros, hasMacros, definitionEnd, ERR_OPEN, ERR_CLOSE } from './texmacros.js';
 
 // ---------------------------------------------------------------- the deck's lines
 
@@ -248,11 +254,13 @@ function holds(ctx, kind, variable) {
  * footnote definitions — and the definitions by label (`[^a]: text`, going on over indented
  * lines, further paragraphs indented, and lazy lines). Fenced code, verbatim environments and
  * `@preamble` blocks are content, as for jimbeamer's LiteralScanner.
- * @returns {{skip: Set<number>, notes: Map<string, {label: string, n: number, lines: {t: string, n: number}[]}>}}
+ * Also the `@preamble` blocks' LaTeX, joined in order (jimbeamer's split_preamble).
+ * @returns {{skip: Set<number>, notes: Map<string, {label: string, n: number, lines: {t: string, n: number}[]}>, preamble: string}}
  */
 function scanSource(lines, start) {
   const skip = new Set();
   const notes = new Map();
+  const preamble = [];
   let fence = '';
   let verb = '';
   let pre = false;
@@ -267,7 +275,7 @@ function scanSource(lines, start) {
     }
     if (pre) {
       if (PREAMBLE_END.test(t)) { pre = false; continue; }
-      if (!/^ {0,3}#{1,6}(?:[ \t]|$)/.test(t)) continue;
+      if (!/^ {0,3}#{1,6}(?:[ \t]|$)/.test(t)) { preamble.push(t); continue; }
       pre = false;
     }
     if (fence) {
@@ -290,7 +298,7 @@ function scanSource(lines, start) {
       def = null;
     }
     if (COMMENT.test(t)) continue;
-    if (PREAMBLE.test(t)) { pre = true; continue; }
+    if (PREAMBLE.test(t)) { pre = true; preamble.push(''); continue; }
     if (HTML_COMMENT_OPEN.test(t)) {
       skip.add(i);
       comment = !t.slice(t.indexOf('<!--') + 4).includes('-->');
@@ -309,7 +317,7 @@ function scanSource(lines, start) {
       skip.add(i);
     }
   }
-  return { skip, notes };
+  return { skip, notes, preamble: preamble.join('\n') };
 }
 
 // ---------------------------------------------------------------- metadata (YAML, the usual part)
@@ -724,6 +732,15 @@ function bodyTree(lines) {
       stack.push(node);
       continue;
     }
+    if (DEFINITION_LINE.test(t)) {
+      // definitions (\newcommand …), perhaps over a few lines, while a brace is open
+      const j = definitionLines(lines, k);
+      if (j >= k) {
+        top.children.push({ macro: lines.slice(k, j + 1).map((l) => l.t).join('\n').trim(), n, indent, def: true });
+        k = j;
+        continue;
+      }
+    }
     if (MACRO_LINE.test(t)) {
       top.children.push({ macro: t.trim(), n, indent });
       continue;
@@ -745,7 +762,7 @@ function bodyTree(lines) {
  * @returns {string}
  */
 export function renderDeck(source, opts = {}) {
-  let lines = String(source).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/[\uE000\uE001\u0000]/g, '').split('\n');
+  let lines = String(source).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/[\uE000-\uE005\u0000]/g, '').split('\n');
   const fm = frontMatter(lines);
   const meta = fm ? fm.meta : {};
   const start = fm ? fm.end : 0;
@@ -844,8 +861,48 @@ function makeContext(meta, opts, scan, more) {
     // a document: what only a slide means, as jimbeamer names it; inside how many directives
     // (an @if aside), and in how many @if branches not taken (which jimbeamer never looks at)
     slideOnly: [], dirDepth: 0, notTaken: 0,
+    // the deck's own macros (\newcommand …: the preamble's, then the body's, as they come), and
+    // those of them made with \gdef (which outlive a frame); whether `#` may be written as it
+    // is (not in a frame that is not fragile: its body was a macro's argument first)
+    macros: preambleMacros(meta, scan), macroGlobals: new Map(), fragile: true,
     ...more,
   };
+}
+
+/** The macros `header-includes` and the `@preamble` blocks define, in that order. */
+function preambleMacros(meta, scan) {
+  const macros = new Map();
+  const hi = meta['header-includes'];
+  const text = [...(Array.isArray(hi) ? hi : hi == null ? [] : [hi]).map(String), scan.preamble].join('\n');
+  expandMacros(text, macros, { collect: true, strict: true });
+  return macros;
+}
+
+/**
+ * `f()` in a group of LaTeX's (a frame, an environment): the macros it defines are gone after
+ * it, but for those made global (\gdef).
+ */
+function scoped(ctx, f) {
+  const scope = openScope(ctx);
+  try {
+    return f();
+  } finally {
+    closeScope(ctx, scope);
+  }
+}
+
+function openScope(ctx) {
+  const scope = [ctx.macros, ctx.macroGlobals];
+  ctx.macros = new Map(ctx.macros);
+  ctx.macroGlobals = new Map();
+  return scope;
+}
+
+function closeScope(ctx, [outer, outerGlobals]) {
+  const globals = ctx.macroGlobals;
+  ctx.macros = outer;
+  ctx.macroGlobals = outerGlobals;
+  for (const [k, v] of globals) { outer.set(k, v); outerGlobals.set(k, v); }
 }
 
 /** A heading's text (a frame's title, a section's) as inline HTML: no footnote can go there. */
@@ -873,8 +930,17 @@ function renderFrame(s, ctx, next, footline) {
   // a footnote is set again on a later slide; a slide left out sets none
   ctx.noteNums = new Map();
   const count = ctx.noteCount;
-  const title = s.title != null && s.title !== '' ? `<div class="jb-frametitle">${titleMd(s.title, ctx)}</div>` : '';
-  const body = renderFlow(bodyTree(s.lines).children, ctx);
+  // a frame is a group: what it defines is its own (and in one that is not fragile, its body
+  // was beamer's argument before LaTeX read it: a definition's # is to be written ##)
+  const [title, body] = scoped(ctx, () => {
+    ctx.fragile = opts.has('fragile');
+    try {
+      return [s.title != null && s.title !== '' ? `<div class="jb-frametitle">${titleMd(s.title, ctx)}</div>` : '',
+        renderFlow(bodyTree(s.lines).children, ctx)];
+    } finally {
+      ctx.fragile = true;
+    }
+  });
   const notes = footnotes(ctx, 'div');
   if (!keep) ctx.noteCount = count;
   return `<section class="jb-frame${plain ? ' jb-plain' : ''}${align}${keep ? '' : ' jb-excluded'}" data-line="${s.n}"${id}>`
@@ -1258,28 +1324,32 @@ function renderFlow(children, ctx) {
       seg.push({ t: c.md, n: c.n, code: c.code });
       continue;
     }
-    let block;
-    let inl;
-    if (c.raw !== undefined) {
-      // (verbatim is never looked at for what only a slide means; anything else is)
-      const refused = ctx.doc && !VERBATIM_ENVS.has(c.raw) ? slideOnlyBlock(slideOnlyIn(c.text), ctx) : '';
-      block = refused + rawEnvironment(c.raw, c.text, ctx);
-      inl = `<span class="jb-inlineblock">${block}</span>`;
-    } else if (c.math !== undefined) {
-      block = mathHtml(c.math, true);
-      inl = block;
-    } else {
-      const name = (c.macro.match(/^\\([A-Za-z@]+)/) || [])[1];
-      if (PAUSE_NAMES.has(name) && /^\\[A-Za-z@]+$/.test(c.macro) && !ctx.doc) {
+    const name = c.macro !== undefined ? (c.macro.match(/^\\([A-Za-z@]+)/) || [])[1] : '';
+    // (made when the text around them is read, in order: a definition holds from where it is)
+    const make = () => {
+      let block;
+      let inl;
+      if (c.def) return defineLines(c.macro, ctx);
+      if (c.raw !== undefined) {
+        // (verbatim is never looked at for what only a slide means; anything else is)
+        const refused = ctx.doc && !VERBATIM_ENVS.has(c.raw) ? slideOnlyBlock(slideOnlyIn(c.text), ctx) : '';
+        block = refused + rawEnvironment(c.raw, c.text, ctx);
+        inl = `<span class="jb-inlineblock">${block}</span>`;
+      } else if (c.math !== undefined) {
+        block = mathHtml(c.math, true, ctx);
+        inl = block;
+      } else if (PAUSE_NAMES.has(name) && /^\\[A-Za-z@]+$/.test(c.macro) && !ctx.doc) {
         block = '<div class="jb-pause" title="the next overlay starts here (\\pausex)"><span>pause</span></div>';
         inl = '<span class="jb-pause-mark" title="the next overlay starts here (\\pausex)">pause</span>';
       } else {
         inl = slideOnlyMark(ctx.doc ? slideOnlyIn(c.macro) : [], latexInline(c.macro, ctx), ctx);
-        if (!inl && PAUSE_NAMES.has(name)) continue; // (in a document's @if branch not taken)
         block = `<div class="jb-latexline">${inl}</div>`;
       }
-    }
-    const t = token(ctx, inl, c.math ?? c.macro ?? c.text, block);
+      return { html: inl, block };
+    };
+    // (a pause in a document's @if branch not taken: nothing at all)
+    if (PAUSE_NAMES.has(name) && ctx.doc && /^\\[A-Za-z@]+$/.test(c.macro) && !refuse(slideOnlyIn(c.macro), ctx)) continue;
+    const t = token(ctx, make, c.math ?? c.macro ?? c.text);
     // at the margin under a paragraph, an environment or maths starts a block of its own; a
     // pause, or anything indented into a list item, goes on in the paragraph or item
     const own = !c.indent && c.macro === undefined;
@@ -1406,16 +1476,30 @@ function metaInline(value, ctx) {
 
 // ---------------------------------------------------------------- tokens
 
-/** A placeholder for HTML made here, put in the Markdown and replaced after it is rendered. */
+/**
+ * A placeholder for HTML made here, put in the Markdown and replaced after it is rendered.
+ * `html` may be a function, giving {html, block, silent}: called when the Markdown around it
+ * is read (inlinePre), so that what it does (a definition) comes in the order it is written.
+ */
 function token(ctx, html, plain = '', block = null) {
-  ctx.tokens.push({ html, plain: String(plain), block });
+  ctx.tokens.push(typeof html === 'function' ? { lazy: html, html: '', plain: String(plain), block: null } : { html, plain: String(plain), block });
   return `${S0}${(ctx.tokens.length - 1).toString(36)}${S1}`;
+}
+
+/** The token `t`, made if it is still to be. */
+function force(t) {
+  if (t && t.lazy) {
+    const f = t.lazy;
+    t.lazy = null;
+    Object.assign(t, f());
+  }
+  return t;
 }
 
 /** Put the tokens' HTML in place of their placeholders (as text inside a tag's attributes). */
 function fill(html, ctx) {
   const T = ctx.tokens;
-  const at = (k) => T[parseInt(k, 36)] || { html: '', plain: '' };
+  const at = (k) => force(T[parseInt(k, 36)]) || { html: '', plain: '' };
   // a pipe table, as jimbeamer sets it: ruled the booktabs way, centred, and across the line
   // when it wraps; a header that is all blank left out, rule and all
   html = html.replace(/<table\b([^>]*)>(\s*<thead>\s*<tr>\s*<th\b[^>]*>)\uE000([0-9a-z]+)\uE001/g,
@@ -1429,6 +1513,7 @@ function fill(html, ctx) {
   html = html.replace(/(<img\b[^>]*?)(\s*\/?>)\uE000([0-9a-z]+)\uE001/g, (all, a, b, k) => (at(k).img !== undefined ? `${a}${at(k).img}${b}` : all));
   // a token alone in a paragraph: its block form
   html = html.replace(/<p( data-line="\d+")?>\uE000([0-9a-z]+)\uE001<\/p>/g, (all, line, k) => {
+    if (at(k).silent) return '';
     const b = at(k).block;
     return b ? b.replace(/^<(\w+)/, `<$1${line || ''}`) : all;
   });
@@ -1456,7 +1541,7 @@ const HIGHLIGHT_OPEN = /=(\++|-+|=*)=(?![=\s])/y;
 const STRIKE = /~~(?![~\s])((?:[^~]|~(?!~))+?)(?<!\s)~~(?!~)/y;
 const SPAN = /\[((?:[^[\]]|\\.)+)\]\{([^{}\n]*)\}/y;
 const IMAGE = /!\[([^\]]*)\]\([ \t]*(<?[^)\s>]*>?)((?:[ \t]+(["'])[^\n]*?\4)?)[ \t]*\)(?:[ \t]*\{([^{}]*)\})?/y;
-const STOPS = /[\\`$<[\]!=~"-]/g;
+const STOPS = /[\\`$<[\]!=~"\uE000-]/g;
 const TEXT_ACCENT = /\\(['`^"~=.])(\{[A-Za-z]\}|[A-Za-z])/y;
 
 const ROMAN = /^m{0,3}(?:cm|cd|d?c{0,3})(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})$/i;
@@ -1554,6 +1639,13 @@ function inlinePre(text, ctx) {
     i = hit.index;
     const c = text[i];
     const prev = text[i - 1];
+    if (c === S0) {
+      // a token made before: made now, in the order of the text
+      const e = text.indexOf(S1, i);
+      if (e > i) force(ctx.tokens[parseInt(text.slice(i + 1, e), 36)]);
+      i = e > i ? e + 1 : i + 1;
+      continue;
+    }
     if (c === '`') {
       let r = 1;
       while (text[i + r] === '`') r++;
@@ -1567,9 +1659,18 @@ function inlinePre(text, ctx) {
       if (d && /[A-Za-z@]/.test(d)) {
         MACRO.lastIndex = i;
         MACRO.test(text);
-        const end = MACRO.lastIndex;
+        let end = MACRO.lastIndex;
+        const name = text.slice(i + 1, i + 65).match(/^[A-Za-z@]+/)[0];
+        // a definition, all of it (its `[1]` too); a macro of the deck's own with its
+        // arguments, or, as a control word does, the spaces after it
+        const own = ctx.macros.get(name);
+        if (!own && DEFINITION_LINE.test(text.slice(i, i + 32))) {
+          const e = definitionEnd(text, i);
+          if (e > end) end = e;
+        } else if (own && (end === i + 1 + name.length || own.nargs > 0)) {
+          end = Math.max(end, ownMacroEnd(text, i + 1 + name.length, own));
+        }
         const src = text.slice(i, end);
-        const name = src.match(/^\\([A-Za-z@]+)/)[1];
         // (in a document, what only a slide means is marked as the error it is there)
         const found = ctx.doc ? slideOnlyIn(src) : [];
         if (PAUSE_NAMES.has(name) && src === `\\${name}`) {
@@ -1583,7 +1684,7 @@ function inlinePre(text, ctx) {
         if (lineEnd < i) { lineEnd = text.indexOf('\n', i); if (lineEnd < 0) lineEnd = n; }
         const e = closeParen;
         if (e > 0 && e < lineEnd) {
-          put(token(ctx, mathHtml(text.slice(i + 2, e), false), text.slice(i, e + 2)), e + 2, '');
+          put(token(ctx, mathHtml(text.slice(i + 2, e), false, ctx), text.slice(i, e + 2)), e + 2, '');
           continue;
         }
       }
@@ -1605,7 +1706,7 @@ function inlinePre(text, ctx) {
         const blank = e > 0 ? text.slice(i, e).search(/\n[ \t]*\n/) : 0;
         if (e > i + 2 && blank < 0) {
           const tex = text.slice(i + 2, e);
-          put(token(ctx, mathHtml(tex, true), tex), e + 2, tex);
+          put(token(ctx, mathHtml(tex, true, ctx), tex), e + 2, tex);
           continue;
         }
         i += 2;
@@ -1614,7 +1715,7 @@ function inlinePre(text, ctx) {
       MATH.lastIndex = i;
       const m = prev !== '\\' && MATH.exec(text);
       if (m) {
-        put(token(ctx, mathHtml(m[1], false), m[0]), i + m[0].length, '');
+        put(token(ctx, mathHtml(m[1], false, ctx), m[0]), i + m[0].length, '');
         continue;
       }
       i++;
@@ -1873,7 +1974,8 @@ function renderDirective(node, ctx) {
   }
   ctx.dirDepth++;
   try {
-    return refused + directive(node, name, args, overlay, at, ctx);
+    // (an environment: a group, for the macros defined in it)
+    return refused + scoped(ctx, () => directive(node, name, args, overlay, at, ctx));
   } finally {
     ctx.dirDepth--;
   }
@@ -1924,7 +2026,7 @@ function directive(node, name, args, overlay, at, ctx) {
       if (!children.length) return '';
       ctx.notTaken++;
       try {
-        return `<div class="jb-skipped">${tag(`not in this build: ${what}`)}${flow(children)}</div>`;
+        return `<div class="jb-skipped">${tag(`not in this build: ${what}`)}${scoped(ctx, () => flow(children))}</div>`;
       } finally {
         ctx.notTaken--;
       }
@@ -2020,7 +2122,7 @@ const NUMBERED_MATH = new Set(['equation', 'multline']);
 
 /** A display-maths environment, its body the TeX between \begin and \end; numbered as on paper. */
 function mathEnvironment(name, body, ctx, at = '') {
-  const html = mathHtml(`\\begin{${name}}${body}\\end{${name}}`, true);
+  const html = mathHtml(`\\begin{${name}}${body}\\end{${name}}`, true, ctx);
   const numbered = NUMBERED_MATH.has(name) && !/\\(?:nonumber|notag|tag)(?![A-Za-z])/.test(body);
   const open = html.replace('<div class="jb-math jb-math-display"', `<div class="jb-math jb-math-display${numbered ? ' jb-numbered' : ''}"${at}`);
   return numbered ? open.replace(/<\/div>$/, `<span class="jb-eqno">(${++ctx.equations})</span></div>`) : open;
@@ -2050,6 +2152,7 @@ function rawEnvironment(name, text, ctx) {
   if (end >= 0) body = body.slice(0, end);
   if (ctx.depth > MAX_DEPTH) return latexCode(text);
   ctx.depth++;
+  const scope = openScope(ctx);
   try {
     if (MATH_ENVS.has(name)) return mathEnvironment(name, body, ctx);
     if (VERBATIM_ENVS.has(name)) {
@@ -2089,6 +2192,7 @@ function rawEnvironment(name, text, ctx) {
     return latexCode(text);
   } finally {
     ctx.depth--;
+    closeScope(ctx, scope);
   }
 }
 
@@ -2244,6 +2348,15 @@ const NAMED_COLOURS = {
 
 /** The HTML that a macro `name` puts around its argument, for a span's class or ==highlight==. */
 function macroTags(name, ctx) {
+  if (ctx.macros.has(name)) {
+    // the deck's own: what it makes of a mark, split there (when the mark is text, once)
+    const html = latexInline(`\\${name}{}`, ctx);
+    const k = html.indexOf('');
+    const open = html.slice(0, k);
+    if (k >= 0 && html.indexOf('', k + 1) < 0 && open.lastIndexOf('<') <= open.lastIndexOf('>') && !/<math\b/.test(open)) {
+      return [open, html.slice(k + 1)];
+    }
+  }
   if (COLOURS[name]) return [`<span class="jb-hl jb-c-${COLOURS[name]}">`, '</span>'];
   if (ctx.doc && SLIDE_ONLY_COMMANDS.has(name) && FORMAT[name]) {
     // jimbeamer writes these out as they are (it refuses only what is written as LaTeX), and
@@ -2256,6 +2369,124 @@ function macroTags(name, ctx) {
   return [`<code class="jb-tex">\\${escapeHtml(name)}{</code>`, '<code class="jb-tex">}</code>'];
 }
 
+// ---------------------------------------------------------------- the deck's own macros
+
+/**
+ * LaTeX with the deck's macros expanded (texmacros.js), and the definitions in it made: for
+ * the rest of the frame (of the document, outside an environment), as LaTeX has it.
+ */
+function expandText(s, ctx) {
+  if (!hasMacros(s, ctx.macros)) return s;
+  return expandMacros(s, ctx.macros, { strict: true, preamble: false, globals: ctx.macroGlobals, hashes: !ctx.fragile });
+}
+
+/** A macro's error (texmacros.js's marker), shown where the macro was. */
+function macroError(message) {
+  return `<span class="jb-error" title="${escapeHtml(message)}">${escapeHtml(message)}</span>`;
+}
+
+const DEFINITION_LINE = /^[ \t]*\\(?:newcommand|renewcommand|providecommand|DeclareMathOperator|[gex]?def|let)(?![A-Za-z])/;
+// jimbeamer's bracketed span, `[text]{attributes}` (its Span), unless the brackets are a
+// macro's optional argument (its RawLatexInline, read first)
+const JB_SPAN = /(\\[A-Za-z@]+\*?)?\[((?:[^[\]]|\\.)+)\]\{([^{}\n]*)\}/g;
+
+/**
+ * The last of the lines from k that hold nothing but definitions (and a comment), the first
+ * line starting one: a definition may go on over a few lines (12 at most, none blank), while a
+ * brace is open; or -1.
+ */
+function definitionLines(lines, k) {
+  let text = '';
+  const ends = [];
+  for (let j = k; j < lines.length && j - k < 12 && (j === k || lines[j].t.trim()); j++) {
+    text += (j > k ? '\n' : '') + lines[j].t;
+    ends.push(text.length);
+  }
+  let i = 0;
+  for (;;) {
+    while (text[i] === ' ' || text[i] === '\t') i++;
+    const e = definitionEnd(text, i);
+    if (e < 0) return -1;
+    i = e;
+    while (text[i] === ' ' || text[i] === '\t') i++;
+    if (text[i] === '%') {
+      const nl = text.indexOf('\n', i);
+      i = nl < 0 ? text.length : nl;
+    }
+    // the line ends with a definition: so do the definitions
+    if (i >= text.length || text[i] === '\n') return k + ends.findIndex((x) => x >= i);
+  }
+}
+
+/**
+ * Where a use of the deck's macro `m` (its name ending at j) ends in Markdown's text: its
+ * arguments as TeX reads them, a {group} or one token each (perhaps on the next line); with
+ * none, the spaces after it, which a control word swallows.
+ */
+function ownMacroEnd(text, j, m) {
+  const blank = (k) => { while (text[k] === ' ' || text[k] === '\t') k++; return k; };
+  let n = Math.max(0, Math.min(9, m.nargs | 0));
+  // (one that ends in \xspace leaves them: \xspace looks at what follows)
+  if (!n) return /\\xspace\s*$/.test(m.body ?? '') ? j : blank(j);
+  const space = (k) => {
+    k = blank(k);
+    return text[k] === '\n' ? blank(k + 1) : k;
+  };
+  if (m.default != null) {
+    const k = space(j);
+    if (text[k] === '[') {
+      const e = text.indexOf(']', k);
+      if (e > 0 && e - k < 4000 && !/\n[ \t]*\n/.test(text.slice(k, e))) j = e + 1;
+    }
+    n--;
+  }
+  for (; n > 0; n--) {
+    const k = space(j);
+    if (text[k] === '{') {
+      let level = 0;
+      let e = -1;
+      for (let x = k; x < text.length && x - k < 4000; x++) {
+        if (text[x] === '\\') { x++; continue; }
+        if (text[x] === '{') level++;
+        else if (text[x] === '}' && --level === 0) { e = x; break; }
+      }
+      if (e < 0) break;
+      j = e + 1;
+    } else if (text[k] === '\\') {
+      const c = /^\\(?:[A-Za-z@]+|[\s\S])/.exec(text.slice(k, k + 64));
+      j = k + c[0].length;
+    } else if (k < text.length && !/[\s{}]/.test(text[k])) {
+      j = k + String.fromCodePoint(text.codePointAt(k)).length;
+    } else break;
+  }
+  return j;
+}
+
+/**
+ * Lines of definitions (\newcommand …): made, and nothing shown, as on paper; only what
+ * LaTeX would stop at, marked. As jimbeamer writes the line: a bracketed span in it (the
+ * `[2]{(#1, #2)}` of a \newcommand whose body has no braces) loses its brackets and braces,
+ * and in a frame that is not fragile a `#` is to be written `##`.
+ */
+function defineLines(text, ctx) {
+  const notes = [];
+  const written = text.replace(JB_SPAN, (all, mac, inner, attrs) => {
+    if (mac) return all;
+    const classes = [...attrs.matchAll(/\.([A-Za-z@][-\w@]*)/g)].map((x) => x[1]);
+    return classes.reduceRight((t, c) => `\\${c}{${t}}`, inner);
+  });
+  if (written !== text) {
+    notes.push(`jimbeamer reads [text]{…} as a bracketed span, so LaTeX gets ${written.trim()}: give the body a brace, or define the macro in a @preamble block`);
+  }
+  if (!ctx.fragile && /(?:^|[^#])#[1-9]/.test(written)) {
+    notes.push('in a frame that is not fragile LaTeX stops at #1 (Illegal parameter number): write ##1, make the frame {.fragile}, or define the macro in a @preamble block');
+  }
+  const out = expandMacros(written, ctx.macros, { strict: true, preamble: false, globals: ctx.macroGlobals, hashes: !ctx.fragile });
+  for (const m of out.matchAll(/\uE002([^\uE003]*)\uE003?/g)) notes.push(m[1]);
+  const html = notes.map(macroError).join(' ');
+  return { html, block: html ? `<div class="jb-latexline">${html}</div>` : '', silent: !html };
+}
+
 /**
  * Inline LaTeX as HTML: text, groups, maths, the macros above (an unknown one as its source,
  * set apart), accents, ties, dashes and TeX quotes.
@@ -2264,7 +2495,8 @@ function latexInline(src, ctx) {
   if (ctx.depth > MAX_DEPTH) return escapeHtml(src);
   ctx.depth++;
   try {
-    return latexRun(String(src), 0, String(src).length, ctx);
+    const s = expandText(String(src), ctx);
+    return latexRun(s, 0, s.length, ctx);
   } finally {
     ctx.depth--;
   }
@@ -2312,7 +2544,7 @@ function latexRun(s, from, to, ctx) {
           const e = s.indexOf(d === '(' ? '\\)' : '\\]', i + 2);
           if (e > 0 && e < to) {
             flush();
-            out += mathHtml(s.slice(i + 2, e), d === '[');
+            out += mathHtml(s.slice(i + 2, e), d === '[', ctx);
             i = e + 2;
             continue;
           }
@@ -2326,6 +2558,12 @@ function latexRun(s, from, to, ctx) {
       if (ACCENTS[name] !== undefined && name.length === 1) {
         const g = group(j);
         if (g) { text += (s.slice(g[0], g[1]) + ACCENTS[name]).normalize('NFC'); i = g[2]; continue; }
+      }
+      if (name === 'xspace') {
+        // a space, unless punctuation (or nothing) follows
+        if (j < to && !/^(?:[\s,.'’/?;:!~\-)\]}]|\\[ /]|\\footnote)/.test(s.slice(j, j + 10))) text += ' ';
+        i = j;
+        continue;
       }
       if (Object.hasOwn(SYMBOLS, name) && (s[j] !== '{' || s.startsWith('{}', j))) {
         text += SYMBOLS[name];
@@ -2466,12 +2704,20 @@ function latexRun(s, from, to, ctx) {
       continue;
     }
     if (c === '}') { i++; continue; }
+    if (c === ERR_OPEN) {
+      const e = s.indexOf(ERR_CLOSE, i);
+      const end = e < 0 || e > to ? to : e;
+      flush();
+      out += macroError(s.slice(i + 1, end));
+      i = Math.min(to, end + 1);
+      continue;
+    }
     if (c === '$') {
       const two = s[i + 1] === '$';
       const e = s.indexOf(two ? '$$' : '$', i + (two ? 2 : 1));
       if (e > 0 && e < to) {
         flush();
-        out += mathHtml(s.slice(i + (two ? 2 : 1), e), two);
+        out += mathHtml(s.slice(i + (two ? 2 : 1), e), two, ctx);
         i = e + (two ? 2 : 1);
         continue;
       }
@@ -2522,11 +2768,14 @@ function graphic(path, opt, ctx) {
 
 // ---------------------------------------------------------------- maths
 
-/** Maths as MathML (texmath.js), the source in the tooltip. */
-function mathHtml(tex, display, title = null) {
+/**
+ * Maths as MathML (texmath.js), the source in the tooltip; the deck's macros expanded, and
+ * those the formula defines its own (a formula is a group in LaTeX).
+ */
+function mathHtml(tex, display, ctx, title = null) {
   const t = String(tex).trim();
-  const tip = escapeHtml(title ?? (display ? t : `$${t}$`));
-  const math = texToMathML(t, { display });
+  const tip = escapeHtml(title ?? (display ? t : `$${t}$`)).replace(/[\uE002\uE003]/g, '');
+  const math = texToMathML(t, { display, macros: ctx.macros, scoped: true, strict: true, preamble: false });
   return display
     ? `<div class="jb-math jb-math-display" title="${tip}">${math}</div>`
     : `<span class="jb-math" title="${tip}">${math}</span>`;

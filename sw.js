@@ -69,6 +69,7 @@ const SHELL = [
   'src/table.js',
   'src/export.js',
   'src/texmath.js',
+  'src/texmacros.js',
   'src/localfile.js',
   'src/renderjob.js',
   'src/renderqueue.js',

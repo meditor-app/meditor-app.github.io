@@ -281,3 +281,142 @@ test('linear time', () => {
     return [() => texToMathML(s, { display: true }), s];
   }, { n: 400, fast: 30 });
 });
+
+// ---------------------------------------------------------------- macros (texmacros.js)
+
+/** The macros `defs` defines. */
+const macros = (defs) => {
+  const m = new Map();
+  if (defs) texToMathML(defs, { macros: m });
+  return m;
+};
+/** A name for macro number k: letters only. */
+const word = (k) => { let s = ''; do { s += String.fromCharCode(97 + (k % 26)); k = Math.floor(k / 26); } while (k); return s; };
+
+test('macros: \\newcommand with arguments and a default for #1, nested, taking arguments from what follows', () => {
+  const m = macros('\\newcommand{\\R}{\\mathbb{R}}\\newcommand{\\pair}[2]{(#1, #2)}\\newcommand{\\opt}[2][0]{#1_{#2}}'
+    + '\\newcommand*\\norm[1]{\\lVert #1 \\rVert}\\newcommand{\\f}{\\frac}\\newcommand{\\g}{\\h}\\newcommand{\\h}[1]{[#1]}');
+  assert.deepEqual([...m.keys()], ['R', 'pair', 'opt', 'norm', 'f', 'g', 'h']);
+  assert.deepEqual(m.get('opt'), { nargs: 2, default: '0', body: '#1_{#2}' });
+  const same = (a, b) => assert.equal(body(a, { macros: m }), body(b), a);
+  same('x \\in \\R', 'x \\in \\mathbb{R}');
+  same('\\R^n', '\\mathbb{R}^n');
+  same('\\pair{a}{b}', '(a, b)');
+  same('\\pair ab', '(a, b)');
+  same('\\pair{\\pair12}{c}', '((1, 2), c)');
+  same('\\opt{x}', '0_{x}');
+  same('\\opt[k]{x}', 'k_{x}');
+  same('\\norm{\\R}', '\\lVert \\mathbb{R} \\rVert');
+  same('\\f12', '\\frac12'); // the expansion takes its arguments from the text after it
+  same('\\g{x}', '[x]');
+  same('\\text{in \\R}', '\\text{in \\mathbb{R}}');
+  same('\\alpha\\R', '\\alpha\\mathbb{R}');
+  // the annotation is the TeX as written
+  assert.match(texToMathML('\\R', { macros: m }), /<annotation encoding="application\/x-tex">\\R<\/annotation>/);
+  // macros given as a Map by the caller
+  const given = new Map([['N', { nargs: 0, body: '\\mathbb{N}' }], ['abs', { nargs: 1, default: null, body: '|#1|' }]]);
+  assert.equal(body('\\abs{\\N}', { macros: given }), body('|\\mathbb{N}|'));
+});
+
+test('macros: \\renewcommand wins over a known command; \\providecommand only defines; \\def, \\let, \\DeclareMathOperator', () => {
+  const m = macros('\\renewcommand{\\vec}[1]{\\mathbf{#1}}\\providecommand{\\vec}{NO}\\providecommand{\\eps}{\\varepsilon}'
+    + '\\def\\twice#1{#1#1}\\def\\sq#1#2{#1^{#2}}\\let\\phi\\varphi\\let\\alias=\\eps\\DeclareMathOperator{\\rank}{rank}\\DeclareMathOperator*{\\argmax}{arg\\,max}');
+  const same = (a, b, o = {}) => assert.equal(body(a, { macros: m, ...o }), body(b, o), a);
+  same('\\vec v', '\\mathbf{v}');
+  same('\\eps', '\\varepsilon');
+  same('\\twice{ab}', 'abab');
+  same('\\sq x2', 'x^{2}');
+  same('\\phi + \\alias', '\\varphi + \\varepsilon');
+  // an operator as \sin is one: upright, a thin space before what follows; starred, limits under
+  same('\\rank A', '\\operatorname{rank} A');
+  assert.equal(body('\\rank A', { macros: m }), body('\\sin A').replace('sin', 'rank'));
+  same('\\argmax_x f', '\\operatorname*{arg\\,max}_x f', { display: true });
+  assert.match(body('\\argmax_x f', { macros: m, display: true }), /<munder>/);
+  // what \let copies is the meaning then: a later \renewcommand of the original leaves it
+  const n = macros('\\newcommand{\\a}{1}\\let\\b\\a\\renewcommand{\\a}{2}');
+  assert.equal(body('\\a\\b', { macros: n }), body('21'));
+});
+
+test('macros: in reading order; one used before its definition is unknown, as LaTeX has it', () => {
+  const m = new Map();
+  assert.match(texToMathML('\\later', { macros: m }), /<mtext class="tex-unknown">\\later<\/mtext>/);
+  texToMathML('\\newcommand{\\later}{L}', { macros: m });
+  assert.equal(body('\\later', { macros: m }), '<mi>L</mi>');
+  texToMathML('\\renewcommand{\\later}{M}', { macros: m });
+  assert.equal(body('\\later', { macros: m }), '<mi>M</mi>');
+  // in one formula too: the definition holds from where it is
+  assert.equal(body('\\x \\newcommand{\\x}{y} \\x'), '<mtext class="tex-unknown">\\x</mtext><mi>y</mi>');
+  // a definition in a formula goes into the map (MathJax), or stays in the formula (scoped: LaTeX)
+  const k = new Map();
+  texToMathML('\\newcommand{\\q}{Q}\\q', { macros: k, scoped: true });
+  assert.equal(k.size, 0);
+  texToMathML('\\newcommand{\\q}{Q}\\q', { macros: k });
+  assert.ok(k.has('q'));
+  // without a map, a formula's definitions are its own
+  assert.equal(body('\\def\\z{Z}\\z'), '<mi>Z</mi>');
+  // a definition makes nothing
+  assert.equal(body('\\newcommand{\\w}{W}'), '');
+  // strict: \newcommand of a macro defined is LaTeX's error, and the first stays
+  const s = macros('\\newcommand{\\c}{1}');
+  assert.match(body('\\newcommand{\\c}{2}\\c', { macros: s, strict: true }), /<mtext class="tex-error"[^>]*>\\newcommand\{\\c\}: \\c is already defined[^<]*<\/mtext><mn>1<\/mn>/);
+  // and \DeclareMathOperator outside the preamble
+  assert.match(body('\\DeclareMathOperator{\\op}{op}\\op', { preamble: false }), /tex-error[^>]*>\\DeclareMathOperator\{\\op\}: can be used only in the preamble<\/mtext><mtext class="tex-unknown">\\op/);
+  // what cannot be read is said
+  assert.match(body('\\newcommand{\\n}[x]{y}'), /tex-error[^>]*>\\newcommand\{\\n\}: \[x\] is not a number/);
+  assert.match(body('\\def\\d(#1){#1}'), /tex-error[^>]*>\\def\\d: delimited parameters/);
+  // ## in a body is a # of a definition inside it
+  assert.equal(body('\\newcommand{\\mk}{\\newcommand{\\in}[1]{[##1]}}\\mk\\in{q}'), body('[q]'));
+});
+
+test('macros: one that never stops, or makes too much, is an error at once, in its place', () => {
+  // exponential: each level doubles the last, 2^40 tokens
+  const names = Array.from({ length: 41 }, (_, k) => `\\bb${'I'.repeat(k)}`);
+  const doubling = `\\def${names[0]}{x}${names.slice(1).map((n, k) => `\\def${n}{${names[k]}${names[k]}}`).join('')}${names[40]}`;
+  const bombs = ['\\def\\a{\\a}\\a', '\\def\\a{\\a\\a}\\a', '\\def\\a{x\\a}\\a', '\\newcommand{\\a}[1]{\\a{#1#1}}\\a{x}', doubling];
+  for (const b of bombs) {
+    const t = performance.now();
+    const html = texToMathML(`${b} + 1`);
+    assert.ok(performance.now() - t < 2000, b.slice(0, 30));
+    assert.match(html, /<mtext class="tex-error"[^>]*>\\[a-zA-Z]+: (?:macros nested over 100 deep|expands to over 20000 tokens)<\/mtext>/, b.slice(0, 30));
+    // and the rest of the formula is there
+    assert.match(html, /<mn>1<\/mn>/, b.slice(0, 30));
+    assert.ok(html.length < 100000, b.slice(0, 30));
+  }
+  // a macro that blew up does so again at once (and those using it)
+  const m = macros('\\def\\a{\\a\\a}\\newcommand{\\b}{\\a}');
+  const t = performance.now();
+  for (let i = 0; i < 1000; i++) assert.match(texToMathML('\\a + \\b', { macros: m }), /tex-error[^]*tex-error/);
+  assert.ok(performance.now() - t < 2000);
+  // many uses of a big (but bounded) macro: the formula's output is bounded
+  const big = macros(`\\newcommand{\\big}{${' y'.repeat(5000)}}`);
+  assert.match(texToMathML('\\big'.repeat(200), { macros: big }), /tex-error[^>]*>macros: output over/);
+});
+
+test('macros: their text is escaped as typed text is', () => {
+  const m = macros('\\newcommand{\\x}{<script>alert(1)</script>}\\newcommand{\\q}{\\text{"&amp;" <b>}}\\newcommand{\\e}[1]{#1}');
+  for (const tex of ['\\x', '\\q', '\\e{<img src=x onerror=alert(1)>}', '\\e{"}', '\\newcommand{\\y}{\\text{</mtext><script>}}\\y']) {
+    const html = texToMathML(tex, { macros: m });
+    assert.doesNotMatch(html, /<(?!\/?(?:math|semantics|mrow|annotation|mi|mo|mn|mtext|mspace)\b)[a-z]/i, tex);
+    assert.doesNotMatch(html.replace(/<annotation[^]*<\/annotation>/, ''), /"&|& |<script|<img|<b>/, tex);
+  }
+  // an error's message is text, in an attribute and out
+  assert.match(texToMathML('\\newcommand{\\n}[<x" y>]{}'), /tex-error" title="\\newcommand\{\\n\}: \[&lt;x&quot; y&gt;\]/);
+});
+
+test('macros: linear time, uses and definitions by the thousand', () => {
+  const m = macros('\\newcommand{\\R}{\\mathbb{R}}\\newcommand{\\pair}[2]{(#1, #2)}\\newcommand{\\opt}[2][0]{#1_{#2}}\\def\\a{\\a\\a}');
+  const cases = {
+    uses: (n) => '\\R + \\pair{x}{\\R} - \\opt{y} '.repeat(n),
+    definitions: (n) => Array.from({ length: n }, (_, k) => `\\newcommand{\\m${word(k)}}{x}\\m${word(k)} `).join(''),
+    nested: (n) => `${'\\pair{'.repeat(n)}x${'}{y}'.repeat(n)}`,
+    bombs: (n) => '\\a + '.repeat(n),
+    unclosed: (n) => '\\newcommand{\\z}{'.repeat(n),
+    'unknown names': (n) => '\\foo \\bar '.repeat(n),
+  };
+  for (const [label, make] of Object.entries(cases)) {
+    assertLinear(`macros: ${label}`, (n) => {
+      const s = make(n);
+      return () => texToMathML(s, { macros: new Map(m) });
+    }, { n: 2000 });
+  }
+});

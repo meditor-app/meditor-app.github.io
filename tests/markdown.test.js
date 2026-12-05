@@ -170,6 +170,41 @@ test('display math: $$ blocks and math fences, set apart', () => {
   assert.match(renderMarkdown('$$\nx\n$$\n\ntext'), /^<div class="math math-display" data-line="0" title="x"><math display="block"><semantics><mrow><mi>x<\/mi><\/mrow><annotation encoding="application\/x-tex">[^<]*<\/annotation><\/semantics><\/math><\/div>\n<p data-line="4">/);
 });
 
+test('maths: a \\newcommand in a formula holds for the formulas after it, as GitHub\'s MathJax has it', () => {
+  const mathml = (html) => html.replace(/<annotation[^>]*>[^<]*<\/annotation>/g, '');
+  const html = mathml(renderMarkdown([
+    'Before: $\\R$.', '', '$$', '\\newcommand{\\R}{\\mathbb{R}}', '\\newcommand{\\norm}[2][2]{\\lVert #2 \\rVert_{#1}}', '\\DeclareMathOperator{\\Rk}{Rk}', '$$', '',
+    'Then $x \\in \\R$, $\\norm{v}$, $\\norm[1]{v}$, $\\Rk A$ (as $\\sin A$).', '', '```math', '\\renewcommand{\\R}{\\mathbb{Q}}\\R', '```', '', '- in a list: $\\R$',
+    '', '| $\\R$ |', '|---|', '| $\\def\\a{\\a\\a}\\a$ |',
+  ].join('\n')));
+  // used before it is defined: unknown, as MathJax has it
+  assert.match(html, /Before: <span class="math math-inline" title="\$\\R\$"><math><semantics><mrow><mtext class="tex-unknown">\\R<\/mtext>/);
+  // the definitions' formula shows nothing
+  assert.match(html, /<div class="math math-display" data-line="2" title="[^"]*"><math display="block"><semantics><mrow><\/mrow><\/semantics><\/math><\/div>/);
+  assert.match(html, /Then <span[^>]*><math><semantics><mrow><mi>x<\/mi><mo[^>]*>∈<\/mo><mi>ℝ<\/mi>/);
+  assert.match(html, /‖<\/mo><mi>v<\/mi><msub><mo[^>]*>‖<\/mo><mn>2<\/mn><\/msub>/);
+  assert.match(html, /‖<\/mo><mi>v<\/mi><msub><mo[^>]*>‖<\/mo><mn>1<\/mn><\/msub>/);
+  assert.match(html, /<mi>Rk<\/mi><mspace width="0.1667em"\/><mi>A<\/mi>[\s\S]*<mi>sin<\/mi><mspace width="0.1667em"\/><mi>A<\/mi>/);
+  // redefined, in reading order, for the list and the table after it
+  assert.match(html, /in a list: <span[^>]*><math><semantics><mrow><mi>ℚ<\/mi>/);
+  assert.match(html, /<th><span[^>]*><math><semantics><mrow><mi>ℚ<\/mi>/);
+  // a macro that never stops: an error, at once
+  assert.match(html, /<mtext class="tex-error" title="\\a: macros nested over 100 deep">/);
+  // one page's macros are not the next one's
+  assert.match(renderMarkdown('$\\R$'), /tex-unknown/);
+  // escaped as typed text is
+  const evil = renderMarkdown('$\\newcommand{\\x}{\\text{<script>"&"}}$ $\\x$');
+  assert.doesNotMatch(evil, /<script|"&"/);
+  assert.match(evil, /<mtext>&lt;script&gt;&quot;&amp;&quot;<\/mtext>/);
+});
+
+test('maths with macros: linear time', () => {
+  assertLinear('Markdown maths, macros used and defined', (n) => {
+    const s = `$\\newcommand{\\R}{\\mathbb{R}}$\n\n${'Some $x \\in \\R$ and $\\def\\f#1{#1^2}\\f{y}$, $$\\R^n$$\n'.repeat(n)}`;
+    return () => renderMarkdown(s);
+  }, { n: 2000 });
+});
+
 test('Mermaid diagrams show their source and point to GitHub\'s renderer', () => {
   const out = renderMarkdown('```mermaid\ngraph TD; A-->B\n```');
   assert.match(out, /^<div class="mermaid-source" data-line="0"><p class="mermaid-note">Mermaid diagram — shown by GitHub; <button type="button" class="mermaid-switch" data-renderer="github">switch the renderer to GitHub \(exact\)<\/button> to see it<\/p>/);
