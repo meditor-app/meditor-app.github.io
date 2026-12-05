@@ -152,10 +152,15 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   meaning of LaTeX's own commands (a `\newcommand` of one LaTeX already has is not refused).
   Other LaTeX it does not know (a macro from a package, a `tikzpicture`) is shown as it is
   written; a slide whose content would not fit is marked. A slide looks as beamer sets it,
-  measured against jimbeamer's PDF (`tests/fidelity`): Latin Modern Sans at beamer's sizes,
-  its margins, bullets, numbered squares, blocks and title page, the body centred as beamer
-  centres it, and Madrid, Warsaw and metropolis (and their kin, approximately) with their
-  frame title bars, blocks, headlines and footlines. LaTeX's space is kept, to scale:
+  measured against jimbeamer's PDF (`tests/fidelity`): Latin Modern Sans at beamer's sizes
+  (in its design for each size), its margins, bullets, numbered squares, blocks, theorems,
+  tabulars and title page, the body centred as beamer centres it (a frame too full set under
+  its title, running off the bottom), and beamer's themes as their parts make them: the colour
+  themes (`colortheme`, read with the theme's own), the font themes (`fonttheme`), the inner
+  themes' blocks and the outer themes' frame titles, headlines and footlines (infolines,
+  miniframes, smoothbars, split, shadow; metropolis; a sidebar or tree theme approximately).
+  Overlays are all shown, marked, laid out as the last overlay is; `align`, `gather` and their
+  kin are numbered a row. LaTeX's space is kept, to scale:
   `\vspace` (a line of its own puts it between paragraphs), `\hspace` (both starred, negative
   too), `\vfill` (pushing what follows down the slide), `\hfill` (to the end of its line),
   `\smallskip`/`\medskip`/`\bigskip`, `\\[len]`, `\newline`, `\quad` & co., `\rule`,

@@ -1126,7 +1126,8 @@ a.minor:hover { color: var(--accent); }
 .markdown-body .jb-num { margin-left: 1.5em; }
 .markdown-body .jb-frame.jb-overflow { border-color: var(--bad); }
 /* (a frame too full has no fill to centre its body by: beamer sets it right under the title,
-   closer than the title's own space, and lets it run off the bottom; ui.js marks it before) */
+   closer than the title's own space, and lets it run off the bottom; src/ui/preview.js marks
+   it, laid out as any other, so the mark does not come and go) */
 .markdown-body .jb-deck .jb-frame.jb-overflow:not(.jb-b) > .jb-frametitle { margin-bottom: calc(-1.8 * var(--jb-u)); }
 .markdown-body .jb-deck .jb-bar .jb-frame.jb-overflow:not(.jb-b) > .jb-frametitle { margin-bottom: calc(1.75 * var(--jb-u)); }
 .markdown-body .jb-frame.jb-overflow::after {
@@ -1553,10 +1554,20 @@ a.minor:hover { color: var(--accent); }
 }
 .markdown-body .jb-blkbox .jb-frame .jb-alertblock { --jb-btf: var(--jb-bta-fg); --jb-btb: var(--jb-bta-bg); --jb-bbb: var(--jb-bba-bg); }
 .markdown-body .jb-blkbox .jb-frame :is(.jb-exampleblock, .jb-thm-example) { --jb-btf: var(--jb-bte-fg); --jb-btb: var(--jb-bte-bg); --jb-bbb: var(--jb-bbe-bg); }
-.markdown-body .jb-blkbox .jb-frame .jb-block > .jb-blocktitle { margin: 0; padding: calc(0.6 * var(--jb-u)) calc(4 * var(--jb-p)) calc(0.5 * var(--jb-u)); color: var(--jb-btf); background: var(--jb-btb); }
-.markdown-body .jb-blkbox .jb-frame .jb-block > .jb-blockbody { padding: calc(0.6 * var(--jb-u)) calc(4 * var(--jb-p)) calc(0.9 * var(--jb-u)); }
-.markdown-body .jb-blkbox .jb-frame .jb-block, .markdown-body .jb-blkbox .jb-frame .jb-block + * { margin-top: calc(3.4 * var(--jb-u)); }
-.markdown-body .jb-blkbox .jb-framebody > .jb-block:last-child { margin-bottom: calc(5 * var(--jb-u)); }
+.markdown-body .jb-blkbox .jb-frame .jb-block > .jb-blocktitle { margin: 0; padding: calc(0.35 * var(--jb-u)) calc(4 * var(--jb-p)) calc(0.25 * var(--jb-u)); color: var(--jb-btf); background: var(--jb-btb); }
+.markdown-body .jb-blkbox .jb-frame .jb-block > .jb-blockbody { padding: calc(0.8 * var(--jb-u)) calc(4 * var(--jb-p)) calc(1.2 * var(--jb-u)); }
+.markdown-body .jb-blkbox .jb-frame .jb-block, .markdown-body .jb-blkbox .jb-frame .jb-block + * { margin-top: calc(3.5 * var(--jb-u)); }
+/* (the rounded inner theme's: a body less padded; with a shadow, further apart; and the
+   title the text's size in a box as tall as the default inner theme's \large one) */
+.markdown-body .jb-inner-rounded.jb-blkbox .jb-frame .jb-block > .jb-blockbody { padding-block: calc(0.4 * var(--jb-u)) calc(0.6 * var(--jb-u)); }
+.markdown-body .jb-shadow.jb-blkbox .jb-frame .jb-block, .markdown-body .jb-shadow.jb-blkbox .jb-frame .jb-block + * { margin-top: calc(4.2 * var(--jb-u)); }
+.markdown-body .jb-btnormal.jb-blkbox:not(.jb-inner-rounded) .jb-frame .jb-block > .jb-blocktitle { padding-block: calc(0.1 * var(--jb-u)); }
+/* (and the frame's body centred as these boxes make beamer centre it: measured) */
+.markdown-body .jb-blkbox .jb-framebody > .jb-block:last-child { margin-bottom: calc(6 * var(--jb-u)); }
+.markdown-body .jb-inner-rounded.jb-blkbox .jb-framebody > .jb-block:last-child { margin-bottom: calc(2 * var(--jb-u)); }
+.markdown-body .jb-shadow.jb-blkbox .jb-framebody > .jb-block:last-child { margin-bottom: calc(7 * var(--jb-u)); }
+/* (a frame under the infolines headline or smoothbars' is set a little lower) */
+.markdown-body :is(.jb-outer-smoothbars, .jb-outer-infolines) .jb-headline ~ .jb-frametitle + .jb-framebody { padding-top: calc(0.6 * var(--jb-u)); }
 /* (the themes that set block titles at the text's size) */
 .markdown-body .jb-btnormal .jb-frame .jb-blocktitle { font-size: 1em; line-height: calc(var(--jb-bs) / var(--jb-pt)); font-family: var(--jb-sans); }
 .markdown-body .jb-inner-rounded.jb-blkbox .jb-frame .jb-block { border-radius: calc(1.6 * var(--jb-u)); }

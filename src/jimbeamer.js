@@ -1459,12 +1459,13 @@ function renderFlow(children, ctx) {
     if (seg.length) parts.push(renderSegment(seg, ctx));
     seg = [];
   };
-  // (an environment right after another, blank lines aside: jimbeamer writes the two with no
-  // blank line between, one paragraph in LaTeX, and app.css sets the second closer)
+  // (an environment on the line after another: one paragraph in LaTeX, and app.css sets the
+  // second closer; a blank line between them is a paragraph break, as jimbeamer keeps it since
+  // its #60)
   let afterRaw = false;
   for (const c of children) {
     const joined = afterRaw && c.raw !== undefined;
-    afterRaw = c.raw !== undefined || (afterRaw && c.md !== undefined && !c.md.trim());
+    afterRaw = c.raw !== undefined;
     if (c.dir !== undefined) {
       flush();
       parts.push(renderDirective(c, ctx));
