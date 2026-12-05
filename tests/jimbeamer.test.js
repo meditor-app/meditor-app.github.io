@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { renderDeck, parseMeta, deckLabels, asBool, aspectRatio, babelLanguage, highlightLevels, documentClass, jimbeamerOutline } from '../src/jimbeamer.js';
+import { renderDeck, themeLook, parseMeta, deckLabels, asBool, aspectRatio, babelLanguage, highlightLevels, documentClass, jimbeamerOutline } from '../src/jimbeamer.js';
 import { isDeck, looksLikeDeck, isMarkdown, fileLanguage } from '../src/filetypes.js';
 import { brokenLinks } from '../src/linkassist.js';
 import { VECTORS, withoutOwnMath } from './xss-vectors.js';
@@ -149,7 +149,7 @@ test('frames: headings, breaks, a slide\'s own block, setext; sections; content 
 test('the title page, the outline, the slides\' shape and type', () => {
   const deck = "---\ntitle: 'Lecture 7\\\\The Rules'\nsubtitle: '**bold** $x_1$'\nauthor: [A, B]\ndate: today\ntoc: true\naspectratio: 169\nfontsize: 10pt\ntheme: Madrid\n---\n# Intro {.section}\n# F\nx\n# Sub {.subsection}\n";
   const html = renderDeck(deck);
-  assert.match(html, /<div class="jb-deck jb-ar-169 jb-fs-10 jb-bar jb-theme-madrid" data-jb-ratio="1.7778">/);
+  assert.match(html, /<div class="jb-deck jb-ar-169 jb-fs-10 jb-theme-madrid jb-inner-rounded jb-outer-infolines jb-cpal-whale jb-ctl-whale jb-cblk-orchid jb-bar jb-tlbox jb-blkbox jb-shadow" data-jb-ratio="1.7778">/);
   const s = slides(html);
   assert.match(s[0].cls, /jb-titlepage/);
   assert.match(s[0].body, /<div class="jb-title">Lecture 7<br>The Rules<\/div>/);
@@ -163,7 +163,7 @@ test('the title page, the outline, the slides\' shape and type', () => {
   // no title: no title page; titlepage: false, none either; default shape 4:3 at 11pt
   assert.doesNotMatch(renderDeck('# a\nb'), /jb-titlepage/);
   assert.doesNotMatch(renderDeck('---\ntitle: x\ntitlepage: false\n---\n# a\n'), /jb-titlepage/);
-  assert.match(renderDeck('# a'), /class="jb-deck jb-ar-43 jb-fs-11 jb-theme-default"/);
+  assert.match(renderDeck('# a'), /class="jb-deck jb-ar-43 jb-fs-11 jb-theme-default jb-inner-default jb-outer-default"/);
   // an unclosed block is no metadata at all
   assert.doesNotMatch(renderDeck('---\ntitle: x\n\n# a\n'), /jb-titlepage/);
   // section-titles: false: no separator slide, a mark in its place
@@ -504,7 +504,7 @@ test('aspectratio as it is written: 169, 16:9, \'16/9\', 969 (YAML\'s base 60), 
     assert.equal(aspectRatio(written), out, String(written));
   }
   for (const bad of ['17:9', '', null, true, '0']) assert.equal(aspectRatio(bad), null, String(bad));
-  assert.match(renderDeck('---\naspectratio: 16:9\n---\n# a'), /class="jb-deck jb-ar-169 jb-fs-11 jb-theme-default" data-jb-ratio="1.7778"/);
+  assert.match(renderDeck('---\naspectratio: 16:9\n---\n# a'), /class="jb-deck jb-ar-169 jb-fs-11 jb-theme-default jb-inner-default jb-outer-default" data-jb-ratio="1.7778"/);
   assert.match(renderDeck("---\naspectratio: '16:10'\n---\n# a"), /jb-ar-1610 .*data-jb-ratio="1.6000"/);
   assert.match(renderDeck('---\naspectratio: 17:9\n---\n# a'), /jb-ar-43 /);
 });
@@ -516,7 +516,7 @@ test('lang: hyphenation and babel\'s words; @if !x and if: !x turn the question 
   assert.equal(babelLanguage('en_GB'), 'british');
   assert.equal(babelLanguage('x1'), null);
   const cs = renderDeck('---\nlang: czech\n---\n# P {.part}\n# F\n![Graf](g.png)\n');
-  assert.match(cs, /<div class="jb-deck jb-ar-43 jb-fs-11 jb-theme-default" lang="cs"/);
+  assert.match(cs, /<div class="jb-deck jb-ar-43 jb-fs-11 jb-theme-default jb-inner-default jb-outer-default" lang="cs"/);
   assert.match(cs, /<div class="jb-partname">Část I<\/div>/);
   assert.match(cs, /<span class="jb-figlabel">Obrázek:<\/span> Graf/);
   assert.doesNotMatch(renderDeck('# a'), /lang=/);
@@ -988,8 +988,8 @@ test('a column\'s width: a fraction of the line, as a number or a percentage; a 
 
 test('beamer\'s look: the theme on the deck; a separator slide plain and unnumbered; the headline and footline a theme draws', () => {
   const deck = (theme) => renderDeck(`---\ntitle: T\nauthor: A\ninstitute: I\n${theme ? `theme: ${theme}\n` : ''}---\n# One {.section}\n# F\nx\n# Two {.section}\n# G\ny\n`);
-  assert.match(deck(''), /<div class="jb-deck jb-ar-43 jb-fs-11 jb-theme-default"/);
-  assert.match(deck('Madrid'), /<div class="jb-deck jb-ar-43 jb-fs-11 jb-bar jb-theme-madrid"/);
+  assert.match(deck(''), /<div class="jb-deck jb-ar-43 jb-fs-11 jb-theme-default jb-inner-default jb-outer-default"/);
+  assert.match(deck('Madrid'), /<div class="jb-deck jb-ar-43 jb-fs-11 jb-theme-madrid jb-inner-rounded jb-outer-infolines [^"]*jb-bar/);
   // the separator slides: no number, headline or footline (\frame[plain,noframenumbering])
   const s = slides(deck('Madrid'));
   assert.deepEqual(s.map((x) => x.cls), ['jb-frame jb-titlepage', 'jb-frame jb-sectionpage jb-plain', 'jb-frame', 'jb-frame jb-sectionpage jb-plain', 'jb-frame']);
@@ -1001,9 +1001,53 @@ test('beamer\'s look: the theme on the deck; a separator slide plain and unnumbe
   assert.match(w[4].body, /^<div class="jb-headline"><span><span>One<\/span><span class="jb-current">Two<\/span><\/span><span><\/span><\/div><div class="jb-frametitle">G<\/div>/);
   assert.match(w[4].body, /<div class="jb-footline jb-split"><span>A<\/span><span>T<\/span><\/div>$/);
   assert.doesNotMatch(slides(deck(''))[2].body, /jb-headline/);
+  // Berlin (miniframes) and Frankfurt (smoothbars): every section over a ring a frame (its
+  // section page's too), the current frame's filled; Berlin's a bar for the subsection below,
+  // and author, institute | title in the footline, without a number
+  const b = slides(deck('Berlin'));
+  assert.match(b[0].body, /^<div class="jb-headline jb-navigation"><div class="jb-nav"><span><span>One<\/span><span class="jb-dots"><i><\/i><i><\/i><\/span><\/span><span><span>Two<\/span><span class="jb-dots"><i><\/i><i><\/i><\/span><\/span><\/div><div class="jb-subbar"><\/div><\/div>/);
+  assert.match(b[4].body, /<span class="jb-current"><span>Two<\/span><span class="jb-dots"><i><\/i><i class="jb-on"><\/i><\/span><\/span>/);
+  assert.match(b[4].body, /<div class="jb-footline jb-miniframes"><span><span>A<\/span><span>I<\/span><\/span><span><span>T<\/span><\/span><\/div>$/);
+  assert.doesNotMatch(slides(deck('Frankfurt'))[2].body, /jb-subbar|jb-footline jb-/);
+  assert.match(slides(deck('Frankfurt'))[2].body, /<span class="jb-current"><span>One<\/span><span class="jb-dots"><i><\/i><i class="jb-on"><\/i><\/span>/);
+  // AnnArbor and CambridgeUS (infolines, unlike Madrid): the current section | subsection above
+  assert.match(slides(deck('AnnArbor'))[4].body, /^<div class="jb-headline jb-infolines"><span>Two<\/span><span><\/span><\/div><div class="jb-frametitle">G/);
+  assert.doesNotMatch(slides(deck('Madrid'))[4].body, /jb-headline/);
   // a formula's single letters marked, for the sans serif beamer sets them in; not in a document
   assert.match(renderDeck('# F\n$x + \\sin y$'), /<mi class="jb-v">x<\/mi>.*<mi>sin<\/mi>.*<mi class="jb-v">y<\/mi>/);
   assert.doesNotMatch(renderDeck('---\ndocumentclass: article\n---\n$x$'), /jb-v/);
+});
+
+test('beamer\'s themes, colour themes and font themes, as the classes app.css draws them by', () => {
+  const look = (meta) => themeLook(parseMeta(meta.split('\n'))).cls.split(' ');
+  // a theme: its inner and outer theme, its colour themes part by part, and what has a background
+  assert.deepEqual(look('theme: Madrid'), ['jb-theme-madrid', 'jb-inner-rounded', 'jb-outer-infolines', 'jb-cpal-whale', 'jb-ctl-whale', 'jb-cblk-orchid', 'jb-bar', 'jb-tlbox', 'jb-blkbox', 'jb-shadow']);
+  assert.deepEqual(look(''), ['jb-theme-default', 'jb-inner-default', 'jb-outer-default']);
+  // a colour theme after the theme's: the later wins, part by part (Boadilla is rose, then dolphin)
+  assert.deepEqual(look('theme: Boadilla').filter((c) => c.startsWith('jb-c')), ['jb-cblk-rose', 'jb-cpal-dolphin', 'jb-ctl-dolphin']);
+  assert.deepEqual(look('theme: Madrid\ncolortheme: beaver').filter((c) => c.startsWith('jb-c')),
+    ['jb-cpal-beaver', 'jb-ctl-beaver', 'jb-cblk-orchid', 'jb-cft-beaver', 'jb-cal-beaver']);
+  // one the theme loaded already loads nothing; one beamer does not have is not read
+  assert.deepEqual(look('theme: Warsaw\ncolortheme: orchid'), look('theme: Warsaw'));
+  assert.deepEqual(look('colortheme: nosuch'), look(''));
+  // whether titles and blocks have a background is the colour themes'
+  assert.ok(look('colortheme: whale').includes('jb-bar') && look('colortheme: whale').includes('jb-tlbox'));
+  assert.ok(!look('colortheme: dolphin').includes('jb-bar'));
+  assert.ok(look('colortheme: orchid').includes('jb-blkbox') && !look('colortheme: lily').includes('jb-blkbox'));
+  assert.ok(look('colortheme: albatross').includes('jb-ctxt-albatross'));
+  // a rounded theme with a shadow boxes its blocks whatever their colours; Copenhagen has none
+  assert.ok(look('theme: AnnArbor').includes('jb-blkbox') && look('theme: AnnArbor').includes('jb-shadow'));
+  assert.ok(!look('theme: Copenhagen').includes('jb-shadow'));
+  // the themes that set block titles at the text's size
+  assert.ok(look('theme: Frankfurt').includes('jb-btnormal') && !look('theme: Madrid').includes('jb-btnormal'));
+  // a theme beamer does not have: the default one, its name kept
+  assert.deepEqual(look('theme: Nosuch'), ['jb-theme-nosuch', 'jb-inner-default', 'jb-outer-default']);
+  // font themes
+  assert.ok(look('fonttheme: serif').includes('jb-font-serif'));
+  assert.ok(look('fonttheme: structurebold').includes('jb-font-structurebold'));
+  assert.ok(!look('fonttheme: default').some((c) => c.startsWith('jb-font')));
+  // minted's colours
+  assert.match(renderDeck('---\nhighlighter: minted\n---\n# a'), /class="jb-deck [^"]* jb-minted"/);
 });
 
 test('a lettered list after a numbered one (and the other way round) is a list of its own, as jimbeamer has it', () => {
