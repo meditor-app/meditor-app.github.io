@@ -114,14 +114,16 @@ const ATTR = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
 /**
  * The preview's HTML for a page of its own: links through `link(href)` and images through
  * `image(src, path)` (the repository path the preview loaded it from, if any); the editor's
- * own attributes (data-line…) and controls (the Mermaid note's renderer switch) left out,
- * task boxes read-only.
+ * own attributes (data-line…) and controls (the Mermaid note's renderer switch, a deck's
+ * overlay stepper) left out, task boxes read-only; a deck's overlays all at once, as when not
+ * stepped through (the classes stepping gives them left out).
  */
 export function exportBody(html, { link = (h) => h, image = (s) => s } = {}) {
   const ids = new Set([...String(html).matchAll(/\sid="([^"]*)"/g)].map((m) => m[1]));
   return String(html)
     .replace(/<p class="mermaid-note">[\s\S]*?<\/p>/g, '')
     .replace(/<button\b[\s\S]*?<\/button>/gi, '')
+    .replace(/<div class="jb-stepper"[^>]*>[\s\S]*?<\/div>/g, '')
     .replace(TAG, (whole, name, attrs, self) => {
       const tag = name.toLowerCase();
       const list = [];
@@ -137,6 +139,10 @@ export function exportBody(html, { link = (h) => h, image = (s) => s } = {}) {
         if (key.startsWith('data-')) continue;
         if (tag === 'input' && key === 'disabled') continue;
         let value = raw;
+        if (raw !== undefined && key === 'class' && /\bjb-step-/.test(raw)) {
+          value = raw.split(/\s+/).filter((c) => c && !c.startsWith('jb-step-')).join(' ');
+          if (!value) continue;
+        }
         if (raw !== undefined && tag === 'a' && key === 'href') {
           const href = decodeEntities(raw);
           // in the page's own anchors: the ids are prefixed, as on GitHub

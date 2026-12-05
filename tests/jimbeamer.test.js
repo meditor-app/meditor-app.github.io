@@ -211,8 +211,8 @@ test('directives: columns, blocks, theorem-likes, notes, overlays, anything else
   assert.match(html, /<div class="jb-blocktitle">Theorem \(Pumping lemma\)<\/div>/);
   assert.match(html, /<div class="jb-blocktitle">Proof\.<\/div><div class="jb-blockbody"><p data-line="13">Obvious\.<\/p><span class="jb-qed"/);
   assert.match(html, /<div class="jb-note" data-line="15"><span class="jb-tag">note<\/span><p data-line="16">remember<\/p><\/div>/);
-  assert.match(html, /<div class="jb-overlay" data-line="18"><span class="jb-tag">only&lt;2-&gt;<\/span><p data-line="19">later<\/p>/);
-  assert.match(html, /<div class="jb-overlay" data-line="21"><span class="jb-tag">onlyenv&lt;3&gt; \[x\]<\/span><p data-line="22">mine<\/p>/);
+  assert.match(html, /<div class="jb-overlay" data-line="18" data-jb-mode="only" data-jb-ov="2-"><span class="jb-tag jb-ovtag">only&lt;2-&gt;<\/span><p data-line="19">later<\/p>/);
+  assert.match(html, /<div class="jb-overlay" data-line="21" data-jb-mode="only" data-jb-ov="3"><span class="jb-tag jb-ovtag">onlyenv&lt;3&gt; \[x\]<\/span><p data-line="22">mine<\/p>/);
   assert.match(renderDeck('# F\n@mything<2> [opt]{arg}\nx\n@end'), /<div class="jb-env" data-line="1"><span class="jb-tag">mything&lt;2&gt; \[opt\]\{arg\}<\/span><p data-line="2">x<\/p><\/div>/);
   // a heading closes whatever is open
   const s = slides(html);
@@ -230,7 +230,7 @@ test('directives: columns, blocks, theorem-likes, notes, overlays, anything else
   const cmd = renderDeck('# F\n@note remember **this**\nand more\n@end\n@alert mind the gap\n@end\n@only<2> later\n@end\n@note[item]\nx\n@end\n');
   assert.match(cmd, /<div class="jb-note" data-line="1"><span class="jb-tag">note<\/span><p data-line="1">remember <strong>this<\/strong>\nand more<\/p><\/div>/);
   assert.match(cmd, /<div class="jb-alert" data-line="4"><p data-line="4">mind the gap<\/p><\/div>/);
-  assert.match(cmd, /<div class="jb-overlay" data-line="6"><span class="jb-tag">only&lt;2&gt;<\/span><p data-line="6">later<\/p><\/div>/);
+  assert.match(cmd, /<div class="jb-overlay" data-line="6" data-jb-mode="only" data-jb-ov="2"><span class="jb-tag jb-ovtag">only&lt;2&gt;<\/span><p data-line="6">later<\/p><\/div>/);
   assert.match(cmd, /<div class="jb-note" data-line="8"><span class="jb-tag">note\[item\]<\/span><p data-line="9">x<\/p><\/div>/);
 });
 
@@ -765,7 +765,7 @@ const TAGS = new Set(('a b blockquote br code dd del div dl dt em figcaption fig
   + 'ins kbd mark picture q rp rt ruby s samp small source strike summary details tfoot tt var wbr svg path').split(' '));
 const ATTRS = new Set(('abbr align alt border cite class colspan datetime dir height href hreflang id lang media '
   + 'name open rowspan scope span src srcset start summary title type valign width checked disabled reversed '
-  + 'viewbox d fill aria-hidden aria-label role data-line data-path rel target data-jb-width data-jb-height data-jb-ratio').split(' '));
+  + 'viewbox d fill aria-hidden aria-label role data-line data-path rel target data-jb-width data-jb-height data-jb-ratio data-jb-mode data-jb-ov').split(' '));
 const TAG = /^<\/?([a-z][a-z0-9]*)((?:\s+[a-z-]+(?:="[^"<>]*")?)*)\s*\/?>/;
 const ATTR = /\s+([a-z-]+)(?:="([^"]*)")?/g;
 
@@ -783,7 +783,10 @@ function problems(html) {
         const u = value.replace(/[\u0000- \u007f]/g, '').toLowerCase();
         if (/^(javascript|vbscript|file):/.test(u) || (u.startsWith('data:') && !/^data:image\/(png|gif|jpe?g|webp|avif|bmp)[;,]/.test(u))) out.push(`${name}="${value}"`);
       }
-      if (name.startsWith('data-jb-') && !/^\d+(\.\d+)?(%|cqw|em)$|^\d+\.\d+$/.test(value)) out.push(`${name}="${value}"`);
+      // (an overlay's mode, and its specification: digits, + . - , | ( ) @ : and letters)
+      if (name === 'data-jb-mode') { if (!/^(only|uncover|invisible|action|alt|temporal|pause|switch)$/.test(value)) out.push(`${name}="${value}"`); }
+      else if (name === 'data-jb-ov') { if (!/^[-+\d.,|()@ a-z:]+$/.test(value)) out.push(`${name}="${value}"`); }
+      else if (name.startsWith('data-jb-') && !/^\d+(\.\d+)?(%|cqw|em)$|^\d+\.\d+$/.test(value)) out.push(`${name}="${value}"`);
     }
   }
   return out;

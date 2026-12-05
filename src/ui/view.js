@@ -6,6 +6,7 @@ import { isMdDoc } from './document.js';
 import { subst } from './editor.js';
 import { hl } from './highlighting.js';
 import { sync, keepCaretInView } from './scrollsync.js';
+import { steps } from './steps.js';
 
 // The theme chosen with ◐ ('light' or 'dark'; null follows the system), kept in the prefs. It
 // is set the moment this module runs, before boot() and, as a rule, before the page is first
@@ -67,6 +68,7 @@ export function savePrefs() {
     sync: state.sync,
     highlight: hl.on,
     substitute: subst.on,
+    overlays: steps.on ? 'step' : 'all',
     mdOnly: state.mdOnly,
     theme,
   });
