@@ -8,20 +8,22 @@ import { shortcutText } from '../find.js';
 import { notTextKind, MAX_TEXT_BYTES } from '../filetypes.js';
 import { formatSize } from '../images.js';
 import { newFileText } from '../drafts.js';
-import { loadLocation, latest, NotTextError } from '../nav.js';
+import { loadLocation, latest, sameRepo, NotTextError } from '../nav.js';
+import { SCRATCH, locKey, localKey } from '../tabs.js';
 import { localTitle } from '../localfile.js';
 import { checkOtherDevices } from './backups.js';
 import { updateCommitButton } from './commit.js';
 import { $, IS_MAC, K, drafts, state, toast, status, busy, draftWarning } from './context.js';
-import { active, WELCOME, isMdDoc, draftKey, src, local } from './document.js';
+import { active, tabs, newDoc, WELCOME, isMdDoc, draftKey, src, local } from './document.js';
 import { toBin, draftsToLose, restoreBinned, openHistory } from './drafthistory.js';
 import { setText, updateDirty, updateStats } from './editor.js';
 import { drawSource } from './highlighting.js';
 import { saveDraftNow } from './keepdrafts.js';
-import { dropLocal, syncLocal } from './localfiles.js';
+import { syncLocal } from './localfiles.js';
 import { mergeDraft } from './merge.js';
 import { forgetImages, clearPending, loadPending } from './paste.js';
 import { renderPreview } from './preview.js';
+import { activateDoc, dropDoc } from './tabs.js';
 import { rememberRecent } from './recent.js';
 import { renderTree, renderBranches } from './tree.js';
 import { applyView } from './view.js';
@@ -29,7 +31,7 @@ import { applyView } from './view.js';
 // ---------------------------------------------------------------- navigation
 
 export function go(loc, replace = false) {
-  const frag = loc ? formatFragment(loc) : '';
+  const frag = !loc ? '' : loc.local ? `#local=${loc.local}` : formatFragment(loc);
   const url = frag || location.pathname + location.search;
   if (replace) history.replaceState(null, '', url);
   else if (frag !== location.hash) history.pushState(null, '', url);
@@ -48,17 +50,41 @@ const branchRequests = latest();
 
 async function applyLocation(want) {
   if (!want) {
-    if (state.loc) saveDraftNow();
+    // a file on this computer open in a tab of its own (#local=id), or the scratchpad
+    const id = /^#local=([\w-]+)$/.exec(location.hash)?.[1];
+    const t = id && tabs.find(localKey(id));
+    if (t) {
+      activateDoc(t);
+      return;
+    }
+    if (id) history.replaceState(null, '', location.pathname + location.search);
+    focusScratch();
     state.repo = null;
     state.tree = null;
-    openScratch();
     renderTree();
     return;
+  }
+  // a file open in a tab already: shown as it was left, with its file list (that of the tab
+  // in front if it is of the same branch: the newer)
+  const open = want.ref && want.path ? tabs.find(locKey(want)) : null;
+  if (open?.loaded) {
+    if (open !== active && sameRepo(state.repo, want) && state.tree?.ref === want.ref) {
+      open.repo = state.repo;
+      open.tree = state.tree;
+      open.branches = state.branches;
+    }
+    if (open.repo && sameRepo(open.repo, want) && open.tree?.ref === want.ref) {
+      if (open !== active) activateDoc(open);
+      else renderTree();
+      renderBranches();
+      return;
+    }
   }
   let r;
   try {
     const notText = (loc) => state.notText.get(notTextKey(loc));
-    r = await loadLocation(state.gh, { repo: state.repo, tree: state.tree, loc: state.loc, notText }, want, busy);
+    const isOpen = (loc) => !!tabs.find(locKey(loc))?.loaded;
+    r = await loadLocation(state.gh, { repo: state.repo, tree: state.tree, loc: state.loc, notText, isOpen }, want, busy);
   } catch (e) {
     // a file that is not text (or too large) opens on GitHub instead: say so, with a link
     if (e instanceof NotTextError) {
@@ -66,53 +92,93 @@ async function applyLocation(want) {
       toast(`${escapeHtml(notTextReason(e.loc.path, e.size, e.notText))} <a href="${escapeHtml(githubUrl(e.loc, e.loc.path))}" target="_blank" rel="noopener">Open it on GitHub ↗</a>`, 10000);
       renderTree();
     }
+    // a tab restored from an earlier visit whose file is gone: closed, with a word
+    const gone = open && !open.loaded && e.status === 404;
+    if (gone) {
+      dropDoc(open);
+      toast(`${escapeHtml(want.path)} is no longer on GitHub (${escapeHtml(`${want.owner}/${want.name} @ ${want.ref}`)}): its tab is closed.`, 8000);
+    }
     // nothing has changed (busy said why): the address goes back to what is still open. With
     // nothing open it is kept, so that reloading (signed in, say) tries it again.
-    if (state.repo) history.replaceState(null, '', formatFragment(state.loc || { owner: state.repo.owner, name: state.repo.name, ref: state.tree?.ref }));
-    else if (!state.loc) openScratch();
+    if (state.loc) history.replaceState(null, '', formatFragment(state.loc));
+    else if (state.repo) history.replaceState(null, '', formatFragment({ owner: state.repo.owner, name: state.repo.name, ref: state.tree?.ref }));
+    else {
+      if (gone) history.replaceState(null, '', location.pathname + location.search);
+      if (active.kind === 'blank') focusScratch();
+    }
     return;
   }
   const { repo, tree, loc } = r;
-  dropLocal(); // a repository's file is open now, or its scratchpad
   if (!want.ref || want.path !== loc.path) history.replaceState(null, '', formatFragment(loc));
+  const ctx = { repo, tree, branches: null };
+  let current = null;
   if (r.branches) {
-    const current = branchRequests.begin();
-    state.branches = [];
+    current = branchRequests.begin();
+    ctx.branches = [];
     state.open = new Set();
-    r.branches.then((bs) => {
-      if (!bs || !current()) return;
-      state.branches = bs;
-      renderBranches();
-    });
   }
-  state.repo = repo;
-  state.tree = tree;
+  let d;
   if (!loc.path) {
-    openScratch();
-    renderBranches();
+    focusScratch();
+    d = active;
+    Object.assign(d, ctx.branches ? ctx : { repo, tree });
+    renderTree();
     status('This branch has no Markdown file to start with: open any file from the list, or create one with “＋ new”.', 'warn');
-    return;
+  } else if (r.same) {
+    // open already: the text stays, but the file list may be another (a fork's)
+    d = tabs.find(locKey(loc));
+    Object.assign(d, ctx.branches ? ctx : { repo, tree });
+    if (d !== active) activateDoc(d);
+    else renderTree();
+  } else {
+    d = showFile(loc, r.file, ctx);
   }
-  if (!r.same) showFile(loc, r.file);
-  else renderTree(); // the text stays, but the file list may be another (a fork's)
   renderBranches();
+  r.branches?.then((bs) => {
+    if (!bs || !current()) return;
+    d.branches = bs;
+    if (d === active) renderBranches();
+  });
 }
 
+/** Opens the scratchpad's tab (or opens it again), its text read from what is stored. */
 export function openScratch() {
   if (state.loc) saveDraftNow();
+  const d = tabs.find(SCRATCH) || tabs.add(newDoc({ kind: 'scratch' }));
+  activateDoc(d, { show: false });
   state.loc = null;
   clearPending();
   state.doc = { base: null, sha: null, isNew: false };
   setText(drafts.openScratch(K.scratch, WELCOME));
+  d.loaded = true;
   hideBanner();
   showDoc();
   draftWarning();
   syncLocal(); // (the scratchpad's file, if it still is)
 }
 
-/** Shows the file at `loc`, as getFile read it (null: a new file). */
-export function showFile(loc, file) {
+/** Puts the scratchpad's tab in front: as it was left, or opened. */
+export function focusScratch() {
+  const d = tabs.find(SCRATCH);
+  if (!d?.loaded) {
+    openScratch();
+    return;
+  }
+  activateDoc(d);
+  syncLocal(); // (another tab may have changed the scratchpad's file meanwhile)
+}
+
+/**
+ * Shows the file at `loc`, as getFile read it (null: a new file), in its tab (a new one if it
+ * has none): read again from what is stored. `ctx`: the repository and the file list it is in.
+ * Returns its document.
+ */
+export function showFile(loc, file, ctx = null) {
   if (state.loc) saveDraftNow();
+  const d = tabs.find(locKey(loc)) || tabs.add(newDoc({ kind: 'repo', loc }));
+  activateDoc(d, { show: false });
+  if (ctx) Object.assign(d, ctx.branches ? ctx : { repo: ctx.repo, tree: ctx.tree });
+  d.loaded = true;
   state.loc = loc;
   // the text has LF line endings and no BOM, as the textarea will; `format` writes them back
   state.doc = file ? { base: file.text, sha: file.sha, isNew: false, format: file.format }
@@ -151,6 +217,7 @@ export function showFile(loc, file) {
   $('src').setSelectionRange(0, 0);
   $('src').scrollTop = 0;
   $('previewScroll').scrollTop = 0;
+  return d;
 }
 
 export const notTextKey = (loc) => `${loc.owner}/${loc.name}@${loc.ref}:${loc.path}`;
@@ -224,7 +291,26 @@ export function hideBanner() {
   active.merging = null;
 }
 
-export function showDoc() {
+/** The banner of the tab left (what it says, its buttons): kept with it, and taken down. */
+export function stashBanner() {
+  const b = $('banner');
+  const s = b.hidden ? null : { kind: b.dataset.kind, nodes: [...b.childNodes] };
+  b.hidden = true;
+  b.replaceChildren();
+  return s;
+}
+
+/** The banner of the tab shown again, as stashBanner() kept it (null: none). */
+export function unstashBanner(s) {
+  const b = $('banner');
+  b.hidden = !s;
+  if (!s) return;
+  b.replaceChildren(...s.nodes);
+  b.dataset.kind = s.kind;
+}
+
+/** Shows what the open document is (`preview`: and renders it). */
+export function showDoc({ preview = true } = {}) {
   const loc = state.loc;
   $('docPath').textContent = loc ? `‎${loc.path}` : local ? `‎${local.name}` : 'scratchpad';
   $('docPath').title = loc ? `${loc.owner}/${loc.name} @ ${loc.ref} : ${loc.path}`
@@ -239,7 +325,7 @@ export function showDoc() {
   renderTree();
   updateDirty();
   updateCommitButton();
-  renderPreview(true);
+  if (preview) renderPreview(true);
 }
 
 /**

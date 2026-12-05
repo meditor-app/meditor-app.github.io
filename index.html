@@ -117,6 +117,14 @@
       </div>
     </aside>
 
+    <!-- the open documents (src/ui/tabs.js); on a phone, a list to choose from -->
+    <div id="tabs" class="tabstrip">
+      <div id="tabList" class="tablist" role="tablist" aria-label="open documents"></div>
+      <button id="tabScratch" type="button" class="tabadd" title="the scratchpad" aria-label="the scratchpad" hidden>＋</button>
+      <select id="tabSelect" class="tabselect" aria-label="open documents"></select>
+      <button id="tabClose" type="button" class="tabx tabclose" title="close this tab (its draft is kept)" aria-label="close this tab">×</button>
+    </div>
+
     <section class="pane editorpane" aria-label="source">
       <div class="panehead">
         <span id="docPath" class="docpath">scratchpad</span>
@@ -147,9 +155,12 @@
           <button id="replaceAll" type="button" title="replace every match; Ctrl+Z in the text undoes it (Ctrl+Enter)">all</button>
         </div>
       </div>
-      <div id="srcWrap" class="srcwrap">
-        <div id="srcHl" class="srchl" aria-hidden="true" hidden><div id="srcHlText"></div></div>
-        <textarea id="src" spellcheck="true" aria-label="Markdown source" autocomplete="off" autocapitalize="off" aria-autocomplete="list" aria-controls="suggest" aria-expanded="false"></textarea>
+      <!-- one .srcwrap per open document (src/ui/document.js copies this one); the one in front has the ids -->
+      <div class="sources">
+        <div id="srcWrap" class="srcwrap">
+          <div id="srcHl" class="srchl" aria-hidden="true" hidden><div id="srcHlText" class="srchltext"></div></div>
+          <textarea id="src" class="src" spellcheck="true" aria-label="Markdown source" autocomplete="off" autocapitalize="off" aria-autocomplete="list" aria-controls="suggest" aria-expanded="false"></textarea>
+        </div>
         <!-- paths and anchors for the link being typed (ui.js, "link completion") -->
         <ul id="suggest" class="suggest" role="listbox" aria-label="link suggestions" hidden></ul>
       </div>
@@ -308,6 +319,20 @@
       <button id="commitGo" class="primary">commit</button>
     </div>
     <pre id="diff" class="diff" hidden></pre>
+  </form>
+</dialog>
+
+<!-- closing the tab of a file on this computer that has changes not saved to it (src/ui/tabs.js) -->
+<dialog id="closeDlg" class="dlg">
+  <form method="dialog" id="closeForm">
+    <h2>Close <span id="closeName"></span>?</h2>
+    <p id="closeText"></p>
+    <div class="actions">
+      <span class="spacer"></span>
+      <button type="button" data-close>cancel</button>
+      <button type="button" id="closeDiscard" class="danger">close without saving</button>
+      <button type="button" id="closeSave" class="primary">save, then close</button>
+    </div>
   </form>
 </dialog>
 

@@ -31,7 +31,7 @@ test('exportCss: the rendered page\'s rules from app.css, light colours, dark on
   assert.match(roots[0], /color-scheme: light dark/);
   assert.match(css, /@media \(prefers-color-scheme: dark\) \{\s*:root \{[^}]*--paper: #202c35/);
   // nothing of the editor: its layout, toolbar, dialogs, the theme button's choice, print
-  for (const s of ['.toolbar', '.masthead', '.files', '.dlg', '#src', 'data-theme', 'max-width: 900px', 'pointer: coarse', '.menu {']) {
+  for (const s of ['.toolbar', '.masthead', '.files', '.dlg', '.srchltext', 'data-theme', 'max-width: 900px', 'pointer: coarse', '.menu {']) {
     assert.ok(!css.includes(s), `has ${s}`);
   }
   assert.equal((css.match(/\{/g) || []).length, (css.match(/\}/g) || []).length);

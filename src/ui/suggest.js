@@ -4,7 +4,7 @@
 import { suggest, headingAnchors } from '../linkassist.js';
 import { linkCheck } from './brokenlinks.js';
 import { $, store, state } from './context.js';
-import { isMdDoc, draftKey, src, docId } from './document.js';
+import { eachSource, isMdDoc, draftKey, src, docId } from './document.js';
 import { applyEdit } from './editor.js';
 import { hl } from './highlighting.js';
 import { mirror, prepareMirror, measureLines } from './scrollsync.js';
@@ -166,18 +166,19 @@ export function suggestKey(e) {
 }
 
 export function initSuggest() {
-  const ta = src();
   const list = $('suggest');
-  ta.addEventListener('input', () => {
-    if (!sugg.busy) refreshSuggest();
+  eachSource((ta) => {
+    ta.addEventListener('input', () => {
+      if (!sugg.busy) refreshSuggest();
+    });
+    ta.addEventListener('blur', closeSuggest);
+    // the caret moved away (or along) without typing
+    ta.addEventListener('click', () => { if (sugg.open) refreshSuggest(); });
+    ta.addEventListener('keyup', (e) => {
+      if (sugg.open && /^(ArrowLeft|ArrowRight|Home|End|PageUp|PageDown)$/.test(e.key)) refreshSuggest();
+    });
+    ta.addEventListener('scroll', placeSuggest, { passive: true });
   });
-  ta.addEventListener('blur', closeSuggest);
-  // the caret moved away (or along) without typing
-  ta.addEventListener('click', () => { if (sugg.open) refreshSuggest(); });
-  ta.addEventListener('keyup', (e) => {
-    if (sugg.open && /^(ArrowLeft|ArrowRight|Home|End|PageUp|PageDown)$/.test(e.key)) refreshSuggest();
-  });
-  ta.addEventListener('scroll', placeSuggest, { passive: true });
   // a press on the list must not take the focus from the text (which would close it)
   list.addEventListener('mousedown', (e) => e.preventDefault());
   list.addEventListener('click', (e) => {

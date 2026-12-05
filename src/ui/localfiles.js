@@ -54,7 +54,13 @@ import { go, routing, showBanner, hideBanner, showDoc } from './navigation.js';
 // second (the file has changed on disk since it read it).
 const SCRATCH_FILE = 'scratch'; // (the key of its record in IDB.files)
 
-/** Lets go of the local file in this tab (a repository's file is opened; another tab took it). */
+/** The tab of a file on this computer (opened beside the scratchpad) is closed. */
+export function forgetLocalTab(d, keep) {
+  void d;
+  void keep;
+}
+
+/** Lets go of the local file in this tab (another tab took it). */
 export function dropLocal() {
   if (!local) return;
   if (localDirty()) toast(`Your changes to ${escapeHtml(local.name)} were not saved to it; they stay in the scratchpad.`, 8000);

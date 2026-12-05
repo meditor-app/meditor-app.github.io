@@ -29,6 +29,18 @@ export const hl = {
   els: [], // the lines' divs
 };
 
+// Each open document has its own copy (tabs): what `hl` says of it is kept with it while
+// another is in front.
+const FIELDS = ['mode', 'syntax', 'lines', 'states', 'tokens', 'marks', 'marked', 'els'];
+/** What `hl` says of the copy in front, to keep while another is. */
+export function hlState() {
+  return Object.fromEntries(FIELDS.map((k) => [k, hl[k]]));
+}
+/** Puts back what hlState() gave (null: a copy never drawn). */
+export function setHlState(s) {
+  Object.assign(hl, s || { mode: '', syntax: null, lines: [], states: [], tokens: [], marks: [], marked: 0, els: [] });
+}
+
 // The lines' divs are grouped in blocks of CHUNK, so that the browser lays out again only
 // the block an edit touched, not a container of thousands of lines. Blocks are not
 // rebalanced as lines come and go; a full draw evens them out.

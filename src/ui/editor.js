@@ -9,11 +9,12 @@ import {
   formatTable, nextCell, tableEnter, addRow, removeRow, addColumn, removeColumn, inTable,
 } from '../table.js';
 import { commandHeld } from '../find.js';
+import { undoShortcut } from '../undo.js';
 import { fileLanguage } from '../filetypes.js';
 import { scheduleLinkCheck } from './brokenlinks.js';
 import { updateCommitButton } from './commit.js';
-import { $, IS_MAC, drafts, state, phone } from './context.js';
-import { active, isMdDoc, src, sel, isDirty, local, localDirty } from './document.js';
+import { $, IS_MAC, keyInfo, drafts, state, phone } from './context.js';
+import { active, blank, tabs, eachSource, isMdDoc, src, sel, isDirty, local, localDirty } from './document.js';
 import { find, closeFind, searchText } from './findbar.js';
 import { drawSource } from './highlighting.js';
 import { saveDraftNow } from './keepdrafts.js';
@@ -21,8 +22,9 @@ import { openMenu } from './menus.js';
 import { showMergeBanner } from './merge.js';
 import { paste } from './paste.js';
 import { renderPreview, renderDelay } from './preview.js';
-import { sync } from './scrollsync.js';
+import { sync, keepCaretInView } from './scrollsync.js';
 import { suggestKey } from './suggest.js';
+import { markTab } from './tabs.js';
 import { setView, savePrefs } from './view.js';
 
 // ---------------------------------------------------------------- the editor
@@ -35,8 +37,56 @@ export function setText(text, undoable = false) {
     return;
   }
   ta.value = text;
+  active.undo.reset(text);
   sync.lineTops = null;
   onTextChanged();
+}
+
+/** The user changed the text (an input event of the textarea in front). */
+export function onInput(e) {
+  // (typing is one step of the undo history at a time; meditor's own edits, and what an input
+  // method composes, a step each: see undo.js)
+  if (!e.isComposing) active.undo.record(src().value, ownEdit ? '' : e.inputType);
+  drafts.edit();
+  onTextChanged();
+}
+
+// ---------------------------------------------------------------- undo
+//
+// Each document has its own undo history (undo.js): the browser's is one for the whole page,
+// all tabs' textareas together. Ctrl+Z and the others, and Undo and Redo from the browser's
+// menus, go to it; edits made through execCommand still go to the browser's too, unused.
+
+/** Undo (`which`: 'undo') or redo ('redo') in the document in front. */
+export function undoRedo(which) {
+  const ta = src();
+  const h = active.undo;
+  if (active === blank) return;
+  h.record(ta.value); // (an edit no event told of)
+  const e = which === 'undo' ? h.undo() : h.redo();
+  if (!e) return;
+  ta.focus({ preventScroll: true });
+  ta.setRangeText(e.insert, e.at, e.at + e.remove);
+  ta.setSelectionRange(e.select[0], e.select[1]);
+  keepCaretInView();
+  drafts.edit();
+  onTextChanged();
+}
+
+/** In a textarea: its undo keys, and the browser's Undo and Redo, are the document's. */
+function initUndo(ta) {
+  ta.addEventListener('keydown', (e) => {
+    const which = undoShortcut(keyInfo(e), IS_MAC);
+    if (!which || e.isComposing) return;
+    e.preventDefault();
+    undoRedo(which);
+  });
+  ta.addEventListener('beforeinput', (e) => {
+    if (e.inputType !== 'historyUndo' && e.inputType !== 'historyRedo') return;
+    e.preventDefault();
+    undoRedo(e.inputType === 'historyUndo' ? 'undo' : 'redo');
+  });
+  ta.addEventListener('compositionend', () => active.undo.record(ta.value));
 }
 
 /** Apply an edit computed by edit.js through the browser, so Ctrl+Z can undo it. */
@@ -59,6 +109,7 @@ export function applyEdit(r) {
     ta.value = r.text;
   }
   ta.setSelectionRange(r.start, r.end);
+  active.undo.record(ta.value);
   drafts.edit();
   onTextChanged();
 }
@@ -79,7 +130,10 @@ export const subst = {
 };
 
 export function applySubstitution() {
-  const ta = src();
+  for (const d of [blank, ...tabs.items]) if (d.ta) substitutionOf(d.ta);
+}
+
+function substitutionOf(ta) {
   if (subst.on) {
     ta.removeAttribute('autocorrect');
     ta.removeAttribute('writingsuggestions');
@@ -90,7 +144,23 @@ export function applySubstitution() {
 }
 
 export function initSubstitution() {
-  const ta = src();
+  eachSource((ta) => {
+    substitutionOf(ta);
+    substitutionIn(ta);
+    initUndo(ta);
+  });
+  document.addEventListener('selectionchange', () => {
+    const ta = src();
+    if (document.activeElement === ta) subst.sel = [ta.selectionStart, ta.selectionEnd];
+  });
+  $('substitute').addEventListener('change', (e) => {
+    subst.on = e.target.checked;
+    savePrefs();
+    applySubstitution();
+  });
+}
+
+function substitutionIn(ta) {
   const seen = () => { subst.sel = [ta.selectionStart, ta.selectionEnd]; };
   // what the user does to the selection; a substitution's selection comes with none of these
   ta.addEventListener('keydown', () => { subst.picked = false; seen(); });
@@ -98,7 +168,6 @@ export function initSubstitution() {
   ta.addEventListener('pointerup', seen);
   ta.addEventListener('select', seen);
   ta.addEventListener('focus', seen);
-  document.addEventListener('selectionchange', () => { if (document.activeElement === ta) seen(); });
   ta.addEventListener('contextmenu', () => { subst.picked = true; });
   ta.addEventListener('beforeinput', (e) => {
     if (subst.on || ownEdit) return;
@@ -120,11 +189,6 @@ export function initSubstitution() {
     setTimeout(() => {
       if (ta.value === value && (ta.selectionStart !== a || ta.selectionEnd !== b)) ta.setSelectionRange(a, b);
     });
-  });
-  $('substitute').addEventListener('change', (e) => {
-    subst.on = e.target.checked;
-    savePrefs();
-    applySubstitution();
   });
 }
 
@@ -192,9 +256,11 @@ export function onTextChanged() {
 export function updateDirty() {
   const was = $('dirty').hidden;
   $('dirty').hidden = !isDirty() && !localDirty();
+  markTab(active);
   // the save button's tooltip says whether there is anything to save
   if (local && was !== $('dirty').hidden) updateCommitButton();
 }
+
 
 // The word count reads the whole text: in a long document, not at every keystroke but once
 // typing pauses (the count shown until then is the one before the edit)

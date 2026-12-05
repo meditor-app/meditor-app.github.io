@@ -208,16 +208,54 @@ a { color: var(--link); }
 .workspace {
   display: grid;
   grid-template-columns: var(--files-w, 240px) minmax(0, var(--editor-fr, 1fr)) minmax(0, var(--preview-fr, 1fr));
-  gap: 8px;
+  /* the tabs above the panels, the file list beside both */
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 0 8px;
   min-height: 0;
   position: relative;
 }
+.workspace > .files { grid-row: 1 / span 2; }
+.workspace > .pane { grid-row: 2; }
 /* without the file list, the panes take its column: a hidden grid item leaves the grid */
 .workspace.nofiles { grid-template-columns: minmax(0, var(--editor-fr, 1fr)) minmax(0, var(--preview-fr, 1fr)); }
 .workspace.nofiles .files { display: none; }
 .workspace[data-view="edit"] .previewpane, .workspace[data-view="preview"] .editorpane { display: none; }
 .workspace[data-view="edit"], .workspace[data-view="preview"] { grid-template-columns: var(--files-w, 240px) minmax(0, 1fr); }
 .workspace.nofiles[data-view="edit"], .workspace.nofiles[data-view="preview"] { grid-template-columns: minmax(0, 1fr); }
+
+/* The open documents, a tab each (src/ui/tabs.js), on the panels' heads: the one in front is
+   of their colour, and covers their border where it sits on it. Many tabs shrink, then the
+   row scrolls sideways. On a phone, a list of them instead (see "narrow screens"). */
+.tabstrip { grid-row: 1; grid-column: 2 / -1; display: flex; align-items: flex-end; gap: 2px; min-width: 0; padding: 0 8px; position: relative; z-index: 1; }
+.workspace.nofiles .tabstrip { grid-column: 1 / -1; }
+.tablist { display: flex; align-items: flex-end; gap: 2px; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.tablist::-webkit-scrollbar { display: none; }
+.tab {
+  display: flex; align-items: center; flex: 0 1 auto; min-width: 76px; max-width: 220px;
+  margin-top: 4px; border: 1px solid transparent; border-bottom: none; border-radius: 7px 7px 0 0;
+  color: var(--ink-soft);
+}
+.tab:hover { background: color-mix(in srgb, var(--panel) 55%, transparent); color: var(--ink); }
+.tab.front { background: var(--panel); border-color: var(--rule-soft); color: var(--ink); margin-bottom: -1px; padding-bottom: 1px; }
+.tab button { border: none; background: none; min-height: 0; border-radius: 6px; }
+.tab .tabname { flex: 1 1 auto; min-width: 0; padding: 5px 2px 5px 10px; gap: 6px; font-size: 12.5px; color: inherit; }
+.tab .tabname:focus-visible { outline-offset: -2px; }
+.tab .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab.front .nm { font-weight: 600; }
+.tab .where { font-size: 11px; color: var(--ink-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; min-width: 2em; }
+/* × closes; with changes not committed or saved, a ● in its place until it is pointed at */
+.tab .tabx { flex: none; width: 20px; height: 20px; padding: 0; margin-right: 4px; justify-content: center; color: var(--ink-faint); font-size: 14px; line-height: 1; }
+.tab .tabx .dot { display: none; color: var(--accent); font-size: 10px; }
+.tab.dirty .tabx .dot { display: inline; }
+.tab.dirty .tabx .cross { display: none; }
+.tab.dirty .tabx:is(:hover, :focus-visible) .dot { display: none; }
+.tab.dirty .tabx:is(:hover, :focus-visible) .cross { display: inline; }
+.tab .tabx .cross { visibility: hidden; }
+.tab:is(.front, :hover) .tabx .cross, .tab .tabx:focus-visible .cross { visibility: visible; }
+.tab .tabx:hover { background: var(--rule-soft); color: var(--ink); }
+.tabadd { flex: none; align-self: center; margin: 4px 0 0 2px; border: none; background: none; min-height: 24px; padding: 0 7px; color: var(--ink-faint); font-size: 14px; }
+.tabadd:hover { color: var(--accent); }
+.tabselect, .tabclose { display: none; }
 
 /* handles in the gaps between panels: drag to resize, double-click to reset */
 .split { position: absolute; z-index: 2; touch-action: none; top: 0; bottom: 0; width: 8px; cursor: col-resize; }
@@ -349,8 +387,9 @@ a.minor:hover { color: var(--accent); }
 /* The source: a textarea over a highlighted copy of its text (ui.js, "highlighting"). The
    two must lay the text out identically, so everything that places a character is set on
    both, here, and nothing in the copy may change a character's width (colours only). */
-.srcwrap { position: relative; flex: 1 1 auto; min-height: 0; display: flex; background: var(--plate); }
-#src, #srcHlText {
+.sources { position: relative; flex: 1 1 auto; min-height: 0; display: flex; }
+.srcwrap { position: relative; flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; background: var(--plate); }
+.src, .srchltext {
   margin: 0;
   border: none;
   padding: 14px 16px 40vh;
@@ -364,7 +403,7 @@ a.minor:hover { color: var(--accent); }
   word-break: normal;
   text-align: start;
 }
-#src {
+.src {
   flex: 1 1 auto;
   position: relative;
   resize: none;
@@ -374,11 +413,11 @@ a.minor:hover { color: var(--accent); }
   /* always there, so that the copy's width only changes when the panel's does */
   overflow-y: scroll;
 }
-#src:focus-visible { outline: none; }
-.srcwrap.coloured #src { color: transparent; caret-color: var(--ink); }
-.srcwrap.coloured #src::selection { color: transparent; background: color-mix(in srgb, var(--accent) 26%, transparent); }
+.src:focus-visible { outline: none; }
+.srcwrap.coloured .src { color: transparent; caret-color: var(--ink); }
+.srcwrap.coloured .src::selection { color: transparent; background: color-mix(in srgb, var(--accent) 26%, transparent); }
 .srchl { position: absolute; top: 0; left: 0; overflow: hidden; pointer-events: none; user-select: none; -webkit-user-select: none; color: var(--ink); }
-#srcHlText { position: relative; box-sizing: border-box; }
+.srchltext { position: relative; box-sizing: border-box; }
 .srcwrap:not(.coloured) .srchl { color: transparent; }
 
 .srchl .mk { color: var(--ink-faint); }
@@ -1820,7 +1859,7 @@ a.minor:hover { color: var(--accent); }
   .repolist li button { padding: 11px 12px; }
   .toggle input[type="checkbox"], .choice input[type="radio"], .commitlist input[type="checkbox"] { width: 20px; height: 20px; }
   .commitlist .note { padding-left: 26px; }
-  #src, #srcHlText, input[type="text"], input[type="search"], input[type="password"], select, textarea,
+  .src, .srchltext, input[type="text"], input[type="search"], input[type="password"], select, textarea,
   .dlg .field input, .dlg .field textarea, .choice input[type="text"], .branch select, .panehead select { font-size: 16px; }
 }
 
@@ -1854,7 +1893,8 @@ a.minor:hover { color: var(--accent); }
   #account img { flex: none; }
   .tagline { display: none; }
 
-  .workspace, .workspace.nofiles { grid-template-columns: minmax(0, var(--editor-fr, 1fr)) minmax(0, var(--preview-fr, 1fr)); gap: 6px; }
+  .workspace, .workspace.nofiles { grid-template-columns: minmax(0, var(--editor-fr, 1fr)) minmax(0, var(--preview-fr, 1fr)); gap: 0 6px; }
+  .tabstrip, .workspace.nofiles .tabstrip { grid-column: 1 / -1; }
   .workspace[data-view="edit"], .workspace[data-view="preview"],
   .workspace.nofiles[data-view="edit"], .workspace.nofiles[data-view="preview"] { grid-template-columns: minmax(0, 1fr); }
   .split[data-split="files"] { display: none; }
@@ -1878,9 +1918,9 @@ a.minor:hover { color: var(--accent); }
   .workspace.nofiles .files { transform: translateX(-105%); visibility: hidden; box-shadow: none; }
   .workspace:not(.nofiles) .scrim { display: block; position: fixed; z-index: 14; inset: 0; background: rgba(11, 22, 32, 0.45); }
 
-  .previewscroll, #src, .tree, .files .empty { overscroll-behavior: contain; }
+  .previewscroll, .src, .tree, .files .empty { overscroll-behavior: contain; }
   .markdown-body { padding: 16px 16px 30vh; }
-  #src, #srcHlText { padding: 12px 12px 30vh; } /* both: see "The source" above */
+  .src, .srchltext { padding: 12px 12px 30vh; } /* both: see "The source" above */
 }
 
 /* The toolbar, where it does not fit on one line (narrow screens, and tablets turned sideways
@@ -1918,6 +1958,13 @@ a.minor:hover { color: var(--accent); }
 }
 
 @media (max-width: 640px) {
+  /* the tabs: a list of the open documents, and × for the one in front (none while there is one) */
+  .tabstrip { padding: 0 0 6px; gap: 6px; align-items: center; }
+  .tabstrip.single { display: none; }
+  .tablist { display: none; }
+  .tabselect { display: block; flex: 1 1 auto; min-width: 0; font-family: var(--mono); }
+  .tabclose { display: inline-flex; flex: none; justify-content: center; min-width: 40px; }
+  .tabadd { margin: 0; }
   .seg button[data-view="split"] { display: none; }
   .ghlink { display: none; } /* meditor's own source: room for the account instead */
   .previewpane .panehead .toggle { display: none; } /* sync scroll: one panel has nothing to keep in step */
@@ -1977,7 +2024,7 @@ a.minor:hover { color: var(--accent); }
   }
   html, body { height: auto; background: #fff; }
   .app { display: block; height: auto; padding: 0; translate: none; }
-  .masthead, .toolbar, .files, .editorpane, .statusbar, .split, .scrim, .previewpane > .panehead,
+  .masthead, .toolbar, .files, .tabstrip, .editorpane, .statusbar, .split, .scrim, .previewpane > .panehead,
   .toast, .menu, .suggest, dialog { display: none !important; }
   .workspace { display: block; }
   .workspace .previewpane { display: block !important; border: 0; border-radius: 0; background: none; overflow: visible; }

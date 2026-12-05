@@ -1,25 +1,104 @@
-// The open document: which it is (a file of a repository, or the scratchpad, and the file on
-// this computer the scratchpad may be), what it was opened as, its pasted images, and what is
-// told from them (its kind, its name, its draft's key). The editor's textarea holds its text,
-// caret and scroll.
-//
-// All of it is here so that it can become one of several, when several documents are open
-// at once (tabs, #80).
+// The open documents (tabs, #80), and the one in front, `active`: which it is (a file of a
+// repository, the scratchpad and the file on this computer it may be, or such a file opened
+// beside it), what it was opened as, its pasted images, and what is told from them (its kind,
+// its name, its draft's key). Each has a textarea of its own (and highlighted copy, see
+// highlighting.js), which holds its text, caret, selection and scroll, and its own undo
+// history (undo.js); only the one in front is shown, with the ids the page knows them by
+// (#src, #srcWrap, #srcHl, #srcHlText). state.loc, .doc, .pending, .repo, .tree and
+// .branches are the one in front's. src/ui/tabs.js switches between them.
 
 import { isMarkdown, isDeck } from '../filetypes.js';
+import { TabList, SCRATCH, locKey, localKey } from '../tabs.js';
+import { UndoHistory } from '../undo.js';
 import { $, K, state } from './context.js';
 
-/** The open document (with tabs: the active tab's). */
-export const active = {
-  loc: null, // { owner, name, ref, path } of the open file, or null for the scratchpad
-  doc: { base: '', sha: null, isNew: false },
-  pending: new Map(), // pasted images of the open document, not committed yet (see loadPending)
-  merging: null, // the GitHub version (sha) the banner shows a merge with; null: it shows something else
-};
+/**
+ * A document open in a tab. `kind`: 'repo' (a repository's file, `loc`), 'scratch' (the
+ * scratchpad; `local` the file on this computer it is, if any) or 'local' (a file on this
+ * computer opened beside the scratchpad: `local`, kept under `localId`). `loaded`: its text
+ * is in its textarea (a tab restored after a reload is not, until it is first shown). What
+ * it keeps while another is in front (`drafts`, `hl`, `banner`, `preview`, `scroll`) is set by
+ * src/ui/tabs.js.
+ */
+export function newDoc(fields = {}) {
+  return {
+    kind: 'scratch',
+    loc: null, // { owner, name, ref, path } of a repository's file
+    localId: null,
+    doc: { base: '', sha: null, isNew: false },
+    pending: new Map(), // pasted images, not committed yet (see loadPending)
+    merging: null, // the GitHub version (sha) the banner shows a merge with; null: it shows something else
+    local: null, // the file on this computer (see localfiles.js)
+    repo: null, // the repository it was opened in (slimRepo), its file list and branches
+    tree: null, // { truncated, entries, ref }
+    branches: [],
+    loaded: false,
+    ta: null, // its textarea, in `wrap`, over its highlighted copy (`hlBox`, `hlText`)
+    wrap: null,
+    hlBox: null,
+    hlText: null,
+    undo: new UndoHistory(),
+    ...fields,
+  };
+}
 
-// state.loc, state.doc and state.pending, as the page reads and sets them, are the open document's
-for (const k of ['loc', 'doc', 'pending']) {
-  Object.defineProperty(state, k, { get: () => active[k], set: (v) => { active[k] = v; }, enumerable: true });
+/** A document's key: which document it is (tabs.js). */
+export const docKey = (d) => (d.kind === 'repo' ? locKey(d.loc) : d.kind === 'local' ? localKey(d.localId) : SCRATCH);
+
+/** The open documents, in the order of their tabs. */
+export const tabs = new TabList(docKey);
+
+// Before any document is open (at boot), and while the one in front is closed and the next
+// not yet read, the one in front is `blank`, in no tab: the textarea index.html has, which
+// the others' are copied from.
+export const blank = newDoc({ kind: 'blank', ta: $('src'), wrap: $('srcWrap'), hlBox: $('srcHl'), hlText: $('srcHlText') });
+
+/** The document in front. */
+export let active = blank;
+
+/** Puts `d` in front (src/ui/tabs.js does all that goes with it). */
+export function setActive(d) {
+  active = d;
+  local = d.local;
+}
+
+// state.loc, state.doc and the others, as the page reads and sets them, are the open document's
+for (const k of ['loc', 'doc', 'pending', 'repo', 'tree', 'branches']) {
+  Object.defineProperty(state, k, { get: () => active[k], set: (v) => { active[k] = v; }, enumerable: true, configurable: true });
+}
+
+const sourceHooks = [];
+/** Runs `fn(textarea)` on every document's textarea, now and as they are made. */
+export function eachSource(fn) {
+  sourceHooks.push(fn);
+  for (const d of [blank, ...tabs.items]) if (d.ta) fn(d.ta);
+}
+
+/** Gives `d` a textarea (and highlighted copy) of its own, blank's copied, hidden until it is in front. */
+export function makeSource(d) {
+  if (d.ta) return;
+  const wrap = blank.wrap.cloneNode(true);
+  for (const el of [wrap, ...wrap.querySelectorAll('[id]')]) el.removeAttribute('id');
+  wrap.hidden = true;
+  wrap.classList.remove('coloured');
+  d.wrap = wrap;
+  d.hlBox = wrap.querySelector('.srchl');
+  d.hlText = wrap.querySelector('.srchltext');
+  d.ta = wrap.querySelector('textarea');
+  d.ta.value = '';
+  d.hlBox.hidden = true;
+  d.hlText.replaceChildren();
+  d.hlText.removeAttribute('style');
+  d.hlBox.removeAttribute('style');
+  blank.wrap.parentNode.append(wrap);
+  for (const fn of sourceHooks) fn(d.ta);
+}
+
+/** Lets go of `d`'s textarea (its tab is closed). */
+export function dropSource(d) {
+  d.wrap?.remove();
+  d.ta = d.wrap = d.hlBox = d.hlText = null;
+  d.loaded = false;
 }
 
 export const WELCOME = `# Welcome to meditor
@@ -71,22 +150,31 @@ export function setRenderer(r) {
 
 export const draftKey = (loc) => `${K.draft}${loc.owner}/${loc.name}@${loc.ref}:${loc.path}`;
 
-export const src = () => $('src');
+export const src = () => active.ta;
 
 export const sel = () => ({ text: src().value, start: src().selectionStart, end: src().selectionEnd });
 
-export const isDirty = () => !!state.loc && (state.doc.isNew || src().value !== state.doc.base);
+/** A repository's file has changes not committed (the one in front, or `d`). */
+export const isDirty = (d = active) => !!d.loc && !!d.ta && (d.doc.isNew || d.ta.value !== d.doc.base);
 
-export const docId = () => (state.loc ? draftKey(state.loc) : K.scratch);
+/** Where a local file's tab keeps its text, as a draft (the scratchpad's file: in K.scratch). */
+export const localDraftKey = (id) => `${K.localDraft}${id}`;
 
-/** { id, name, handle (or null), format (decodeFile's), known: {lastModified, text} as last read or written } */
+/** The key the open document's (or `d`'s) draft is kept under. */
+export const docId = (d = active) => (d.loc ? draftKey(d.loc) : d.kind === 'local' ? localDraftKey(d.localId) : K.scratch);
+
+/**
+ * The open document's file on this computer (the scratchpad's, or a local file's tab's):
+ * { id, name, handle (or null), format (decodeFile's), known: {lastModified, text} as last read or written }
+ */
 export let local = null;
 export let localGen = 0; // counts the changes of `local` in this tab: a restore begun before one is moot
 
 export function setLocal(l) {
   local = l;
+  active.local = l;
   localGen++;
 }
 
-/** The local file open has changes not saved to it (only a file that can be saved has). */
-export const localDirty = () => !!local?.handle && !state.loc && src().value !== local.known.text;
+/** The local file open (or `d`'s) has changes not saved to it (only a file that can be saved has). */
+export const localDirty = (d = active) => !!d.local?.handle && !d.loc && !!d.ta && d.ta.value !== d.local.known.text;

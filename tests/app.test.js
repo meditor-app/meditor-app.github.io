@@ -86,8 +86,8 @@ test('whatever lays out the source text is set on its highlighted copy too', () 
   let checked = 0;
   for (const [, selectors, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
     const list = selectors.split(',').map((s) => s.trim());
-    if (!list.includes('#src') || !layout.test(body)) continue;
-    assert.ok(list.includes('#srcHlText'), `"${list.join(', ')}" lays out #src but not #srcHlText`);
+    if (!list.includes('.src') || !layout.test(body)) continue;
+    assert.ok(list.includes('.srchltext'), `"${list.join(', ')}" lays out .src but not .srchltext`);
     checked++;
   }
   assert.ok(checked >= 3, `found only ${checked} rules`);
