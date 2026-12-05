@@ -45,7 +45,8 @@
 // - raw LaTeX: maths in its four spellings, typeset as MathML (texmath.js)
 //   (fractions, scripts, limits, fences, matrices, aligned …), the source as a tooltip;
 //   inline macros such as \textbf, \emph, \alert, \hlbl and the other highlight colours,
-//   \textcolor, \url, \href, \includegraphics, accents, ties, dashes; `\begin{…}`
+//   \textcolor, \url, \href, \includegraphics, accents, ties, dashes; LaTeX's space (\vspace,
+//   \hspace, \vfill, \hfill, \medskip …, \\[len], \rule) at its size; `\begin{…}`
 //   environments: maths ones as display maths, tabular(x) as a table, itemize / enumerate /
 //   description as lists, center / flushleft / flushright / quote as text; verbatim ones as
 //   code. What it does not know (a package's \foo{…}, a tikzpicture) is shown as its LaTeX,
@@ -784,7 +785,7 @@ export function renderDeck(source, opts = {}) {
   // the text area: the slide less its margins (and, upright, a frame title and footline)
   const margin = NARROW_MARGIN_THEMES.has(theme) ? (NORMALSIZE[pt] || 10.95) * 0.3515 : 10;
   const ctx = makeContext(meta, opts, scan, {
-    width: w, paperW: w, paperH: h, textW: 100 * (w - 2 * margin) / w, textH: 100 * (h - 26) / w,
+    width: w, paperW: w, paperH: h, textW: 100 * (w - 2 * margin) / w, textH: 100 * (h - 26) / w, basePt: NORMALSIZE[pt] || 10.95,
   });
   const slides = splitDeck(lines, start, slideLevel, scan.skip);
   lines = null;
@@ -1255,7 +1256,7 @@ function renderDocument(lines, start, meta, scan, opts) {
   else if (margin) textW = paperW - 2 * mm(margin[1], margin[2]);
   textW = Math.min(Math.max(textW, 60), 400);
   const ctx = makeContext(meta, opts, scan, {
-    doc: true, width: textW, paperW, paperH: a4 ? 297 : 279.4, textW: 100, textH: 100 * textH / textW,
+    doc: true, width: textW, paperW, paperH: a4 ? 297 : 279.4, textW: 100, textH: 100 * textH / textW, basePt: NORMALSIZE[pt],
   });
   const { items, abstract } = splitDocument(lines, start, scan.skip);
   lines = null;
@@ -1372,7 +1373,10 @@ function renderFlow(children, ctx) {
         inl = '<span class="jb-pause-mark" title="the next overlay starts here (\\pausex)">pause</span>';
       } else {
         inl = slideOnlyMark(ctx.doc ? slideOnlyIn(c.macro) : [], latexInline(c.macro, ctx), ctx);
-        block = `<div class="jb-latexline">${inl}</div>`;
+        // a line of nothing but space (\vspace, \vfill, \medskip): the space itself, a block
+        // in the frame's body (where a \vfill can grow)
+        block = SKIPS_ONLY.test(inl) ? inl.trim().replace(/>\s+</g, '><').replaceAll('<span', '<div').replaceAll('</span>', '</div>')
+          : `<div class="jb-latexline">${inl}</div>`;
       }
       return { html: inl, block };
     };
@@ -1552,9 +1556,14 @@ function fill(html, ctx) {
     const label = ctx.doc ? `${ctx.words.figure} ${++ctx.figures}:` : `${ctx.words.figure}:`;
     return `<figure class="jb-figure"${line || ''}>${img}<figcaption><span class="jb-figlabel">${escapeHtml(label)}</span> ${alt}</figcaption></figure>`;
   });
-  return html.replace(/<[^>]*>|[^<]+/g, (chunk) => (chunk[0] === '<'
+  html = html.replace(/<[^>]*>|[^<]+/g, (chunk) => (chunk[0] === '<'
     ? chunk.replace(TOKEN, (_, k) => escapeHtml(at(k).plain))
     : chunk.replace(TOKEN, (_, k) => at(k).html)));
+  // an \hfill in a paragraph, or in a list item's text: its line made a row
+  if (!html.includes('jb-hfill')) return html;
+  return html
+    .replace(/(<p\b[^>]*>)((?:(?!<\/?p\b)[\s\S])*?)(<\/p>)/g, (all, o, inner, c) => (inner.includes('jb-hfill') ? o + hfillLines(inner) + c : all))
+    .replace(/(<li\b[^>]*>)((?:(?!<\/?(?:li|ul|ol|dl|p|div|table|pre|blockquote)\b)[\s\S])+)/g, (all, o, inner) => (inner.includes('jb-hfill') ? o + hfillLines(inner) : all));
 }
 
 // ---------------------------------------------------------------- Markdown, before marko would see it
@@ -1712,6 +1721,13 @@ function inlinePre(text, ctx) {
         } else if (own && (end === i + 1 + name.length || own.nargs > 0)) {
           end = Math.max(end, ownMacroEnd(text, i + 1 + name.length, own));
         }
+        // TeX's own skips: the glue after them too (\hskip 1em plus 1fil)
+        if (end === i + 1 + name.length && /^(?:[vh]skip|kern)$/.test(name)) {
+          const g = readGlue(text.slice(0, text.indexOf('\n', end) < 0 ? n : text.indexOf('\n', end)), end, ctx, 'h');
+          if (g) end = g.end;
+        }
+        // a symbol or a space with nothing after it takes the spaces after it, as in TeX (\quad b)
+        if (end === i + 1 + name.length && !own && (Object.hasOwn(SYMBOLS, name) || SPACE_MACROS.has(name))) while (text[end] === ' ' || text[end] === '\t') end++;
         const src = text.slice(i, end);
         // (in a document, what only a slide means is marked as the error it is there)
         const found = ctx.doc ? slideOnlyIn(src) : [];
@@ -1993,6 +2009,161 @@ function cssLength(v, ctx, axis = 'w') {
 }
 
 const round = (x) => Math.round(x * 100) / 100;
+const round3 = (x) => Math.round(x * 1000) / 1000 || 0;
+
+// ---------------------------------------------------------------- space
+
+// TeX's units in pt; the skips LaTeX and beamer have (their natural size, as beamer sets them)
+const UNIT_PT = { pt: 1, bp: 72.27 / 72, mm: 72.27 / 25.4, cm: 722.7 / 25.4, in: 72.27, pc: 12, dd: 1238 / 1157, cc: 14856 / 1157, sp: 1 / 65536 };
+const SPACE_MACROS = new Set(['vspace', 'hspace', 'addvspace', 'vskip', 'hskip', 'kern', 'vfill', 'vfil', 'vfilll', 'hfill', 'hfil',
+  'hfilll', 'smallskip', 'medskip', 'bigskip', 'smallbreak', 'medbreak', 'bigbreak', 'newline', 'linebreak']);
+const SKIP_PT = { smallskip: 3, medskip: 6, bigskip: 12, smallbreak: 3, medbreak: 6, bigbreak: 12 };
+const NUMBER = String.raw`(\d+\.?\d*|\.\d+)`;
+const UNIT = '(pt|bp|mm|cm|in|pc|dd|cc|sp|em|ex)';
+// a length (sign, factor, unit or \macro, \stretch{n}'s n), and the glue's stretch after it
+const LENGTH = new RegExp(String.raw`^\s*([-+]?)\s*${NUMBER}?\s*(?:${UNIT}|\\([A-Za-z@]+)(?:\s*\{\s*${NUMBER}\s*\})?)`);
+const STRETCH = new RegExp(String.raw`^\s*plus\s*([-+]?)\s*${NUMBER}?\s*(?:(fil+)|${UNIT}|\\[A-Za-z@]+)`);
+const SHRINK = new RegExp(String.raw`^\s*minus\s*[-+]?\s*${NUMBER}?\s*(?:fil+|${UNIT}|\\[A-Za-z@]+)`);
+
+/**
+ * TeX glue at text[from…] (`1em plus 2pt minus 1pt`, `-0.5\baselineskip`, `\fill`,
+ * `\stretch{2}`): { len: its natural size in CSS, end } or, for glue that stretches without
+ * end (\fill, `0pt plus 1fill`: its natural size is lost), { grow: how much, end }; null when
+ * this page cannot read it.
+ * `axis` 'v' or 'h'. Lengths are in the slide's own scale (cqw, as the deck's other sizes) or,
+ * in a document, in ems of its type: what it shows is the preview's type, not LaTeX's page.
+ */
+function readGlue(text, from, ctx, axis) {
+  const t = text.slice(from);
+  const m = t.match(LENGTH);
+  if (!m) return null;
+  const sign = m[1] === '-' ? -1 : 1;
+  const f = sign * (m[2] === undefined ? 1 : +m[2]);
+  let end = m[0].length;
+  const st = t.slice(end).match(STRETCH);
+  if (st) end += st[0].length;
+  const sh = t.slice(end).match(SHRINK);
+  if (sh) end += sh[0].length;
+  const unit = m[3];
+  const mac = m[4];
+  let grow = 0;
+  let len = null;
+  if (mac === 'fill' || mac === 'fil' || mac === 'filll') grow = f;
+  else if (mac === 'stretch' && m[5] !== undefined) grow = f * +m[5];
+  else if (unit || mac) len = glueLength(f, unit, mac, ctx, axis);
+  if (len == null && !grow) return null;
+  // glue that stretches without end (`0pt plus 1fill`) is a fill, whatever its natural size
+  if (st && st[3]) grow = (st[1] === '-' ? -1 : 1) * (st[2] === undefined ? 1 : +st[2]);
+  // (a fill that shrinks, which TeX has, is not read)
+  if (grow) return grow > 0 ? { grow, end: from + end } : null;
+  return { len, end: from + end };
+}
+
+/** f unit (or f \mac) as CSS: see readGlue. */
+function glueLength(f, unit, mac, ctx, axis) {
+  const pt = (x) => (ctx.doc ? `${round3(x / ctx.basePt)}em` : `${round3(x * 2540 / 72.27 / ctx.width)}cqw`);
+  if (unit === 'em') return `${round3(f)}em`;
+  if (unit === 'ex') return `${round3(f * 0.444)}em`;
+  if (unit) return pt(f * UNIT_PT[unit]);
+  switch (mac) {
+    case 'baselineskip': case 'normalbaselineskip': return `${round3(f)}lh`;
+    case 'parskip': case 'z@': return '0em';
+    case 'p@': return pt(f);
+    case 'parindent': return ctx.doc ? `${round3(1.5 * f)}em` : '0em';
+    case 'smallskipamount': return pt(3 * f);
+    case 'medskipamount': return pt(6 * f);
+    case 'bigskipamount': return pt(12 * f);
+    case 'textwidth': case 'linewidth': case 'columnwidth': case 'hsize':
+      return axis === 'h' ? `${round3(f * 100)}%` : `${round3(f * ctx.textW)}cqw`;
+    case 'textheight': case 'vsize': return `${round3(f * ctx.textH)}cqw`;
+    case 'paperwidth': return `${round3(f * 100 * ctx.paperW / ctx.width)}cqw`;
+    case 'paperheight': return `${round3(f * 100 * ctx.paperH / ctx.width)}cqw`;
+    default: return null;
+  }
+}
+
+/**
+ * The space macros, at s[j…] after the name: { html, end }, or null when they are not written
+ * so that this page can read them (then they are shown as written, as LaTeX it does not draw).
+ * Vertical space is a block (`jb-vspace`, its height or, below zero, its bottom margin set by
+ * ui.js from data-jb-vspace; `jb-vfill` grows in a slide's body, as beamer's \vfill does);
+ * horizontal space an inline box (data-jb-hspace); \hfill, a flexible box that pushes the rest
+ * of its line along (hfillLines).
+ */
+function spaceMacro(name, s, j, to, ctx) {
+  const vspace = (len) => `<span class="jb-vspace" data-jb-vspace="${len}"></span>`;
+  const vfill = (grow) => `<span class="jb-vfill"${grow === 1 ? '' : ` data-jb-grow="${round3(grow)}"`}></span>`;
+  const hfill = (grow) => `<span class="jb-hfill"${grow === 1 ? '' : ` data-jb-grow="${round3(grow)}"`}> </span>`;
+  const hspace = (len) => `<span class="jb-hspace" data-jb-hspace="${len}"></span>`;
+  const space = (g, v) => (g.grow ? (v ? vfill(g.grow) : hfill(g.grow)) : v ? vspace(g.len) : hspace(g.len));
+  if (Object.hasOwn(SKIP_PT, name)) return { html: vspace(glueLength(SKIP_PT[name], 'pt', '', ctx, 'v')), end: j };
+  if (name === 'vfill' || name === 'vfil' || name === 'vfilll') return { html: vfill(1), end: j };
+  if (name === 'hfill' || name === 'hfil' || name === 'hfilll') return { html: hfill(1), end: j };
+  if (name === 'newline' || name === 'linebreak') {
+    const o = name === 'linebreak' && s.slice(j, to).match(/^\[[^\]]*\]/);
+    return { html: '<br>', end: j + (o ? o[0].length : 0) };
+  }
+  const v = name === 'vspace' || name === 'addvspace' || name === 'vskip';
+  if (name === 'vskip' || name === 'hskip' || name === 'kern') {
+    const g = readGlue(s.slice(0, to), j, ctx, v ? 'v' : 'h');
+    return g && { html: space(g, v), end: g.end };
+  }
+  // \vspace{…}, \hspace{…} (and their stars): the argument all glue, or unread
+  let k = j;
+  while (k < to && /\s/.test(s[k])) k++;
+  if (s[k] !== '{') return null;
+  const c = matchingBrace(s, k);
+  if (c < 0 || c >= to) return null;
+  const arg = s.slice(k + 1, c);
+  const g = readGlue(arg, 0, ctx, v ? 'v' : 'h');
+  if (g && !arg.slice(g.end).trim()) return { html: space(g, v), end: c + 1 };
+  const code = `<code class="jb-tex" title="LaTeX this page does not draw: a length it cannot read">${escapeHtml(s.slice(s.lastIndexOf('\\', j - 1), c + 1))}</code>`;
+  return { html: v ? `<span class="jb-vspace jb-unread">${code}</span>` : code, end: c + 1 };
+}
+
+const SKIPS_ONLY = /^\s*(?:<span class="jb-v(?:space|fill)"(?: data-jb-[a-z]+="[^"]*")?><\/span>\s*)+$/;
+const VOID_TAGS = new Set(['br', 'img', 'hr', 'input', 'wbr', 'col', 'source']);
+const BLOCK_TAGS = /^<(?:div|p|ul|ol|dl|li|table|pre|figure|blockquote|section|h\d)\b/;
+
+/**
+ * An \hfill pushes what follows it on its line to the end of the line: each line of `html`
+ * (lines are split at a <br> outside any element) with an \hfill outside any element is made a
+ * row (`jb-hline`, a flex box) in which the \hfill grows. Lines that hold a block, or nothing
+ * but the \hfill, are left as they are (there it is a space).
+ */
+function hfillLines(html) {
+  if (!html.includes('jb-hfill')) return html;
+  const lines = [];
+  let depth = 0;
+  let start = 0;
+  let fills = false;
+  let blocks = false;
+  const tags = /<(\/?)([A-Za-z][\w-]*)[^>]*>/g;
+  let m;
+  const cut = (at) => { lines.push({ html: html.slice(start, at), fills: fills && !blocks }); fills = false; blocks = false; };
+  while ((m = tags.exec(html))) {
+    const tag = m[2].toLowerCase();
+    if (BLOCK_TAGS.test(m[0]) || /^<\/(?:div|p|ul|ol|dl|li|table|pre|figure|blockquote|section|h\d)>/.test(m[0])) blocks = true;
+    if (VOID_TAGS.has(tag) || m[0].endsWith('/>')) {
+      if (tag === 'br' && depth === 0) { cut(m.index); start = tags.lastIndex; }
+      continue;
+    }
+    if (m[1]) { depth--; continue; }
+    if (depth === 0 && tag === 'span' && /^<span class="jb-hfill"/.test(m[0])) fills = true;
+    depth++;
+  }
+  if (depth !== 0) return html;
+  cut(html.length);
+  let out = '';
+  let afterRow = false;
+  lines.forEach((l, k) => {
+    const row = l.fills && l.html.replace(/<span class="jb-hfill"[^>]*> <\/span>/g, '').trim() !== '';
+    if (k > 0 && !afterRow) out += '<br>';
+    out += row ? `<span class="jb-hline">${l.html}</span>` : l.html;
+    afterRow = row;
+  });
+  return out;
+}
 
 // ---------------------------------------------------------------- directives
 
@@ -2388,7 +2559,7 @@ const SYMBOLS = {
   textregistered: '®', texttrademark: '™', S: '§', P: '¶', dag: '†', ddag: '‡', textdagger: '†', textbullet: '•', checkmark: '✓',
   ss: 'ß', ae: 'æ', AE: 'Æ', oe: 'œ', OE: 'Œ', o: 'ø', O: 'Ø', aa: 'å', AA: 'Å', l: 'ł', L: 'Ł', i: 'ı', j: 'ȷ',
   textdegree: '°', pounds: '£', euro: '€', EUR: '€', textrightarrow: '→', textleftarrow: '←', noindent: '', relax: '', par: '\n\n',
-  newline: '\n', linebreak: '\n', hfill: ' ', hfil: ' ', vfill: '', medskip: '', bigskip: '', smallskip: '', protect: '', nobreak: '',
+  indent: '', protect: '', nobreak: '',
   today: 'today', xspace: '', ignorespaces: '', leavevmode: '', strut: '', null: '', clearpage: '', newpage: '',
 };
 const ACCENTS = { "'": '\u0301', '`': '\u0300', '^': '\u0302', '"': '\u0308', '~': '\u0303', '=': '\u0304', '.': '\u0307',
@@ -2548,7 +2719,7 @@ function latexInline(src, ctx) {
   ctx.depth++;
   try {
     const s = expandText(String(src), ctx);
-    return latexRun(s, 0, s.length, ctx);
+    return hfillLines(latexRun(s, 0, s.length, ctx));
   } finally {
     ctx.depth--;
   }
@@ -2585,11 +2756,14 @@ function latexRun(s, from, to, ctx) {
           if (g) { text += (s.slice(g[0], g[1]) + ACCENTS[d]).normalize('NFC'); i = g[2]; continue; }
         }
         if (d === '\\') {
+          // a line break; \\[len] with more space under the line (a block breaks it too)
           flush();
-          out += '<br>';
           i += 2;
-          const o = s.slice(i, to).match(/^\*?\s*\[[^\]]*\]/);
+          const o = s.slice(i, to).match(/^\*?\s*\[([^\]]*)\]/);
+          const g = o && readGlue(o[1], 0, ctx, 'v');
           if (o) i += o[0].length;
+          if (g && g.len && !o[1].slice(g.end).trim()) out += `<span class="jb-vspace" data-jb-vspace="${g.len}"></span>`;
+          else out += '<br>';
           continue;
         }
         if (d === '(' || d === '[') {
@@ -2712,15 +2886,47 @@ function latexRun(s, from, to, ctx) {
         i = k;
         continue;
       }
-      if (name === 'label' || name === 'vspace' || name === 'hspace' || name === 'setlength' || name === 'addtolength') {
-        // nothing to show: an anchor, or space
+      if (name === 'label' || name === 'setlength' || name === 'addtolength') {
+        // nothing to show: an anchor, or a length set
         let g = group(j);
         if (g && s[j] === '{') {
-          if (name === 'setlength' || name === 'addtolength') { const g2 = group(g[2]); if (g2) g = g2; }
+          if (name !== 'label') { const g2 = group(g[2]); if (g2) g = g2; }
           flush();
-          if (name === 'vspace') out += '<span class="jb-vspace"></span>';
-          else if (name === 'hspace') out += ' ';
           i = g[2];
+          continue;
+        }
+      }
+      if (name === 'phantom' || name === 'hphantom' || name === 'vphantom') {
+        // room for what it holds, nothing shown (phantom: its height alone)
+        const g = group(j);
+        if (g) {
+          flush();
+          out += `<span class="jb-${name}" aria-hidden="true">${latexRun(s, g[0], g[1], ctx)}</span>`;
+          i = g[2];
+          continue;
+        }
+      }
+      if (name === 'rule') {
+        // \rule[raise]{width}{height}: a box of ink
+        const g1 = group(j);
+        const g2 = g1 && s[j + s.slice(j).search(/\S/)] === '{' && group(g1[2]);
+        const w = g1 && readGlue(s.slice(g1[0], g1[1]), 0, ctx, 'h');
+        const h = g2 && readGlue(s.slice(g2[0], g2[1]), 0, ctx, 'v');
+        if (w && h && w.len && h.len && !/^-/.test(w.len) && !/^-/.test(h.len)) {
+          flush();
+          out += `<span class="jb-rule" data-jb-width="${w.len}" data-jb-height="${h.len}"></span>`;
+          i = g2[2];
+          continue;
+        }
+      }
+      if (SPACE_MACROS.has(name)) {
+        const r = spaceMacro(name, s, j, to, ctx);
+        if (r) {
+          flush();
+          out += r.html;
+          i = r.end;
+          // (a control word takes the spaces after it)
+          if (r.end === j) while (i < to && s[i] === ' ') i++;
           continue;
         }
       }

@@ -14,6 +14,7 @@ side can be checked against the real thing (#82).
 | `madrid.jimd` | Madrid: frame titles in a bar, rounded blocks, the infolines footline, the outline |
 | `warsaw.jimd` | Warsaw: the shadow theme's headline, shaded frame title and footline |
 | `metropolis.jimd` | metropolis (with pdfLaTeX's fonts) |
+| `spacing.jimd` | LaTeX's space: `\vspace` between paragraphs (cm, mm, negative, `\baselineskip`, rubber), `\smallskip` & co., `\vfill` on a centred and a `[t]` frame, `\hspace`, `\hfill`, `\quad` & co., `\\[1cm]`, `\newline`, `\rule` |
 
 ## Running it
 
@@ -48,5 +49,8 @@ own: `node tests/fidelity/shoot.mjs OUTDIR WIDTH deck.jimd…`.
 - Overlays, notes and the like are shown at once, marked (a `\pause`, an `<2->`, a note's box);
   the PDF has none of the marks, and no note.
 - A figure's caption is its alt text, without the alt text's Markdown.
+- Space in the middle of a paragraph (`a \vspace{1em} b`, `\bigskip` or `\vfill` mid-line):
+  LaTeX adds it under the line it is on, or ends the paragraph there; the preview breaks the
+  line where it is written.
 - Themes other than these are approximated by the nearest of them; colour themes and font
   themes are not read.

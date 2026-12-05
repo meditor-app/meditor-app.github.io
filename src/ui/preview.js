@@ -291,10 +291,12 @@ function prepare(root) {
 }
 
 // The sizes a deck asks for (an image's width, a column's) come as data-jb-width / -height
-// (CSS lengths, checked again here): the page's CSP allows no style attributes in HTML.
-const CSS_LENGTH = /^\d+(?:\.\d+)?(?:%|cqw|em)$/;
+// (CSS lengths, checked again here): the page's CSP allows no style attributes in HTML. So
+// does its space: data-jb-vspace, -hspace (below zero, a negative margin) and -grow (\vfill's).
+const CSS_LENGTH = /^\d+(?:\.\d+)?(?:%|cqw|em|lh)$/;
+const CSS_SPACE = /^-?\d+(?:\.\d+)?(?:%|cqw|em|lh)$/;
 
-/** Size a deck's or a document's images and columns. */
+/** Size a deck's or a document's images and columns, and its space. */
 function sizeBlocks(root) {
   for (const el of root.querySelectorAll('[data-jb-width], [data-jb-height]')) {
     const w = el.dataset.jbWidth;
@@ -307,6 +309,18 @@ function sizeBlocks(root) {
       el.style.height = h;
       if (!w) el.style.width = 'auto';
     }
+  }
+  for (const el of root.querySelectorAll('[data-jb-vspace], [data-jb-hspace], [data-jb-grow]')) {
+    const { jbVspace: v, jbHspace: h, jbGrow: g } = el.dataset;
+    if (v && CSS_SPACE.test(v)) {
+      if (v.startsWith('-')) el.style.marginBottom = v;
+      else el.style.height = v;
+    }
+    if (h && CSS_SPACE.test(h)) {
+      if (h.startsWith('-')) el.style.marginRight = h;
+      else el.style.width = h;
+    }
+    if (g && /^\d+(?:\.\d+)?$/.test(g)) el.style.flexGrow = g;
   }
 }
 

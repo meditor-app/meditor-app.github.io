@@ -155,8 +155,13 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   measured against jimbeamer's PDF (`tests/fidelity`): Latin Modern Sans at beamer's sizes,
   its margins, bullets, numbered squares, blocks and title page, the body centred as beamer
   centres it, and Madrid, Warsaw and metropolis (and their kin, approximately) with their
-  frame title bars, blocks, headlines and footlines. It approximates what `jimbeamer --pdf`
-  makes — the PDF is the judge.
+  frame title bars, blocks, headlines and footlines. LaTeX's space is kept, to scale:
+  `\vspace` (a line of its own puts it between paragraphs), `\hspace` (both starred, negative
+  too), `\vfill` (pushing what follows down the slide), `\hfill` (to the end of its line),
+  `\smallskip`/`\medskip`/`\bigskip`, `\\[len]`, `\newline`, `\quad` & co., `\rule`,
+  `\phantom`, in any unit, `\baselineskip`, `0.5\textwidth` & co., or glue at its natural size
+  (`1em plus 2pt`; in a document, in ems of its type); a length it cannot read (`\mylen`) is
+  shown as written. It approximates what `jimbeamer --pdf` makes — the PDF is the judge.
 - **Download and export**: *download* (an icon on a phone) saves the file as it is; for a
   Markdown file it opens a menu with *Markdown (.md)*, *web page (.html)* and *print or
   PDF…*. The web page is one file with the rendered page, styled as here (light, or dark
