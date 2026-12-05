@@ -95,9 +95,8 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
     quotes or dashes, no text replacements (macOS's "omw" → "On my way!"), no
     autocorrection, which would corrupt Markdown and LaTeX. Spelling is still underlined,
     and a suggestion picked from the context menu still goes in
-  - *overlays* in the rendered panel's header, for a jimbeamer deck: *all at once* (marked
-    where they are; the default) or *step through* (a frame's slides one at a time, as in
-    the PDF)
+  - *step overlays* in the rendered panel's header, for a jimbeamer deck: on, a frame's
+    slides one at a time, as in the PDF; off (the default), all at once, marked where they are
   - *source / both / rendered* choose the panels; *files* hides the file list; drag the gaps
     between panels to resize them (double-click to reset)
 - **Rendering**: *meditor (live)* renders as you type, GitHub-flavoured: tables, task lists,
@@ -130,7 +129,7 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   dimmed), maths typeset as Markdown's is, pipe tables ruled as booktabs rules them (across
   the line, wrapping, when a row is wider than 72 characters), and the common LaTeX macros and
   environments (tables, lists, `align`). Overlays are shown all at once by default: `\pausex`
-  and overlays (`@only<2->`) are marked where they are, not played. *overlays: step through*
+  and overlays (`@only<2->`) are marked where they are, not played. *step overlays*
   in the rendered panel's header (shown for a deck, and remembered) plays them as the PDF does,
   a frame's slides one at a time: `\pause`, `\only` (no room taken when hidden), `\uncover`,
   `\onslide`, `\visible`, `\invisible`, `\alt`, `\temporal`, `\alert<2>` and `\textbf<2>`,
