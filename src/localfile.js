@@ -1,6 +1,7 @@
-// A file on the user's computer, opened into the scratchpad: from the operating system (the
-// installed app is a handler for Markdown files: manifest.webmanifest "file_handlers",
-// src/ui/localfiles.js), or with "open a local file". With a FileSystemFileHandle (Chrome, Edge) the
+// A file on the user's computer, opened into the scratchpad (or, the scratchpad holding one
+// already, into a tab of its own): from the operating system (the installed app is a handler
+// for Markdown files: manifest.webmanifest "file_handlers", src/ui/localfiles.js), or with
+// "open a local file". With a FileSystemFileHandle (Chrome, Edge) the
 // scratchpad's text can be saved back to the file; without one (the <input type=file> other
 // browsers have) only its name is known, and the text is downloaded.
 //
@@ -50,14 +51,20 @@ export async function changedOnDisk(known, file) {
 /** A file's text as the editor holds it: LF line endings, no byte-order mark. */
 export const editorText = (raw) => String(raw).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
 
-/** What a launch with `files` (handles) opens: the first, and a word on the others. */
+/** At most so many files of one launch are opened (a tab each). */
+export const MAX_LAUNCH = 20;
+
+/**
+ * What a launch with `files` (handles) opens: each in a tab of its own (the first in the
+ * scratchpad, if it holds no file), up to MAX_LAUNCH, and a word on those left out.
+ */
 export function launchPick(files) {
   const list = [...(files || [])];
   if (!list.length) return null;
-  const rest = list.length - 1;
+  const rest = list.length - MAX_LAUNCH;
   return {
-    handle: list[0],
-    note: rest ? `Opened ${list[0].name} only: meditor opens one file at a time (${rest} more ${rest === 1 ? 'was' : 'were'} given).` : '',
+    handles: list.slice(0, MAX_LAUNCH),
+    note: rest > 0 ? `Opened the first ${MAX_LAUNCH} files only (${rest} more ${rest === 1 ? 'was' : 'were'} given).` : '',
   };
 }
 

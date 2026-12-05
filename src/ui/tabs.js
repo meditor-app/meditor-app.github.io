@@ -19,6 +19,7 @@
 
 import { escapeHtml } from '../markdown.js';
 import { basename, dirname, formatFragment } from '../links.js';
+import { asHint } from '../localfile.js';
 import { readTabs, tabShortcut, locKey, SCRATCH } from '../tabs.js';
 import { $, IS_MAC, keyInfo, K, store, drafts, state, phone, status, draftWarning } from './context.js';
 import {
@@ -28,6 +29,7 @@ import { draftTimer, updateStats } from './editor.js';
 import { find, searchText } from './findbar.js';
 import { hlState, setHlState, fitHl, scrollHl } from './highlighting.js';
 import { saveDraftNow, offerIncoming } from './keepdrafts.js';
+import { download } from './download.js';
 import { saveLocal, forgetLocalTab } from './localfiles.js';
 import { go, routing, showDoc, stashBanner, unstashBanner } from './navigation.js';
 import { stashPreview, showPreview, forgetPreview } from './preview.js';
@@ -120,15 +122,18 @@ export function showTab(d, focus = true) {
  * a file on this computer with changes not saved to it asks first.
  */
 export async function closeDoc(d) {
-  if (d.kind === 'local' && localDirty(d)) {
+  if (d.kind === 'local' && d.ta && d.local && d.ta.value !== d.local.known.text) {
     const choice = await askClose(d);
     if (choice === 'cancel') return;
     if (choice === 'save') {
       if (d !== active) {
-        activateDoc(d);
+        showTab(d);
         await routing;
+        if (active !== d) return;
       }
-      if (!(await saveLocal())) return;
+      if (d.local.handle) {
+        if (!(await saveLocal())) return;
+      } else download();
     }
   }
   dropDoc(d);
@@ -139,7 +144,10 @@ function askClose(d) {
   return new Promise((resolve) => {
     const dlg = $('closeDlg');
     $('closeName').textContent = d.local.name;
-    $('closeText').textContent = `${d.local.name} has changes not saved to it. Closed without saving, they are lost.`;
+    $('closeSave').textContent = d.local.handle ? 'save, then close' : 'download, then close';
+    $('closeText').textContent = d.local.handle
+      ? `${d.local.name} has changes not saved to it. Closed without saving, they are lost.`
+      : `${d.local.name} has changes that are only here (this browser cannot save to the file): download them, or they are lost.`;
     let choice = 'cancel';
     const pick = (c) => () => { choice = c; dlg.close(); };
     const save = pick('save');
@@ -179,7 +187,8 @@ export function dropDoc(d, { keep = true } = {}) {
   }
   forgetPreview(d);
   for (const p of d.pending.values()) URL.revokeObjectURL(p.url);
-  if (d.kind === 'local') forgetLocalTab(d, keep);
+  if (d.kind === 'local') forgetLocalTab(d);
+
   dropSource(d);
   renderTabs();
   saveTabs();
@@ -244,7 +253,10 @@ export function onTabKey(e) {
 
 /** What a tab says: its name, where it is (when another has the same name), and its tooltip. */
 function labels() {
-  const name = (d) => (d.kind === 'repo' ? basename(d.loc.path) : d.local ? d.local.name : d.kind === 'local' ? d.localName || 'file' : 'scratchpad');
+  // (the scratchpad not read yet: the file kept for it, if any, as the hint names it)
+  const hint = asHint(store.get(K.local));
+  const name = (d) => (d.kind === 'repo' ? basename(d.loc.path) : d.local ? d.local.name
+    : d.kind === 'local' ? d.localName || 'file' : !d.loaded && hint ? hint.name : 'scratchpad');
   const count = new Map();
   for (const d of tabs.items) count.set(name(d), (count.get(name(d)) || 0) + 1);
   return tabs.items.map((d) => {

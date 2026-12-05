@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  LOCAL_TYPES, LOCAL_ACCEPT, localTitle, saveButton, changedOnDisk, editorText, launchPick, asHint, restoreRule, suggestedName, saveOptions, noSaveBackText,
+  LOCAL_TYPES, LOCAL_ACCEPT, localTitle, saveButton, changedOnDisk, editorText, launchPick, MAX_LAUNCH, asHint, restoreRule, suggestedName, saveOptions, noSaveBackText,
 } from '../src/localfile.js';
 import { isMarkdown, isDeck } from '../src/filetypes.js';
 
@@ -43,11 +43,16 @@ test('a launch opens the first file and says so if there were more', () => {
   assert.equal(launchPick(undefined), null);
   assert.equal(launchPick([]), null);
   const a = { name: 'a.md' };
-  assert.deepEqual(launchPick([a]), { handle: a, note: '' });
+  assert.deepEqual(launchPick([a]), { handles: [a], note: '' });
+  // several: a tab each
   const p = launchPick([a, { name: 'b.md' }, { name: 'c.md' }]);
-  assert.equal(p.handle, a);
-  assert.match(p.note, /^Opened a\.md only.*2 more were given/);
-  assert.match(launchPick([a, { name: 'b.md' }]).note, /1 more was given/);
+  assert.deepEqual(p.handles.map((h) => h.name), ['a.md', 'b.md', 'c.md']);
+  assert.equal(p.note, '');
+  // too many: the first MAX_LAUNCH
+  const many = Array.from({ length: MAX_LAUNCH + 2 }, (_, i) => ({ name: `${i}.md` }));
+  assert.equal(launchPick(many).handles.length, MAX_LAUNCH);
+  assert.match(launchPick(many).note, /2 more were given/);
+  assert.match(launchPick(many.slice(0, MAX_LAUNCH + 1)).note, /1 more was given/);
 });
 
 test('the hint kept in local storage', () => {

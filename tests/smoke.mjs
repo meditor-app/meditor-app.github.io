@@ -335,6 +335,8 @@ function github(req, origin) {
   return [404, { message: 'Not Found (not mocked)' }];
 }
 const api = { calls: [], unmocked: [], made: 0, commit: null };
+// a check that leaves the page with changes it asks about (beforeunload) sets `accept`
+const leaving = { accept: false };
 
 // ---------------------------------------------------------------- the run
 
@@ -424,13 +426,18 @@ async function settle(quiet = 300, ms = WAIT) {
 async function navigate(url) {
   await cdp.send('Page.navigate', { url: 'about:blank' });
   await cdp.send('Page.navigate', { url });
-  await waitFor(`${url} to load`, `document.readyState === 'complete' && location.href === ${JSON.stringify(url)}`);
+  // (an address that names no document may come to name the tab restored in front)
+  const at = url.includes('#') ? 'location.href' : `location.href.replace(/#.*$/, '')`;
+  await waitFor(`${url} to load`, `document.readyState === 'complete' && ${at} === ${JSON.stringify(url)}`);
 }
 
-async function key(k, { ctrl = false } = {}) {
-  const map = { Enter: [13, 'Enter', '\r'], p: [80, 'KeyP', 'p'], s: [83, 'KeyS', 's'], ArrowLeft: [37, 'ArrowLeft', ''], ArrowRight: [39, 'ArrowRight', ''] };
+async function key(k, { ctrl = false, shift = false } = {}) {
+  const map = {
+    Enter: [13, 'Enter', '\r'], p: [80, 'KeyP', 'p'], s: [83, 'KeyS', 's'], z: [90, 'KeyZ', 'z'], ArrowLeft: [37, 'ArrowLeft', ''], ArrowRight: [39, 'ArrowRight', ''],
+    PageUp: [33, 'PageUp', ''], PageDown: [34, 'PageDown', ''],
+  };
   const [code, phys, text] = map[k];
-  const modifiers = ctrl ? 2 : 0;
+  const modifiers = (ctrl ? 2 : 0) | (shift ? 8 : 0);
   await cdp.send('Input.dispatchKeyEvent', { type: ctrl || !text ? 'rawKeyDown' : 'keyDown', key: k, code: phys, windowsVirtualKeyCode: code, modifiers, ...(ctrl || !text ? {} : { text }) });
   await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code: phys, windowsVirtualKeyCode: code, modifiers });
 }
@@ -530,6 +537,10 @@ async function main() {
     }
   });
 
+  cdp.on('Page.javascriptDialogOpening', (e) => {
+    if (e.type === 'beforeunload' && leaving.accept) cdp.send('Page.handleJavaScriptDialog', { accept: true }).catch(() => {});
+    else problems.push(`a dialog the page opened: ${e.type} ${e.message}`);
+  });
   for (const d of ['Runtime', 'Log', 'Network', 'Page']) await cdp.send(`${d}.enable`);
   await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }] });
   await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
@@ -989,7 +1000,10 @@ async function main() {
   }, ['save as']);
 
   // 3e'''' -----------------------------------------------------------
-  await check('the open… dialog opens a file from this computer too, which saves back', async () => {
+  // (what the page keeps of a local file's own tab in IndexedDB, under its id)
+  const keptTab = (id) => keptFile.replace(`get('scratch')`, `get(${JSON.stringify(id)})`);
+  const tabNames = `[...document.querySelectorAll('#tabList .tab .nm')].map((n) => n.textContent).join(' ')`;
+  await check('local file tabs: a file opened while the scratchpad has one gets a tab of its own; it saves back, and its unsaved text is there after a reload; closing it asks', async () => {
     // (the picker faked: a handle of opened.md on the smoke test's disk)
     await evaluate(`smokeDisk.put('opened.md', '# Notes from disk\\n').then(() => {
       window.showOpenFilePicker = async () => [await smokeDisk.file('opened.md')];
@@ -997,12 +1011,41 @@ async function main() {
     await evaluate(`document.getElementById('openRepo').click()`);
     await waitFor('the open… dialog', `document.getElementById('repoDlg').open`);
     await evaluate(`document.getElementById('repoLocal').click()`);
-    await waitFor('opened.md to open', `document.getElementById('src').value === '# Notes from disk\\n' && document.getElementById('docPath').textContent.includes('opened.md') && !document.getElementById('repoDlg').open && document.getElementById('commit').textContent === 'save'`);
+    await waitFor('opened.md to open, in a tab of its own', `document.getElementById('src').value === '# Notes from disk\\n' && document.getElementById('docPath').textContent.includes('opened.md') && !document.getElementById('repoDlg').open && document.getElementById('commit').textContent === 'save' && location.hash.startsWith('#local=')`);
+    const id = await evaluate(`location.hash.slice('#local='.length)`);
+    const names = await evaluate(tabNames);
+    assert(names === 'notes.md opened.md', `the tabs are ${names}`);
     await typeInEditor('Saved from the dialog’s file.\n');
     await key('s', { ctrl: true });
     await waitFor('opened.md to be written', `smokeDisk.read('opened.md').then((t) => t === '# Notes from disk\\nSaved from the dialog’s file.\\n')`);
-    await waitFor('opened.md kept', `${keptFile}.then((k) => k && k.name === 'opened.md')`);
-  }, ['scratchpad']);
+    await waitFor('opened.md kept under its tab', `${keptTab(id)}.then((k) => k && k.name === 'opened.md' && k.text.endsWith('dialog’s file.\\n'))`);
+    assert(await evaluate(`${keptFile}.then((k) => k && k.name)`) === 'notes.md', 'the scratchpad’s file is no longer notes.md');
+    // the scratchpad's tab, and back (Ctrl+PageDown, round the end)
+    await evaluate(`[...document.querySelectorAll('#tabList .tab')].find((t) => t.textContent.includes('notes.md')).querySelector('.tabname').click()`);
+    await waitFor('the scratchpad, notes.md', `document.getElementById('docPath').textContent.includes('notes.md') && location.hash === '' && document.getElementById('commit').textContent === 'save'`);
+    await key('PageDown', { ctrl: true });
+    await waitFor('opened.md again', `document.getElementById('docPath').textContent.includes('opened.md') && location.hash === '#local=${id}'`);
+    // not saved: kept as its draft, and there after a reload
+    await typeInEditor('Not saved yet.\n');
+    await waitFor('its draft', `(localStorage.getItem('meditor:file:${id}') || '').includes('Not saved yet.') && document.querySelector('#tabList .tab.front.dirty')`);
+    leaving.accept = true; // (the page asks before it is left: a file has changes not saved to it)
+    try {
+      await cdp.send('Page.reload');
+      await waitFor('the page to load again', `document.readyState === 'complete' && document.getElementById('tabList').children.length > 0`);
+    } finally {
+      leaving.accept = false;
+    }
+    await waitFor('opened.md restored, unsaved', `location.hash === '#local=${id}' && document.getElementById('src').value.endsWith('Not saved yet.\\n') && document.getElementById('docPath').textContent.includes('opened.md') && !document.getElementById('dirty').hidden && document.getElementById('commit').textContent === 'save'`);
+    assert(await evaluate(tabNames) === 'notes.md opened.md', `the tabs after a reload are ${await evaluate(tabNames)}`);
+    // closed: asked first; closed without saving, it is forgotten
+    await evaluate(`document.querySelector('#tabList .tab.front .tabx').click()`);
+    await waitFor('the question', `document.getElementById('closeDlg').open && document.getElementById('closeName').textContent === 'opened.md'`);
+    await evaluate(`document.getElementById('closeDiscard').click()`);
+    await waitFor('the scratchpad, alone', `!document.getElementById('closeDlg').open && ${tabNames} === 'notes.md' && document.getElementById('docPath').textContent.includes('notes.md')`);
+    await waitFor('opened.md forgotten', `${keptTab(id)}.then((k) => !k && !localStorage.getItem('meditor:file:${id}'))`);
+    assert(await evaluate(`smokeDisk.read('opened.md')`) === '# Notes from disk\nSaved from the dialog’s file.\n', 'opened.md was written');
+  }, ['save as']);
+
 
   // 3f ---------------------------------------------------------------
   // The page left (into the back/forward cache) while its first open of IndexedDB was under way
@@ -1134,7 +1177,67 @@ async function main() {
     log(`    ${seq.join(' → ')}`);
   }, ['repository']);
 
+  // 5a' --------------------------------------------------------------
+  await check('tabs: two files edited, each keeps its caret and undo; restored after a reload; closing keeps a draft', async () => {
+    const src = `document.getElementById('src')`;
+    const front = `document.querySelector('#tabList .tab.front .nm')?.textContent`;
+    const tabOf = (name) => `[...document.querySelectorAll('#tabList .tab')].find((t) => t.querySelector('.nm').textContent === ${JSON.stringify(name)})`;
+    await navigate(`${origin}/?tabs#repo=${OWNER}/${REPO}&ref=main&path=README.md`);
+    await waitFor('README.md, with guide.md in a tab', `${src}.value.startsWith('# Notes') && ${tabOf('guide.md')} && ${front} === 'README.md'`);
+    // (guide.md, restored with the tabs, is read as it is first shown)
+    await evaluate(`${tabOf('guide.md')}.querySelector('.tabname').click()`);
+    await waitFor('guide.md in front', `${src}.value.startsWith('# Guide') && ${front} === 'guide.md'`);
+    await evaluate(`${tabOf('README.md')}.querySelector('.tabname').click()`);
+    await waitFor('README.md in front', `${src}.value.startsWith('# Notes') && ${front} === 'README.md'`);
+    await evaluate(`(() => { const t = ${src}; t.focus(); t.setSelectionRange(9, 9); })()`);
+    await cdp.send('Input.insertText', { text: 'One ' });
+    await cdp.send('Input.insertText', { text: 'two' });
+    // to guide.md by its tab: not read again from GitHub
+    const before = api.calls.length;
+    await evaluate(`${tabOf('guide.md')}.querySelector('.tabname').click()`);
+    await waitFor('guide.md in front', `${src}.value.startsWith('# Guide') && location.hash.includes('path=docs/guide.md') && document.activeElement === ${src}`);
+    await typeInEditor('Guide edit.');
+    assert(!api.calls.slice(before).some((c) => c.path.includes('/contents/')), 'a file was read again');
+    // back with Ctrl+PageUp: the caret where it was; undo is README.md's own, a word at a time
+    await key('PageUp', { ctrl: true });
+    await waitFor('README.md in front', `${src}.value.startsWith('# Notes') && ${front} === 'README.md'`);
+    const caret = await evaluate(`[${src}.selectionStart, document.activeElement === ${src}]`);
+    assert(caret[0] === 9 + 'One two'.length && caret[1], `the caret is at ${caret}`);
+    await key('z', { ctrl: true });
+    assert((await evaluate(`${src}.value`)).startsWith('# Notes\n\nOne Kept'), `one undo left ${JSON.stringify(await evaluate(`${src}.value.slice(0, 20)`))}`);
+    await key('z', { ctrl: true });
+    assert((await evaluate(`${src}.value`)).startsWith('# Notes\n\nKept'), 'two undos did not take the typing away');
+    await key('z', { ctrl: true, shift: true });
+    assert((await evaluate(`${src}.value`)).startsWith('# Notes\n\nOne Kept'), 'redo did not bring it back');
+    // guide.md kept its edit, and undoes only its own
+    await key('PageDown', { ctrl: true });
+    await waitFor('guide.md in front', `${src}.value.startsWith('# Guide') && ${src}.value.endsWith('Guide edit.')`);
+    await key('z', { ctrl: true });
+    assert(!(await evaluate(`${src}.value`)).includes('Guide edit.'), 'guide.md’s undo did not take its edit');
+    await typeInEditor('Guide again.');
+    await waitFor('both drafts stored', `(localStorage.getItem(${JSON.stringify(draftKey('README.md'))}) || '').includes('One Kept') && (localStorage.getItem(${JSON.stringify(draftKey('docs/guide.md'))}) || '').includes('Guide again.')`);
+    await waitFor('both marked', `${tabOf('README.md')}.classList.contains('dirty') && ${tabOf('guide.md')}.classList.contains('dirty')`);
+    // a reload: the same tabs, guide.md in front; README.md not read until it is shown
+    const tabs = await evaluate(`[...document.querySelectorAll('#tabList .tab .nm')].map((n) => n.textContent).join(' ')`);
+    await navigate(`${origin}/?tabs`);
+    await waitFor('guide.md in front again', `${front} === 'guide.md' && ${src}.value.endsWith('Guide again.') && location.hash.includes('path=docs/guide.md')`);
+    assert(await evaluate(`[...document.querySelectorAll('#tabList .tab .nm')].map((n) => n.textContent).join(' ')`) === tabs, 'other tabs after the reload');
+    await waitFor('README.md marked, its draft there', `${tabOf('README.md')}.classList.contains('dirty')`);
+    // a middle click closes README.md; its draft stays
+    await evaluate(`${tabOf('README.md')}.querySelector('.tabname').dispatchEvent(new MouseEvent('auxclick', { button: 1, bubbles: true }))`);
+    await waitFor('README.md’s tab gone', `!${tabOf('README.md')} && ${front} === 'guide.md'`);
+    assert(await evaluate(`(localStorage.getItem(${JSON.stringify(draftKey('README.md'))}) || '').includes('One Kept')`), 'README.md’s draft went with its tab');
+    // × on the tab in front: the one before it comes to the front, the draft stays
+    await evaluate(`document.querySelector('#tabList .tab.front .tabx').click()`);
+    await waitFor('guide.md’s tab gone', `!${tabOf('guide.md')} && !location.hash.includes('guide.md')`);
+    assert(await evaluate(`(localStorage.getItem(${JSON.stringify(draftKey('docs/guide.md'))}) || '').includes('Guide again.')`), 'guide.md’s draft went with its tab');
+    // opened again (from the file list): with its draft, in a tab
+    await navigate(`${origin}/?tabs#repo=${OWNER}/${REPO}&ref=main&path=README.md`);
+    await waitFor('README.md with its draft', `${src}.value.includes('One Kept') && ${front} === 'README.md' && !document.getElementById('banner').hidden`);
+  }, ['commit']);
+
   // 5b ---------------------------------------------------------------
+
   await check('long document: rendered by the worker, links resolved; typing patches the page and keeps the keystroke cheap', async () => {
     await navigate(`${origin}/?long#repo=${OWNER}/${REPO}&ref=main&path=docs/long.md`);
     await waitFor('docs/long.md to render', `(() => {
@@ -1230,6 +1333,20 @@ async function main() {
     })()`);
     assert(r.w === 360, `the page is ${r.w} px wide, not 360`);
     assert(!r.out.length, r.out.join('\n'));
+    // the tabs: a list of the open documents to choose from
+    const tabs = await evaluate(`(() => {
+      const sel = document.getElementById('tabSelect');
+      const b = document.getElementById('tabs').getBoundingClientRect();
+      return { list: !!document.getElementById('tabList').offsetParent, sel: !!sel.offsetParent, n: sel.options.length, chosen: sel.value, right: b.right };
+    })()`);
+    assert(!tabs.list && tabs.sel && tabs.n >= 2, `the tabs on a phone: ${JSON.stringify(tabs)}`);
+    assert(tabs.chosen.includes('README.md') && tabs.right <= 360.5, `the list: ${JSON.stringify(tabs)}`);
+    await evaluate(`(() => {
+      const sel = document.getElementById('tabSelect');
+      sel.selectedIndex = [...sel.options].findIndex((o) => o.textContent.includes('long.md'));
+      sel.dispatchEvent(new Event('change'));
+    })()`);
+    await waitFor('long.md, chosen from the list', `document.getElementById('docPath').textContent.includes('docs/long.md') && document.getElementById('tabSelect').value.includes('long.md')`);
     await cdp.send('Emulation.clearDeviceMetricsOverride');
     await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
   });

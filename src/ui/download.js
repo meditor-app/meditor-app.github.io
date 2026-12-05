@@ -5,7 +5,7 @@ import { exportCss, exportTitle, exportBody, standaloneHtml, exportFileName } fr
 import { shortcutText } from '../find.js';
 import { suggestedName } from '../localfile.js';
 import { $, IS_MAC, PIXEL, state, status } from './context.js';
-import { isMdDoc, isDeckDoc, src, local } from './document.js';
+import { active, isMdDoc, isDeckDoc, src, local } from './document.js';
 import { forgetLocal, hasSavePicker, saveAs } from './localfiles.js';
 import { openMenu } from './menus.js';
 import { renderPreview } from './preview.js';
@@ -40,7 +40,7 @@ export function onDownloadClick(e) {
       { label: 'print or PDF…', title: 'print the rendered page, or save it as a PDF (in the print dialog)', run: printPage },
     );
   }
-  if (!state.loc && local) {
+  if (active.kind === 'scratch' && local) {
     items.push({ label: `forget ${local.name}`, title: `the scratchpad keeps its text, but is no longer ${local.name}’s (nor saves to it)`, run: forgetLocal });
   }
   if (items.length === 1) {
