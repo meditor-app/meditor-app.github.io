@@ -1297,3 +1297,116 @@ test('macros: linear time, uses and definitions by the thousand', () => {
     }, { n: 2000 });
   }
 });
+
+// ---------------------------------------------------------------- space
+
+/** A one-frame deck's body (4:3, 11 pt: a slide 128 mm wide). */
+const frameBody = (src, opts = '') => slides(renderDeck(`---\ntitle: x\ntitlepage: false\n---\n# S${opts}\n\n${src}`))[0].body;
+const cqwPerPt = 2540 / 72.27 / 128;
+const near = (a, b) => Math.abs(a - b) < 0.002;
+
+test('space: \\vspace alone on a line is a block between paragraphs, its length in the slide\'s scale', () => {
+  const body = frameBody('A\n\n\\vspace{1cm}\n\nB\n\n\\vspace*{-2mm}\n\nC');
+  const [one, two] = [...body.matchAll(/<div data-line="(\d+)" class="jb-vspace" data-jb-vspace="(-?[\d.]+)cqw"><\/div>/g)];
+  assert.ok(one && two, body);
+  assert.ok(near(+one[2], 10 / 1.28) && near(+two[2], -2 / 1.28), `${one[2]} ${two[2]}`);
+  assert.equal(+one[1] + 4, +two[1]);
+  assert.match(body, /<p data-line="\d+">A<\/p>\s*<div data-line[^>]*jb-vspace[\s\S]*<p data-line="\d+">B<\/p>/);
+  assert.doesNotMatch(body, /jb-latexline/);
+});
+
+test('space: every unit, the lengths LaTeX names, factors, and rubber at its natural size', () => {
+  const len = (arg) => (frameBody(`\\vspace{${arg}}`).match(/data-jb-vspace="([^"]*)"/) || [])[1];
+  const pt = (arg) => parseFloat(len(arg)) / cqwPerPt;
+  for (const [arg, want] of [['10pt', 10], ['72bp', 72.27], ['25.4mm', 72.27], ['1in', 72.27], ['2.54cm', 72.27], ['1pc', 12],
+    ['1157dd', 1238], ['65536sp', 1], ['.5pt', 0.5], ['- 3pt', -3], ['+3pt', 3], ['3pt plus 1pt minus 2pt', 3],
+    ['2\\smallskipamount', 6], ['\\medskipamount', 6], ['\\bigskipamount', 12]]) {
+    assert.ok(Math.abs(pt(arg) - want) < 0.02 * Math.max(1, Math.abs(want) / 10), `${arg}: ${pt(arg)}`);
+  }
+  assert.equal(len('1em plus 2pt minus 1pt'), '1em');
+  assert.equal(len('2ex'), '0.888em');
+  assert.equal(len('-.5\\baselineskip'), '-0.5lh');
+  assert.equal(len('\\parskip'), '0em');
+  // the text's width as the slide's (the text is 108 of the slide's 128 mm), and its height
+  assert.ok(near(parseFloat(len('0.5\\textwidth')), 50 * 108 / 128), len('0.5\\textwidth'));
+  assert.match(len('\\textheight'), /^[\d.]+cqw$/);
+  for (const [s, want] of [['\\smallskip', 3], ['\\medskip', 6], ['\\bigskip', 12]]) {
+    assert.ok(near(parseFloat(frameBody(s).match(/data-jb-vspace="([^"]*)"/)[1]), want * cqwPerPt), s);
+  }
+});
+
+test('space: a length this page cannot read is shown as written, and marked', () => {
+  for (const arg of ['\\mylen', '1furlong', '2', '1cm + 2pt', '0pt plus -1fill']) {
+    const body = frameBody(`A\n\n\\vspace{${arg}}\n\nB`);
+    assert.match(body, /<span class="jb-vspace jb-unread"><code class="jb-tex" title="[^"]*cannot read">\\vspace\{/, arg);
+    assert.doesNotMatch(body, /data-jb-vspace/, arg);
+  }
+  assert.match(frameBody('a \\hspace{\\foo} b'), /a <code class="jb-tex"[^>]*>\\hspace\{\\foo\}<\/code> b/);
+});
+
+test('space: \\vfill grows in a slide\'s body; \\vspace{\\fill} and \\stretch are fills too', () => {
+  const body = frameBody('Top\n\n\\vfill\n\nBottom');
+  assert.match(body, /<p data-line="\d+">Top<\/p>\s*<div data-line="\d+" class="jb-vfill"><\/div>\s*<p data-line="\d+">Bottom<\/p>/);
+  assert.match(frameBody('\\vspace*{\\fill}'), /<div data-line="\d+" class="jb-vfill"><\/div>/);
+  assert.match(frameBody('\\vspace{0pt plus 1fill}'), /class="jb-vfill"><\/div>/);
+  assert.match(frameBody('\\vspace{\\stretch{2}}'), /class="jb-vfill" data-jb-grow="2"><\/div>/);
+  // a line of space and nothing else: blocks, each (the first one carries the line)
+  assert.match(frameBody('\\medskip\\vfill'), /<div data-line="\d+" class="jb-vspace" data-jb-vspace="[\d.]+cqw"><\/div><div class="jb-vfill"><\/div>/);
+  // a document: as on a slide, though its paper has no foot to fill to
+  assert.match(renderDeck('---\ndocumentclass: article\n---\nA\n\n\\vfill\n\nB'), /<div data-line="\d+" class="jb-vfill"><\/div>/);
+});
+
+test('space: in a list item, in a paragraph, and \\\\[len] in LaTeX', () => {
+  assert.match(frameBody('- one\n\\vspace{3mm}\n- two'), /<li data-line="\d+">one\s*<span class="jb-vspace" data-jb-vspace="2.344cqw"><\/span><\/li>/);
+  assert.match(frameBody('a\\vspace{1em}b'), /a<span class="jb-vspace" data-jb-vspace="1em"><\/span>b/);
+  const center = frameBody('\\begin{center}\none\\\\[1cm]\ntwo\\\\*[-1ex]\nthree\\\\\nfour\\newline five\\linebreak[3] six\n\\end{center}');
+  assert.match(center, /one<span class="jb-vspace" data-jb-vspace="7.813cqw"><\/span>\s*two<span class="jb-vspace" data-jb-vspace="-0.444em"><\/span>\s*three<br>\s*four<br>five<br>six/);
+  // (in Markdown's text, \\ is an escaped backslash, as jimbeamer reads it)
+  assert.match(frameBody('a\\\\[1ex] b'), /a\\\[1ex\] b/);
+  assert.match(frameBody('\\begin{center}\na\\\\[\\mylen]b\n\\end{center}'), /a<br>b/);
+});
+
+test('space: \\hspace, its star, negative; \\quad & co.; \\hspace{\\fill}', () => {
+  const body = frameBody('a\\hspace{1cm}b\\hspace*{2em}c\\hspace{-1em}d\\hspace{0.2\\textwidth}e\\hskip 3pt plus 1pt f\\kern-2pt g');
+  assert.match(body, /a<span class="jb-hspace" data-jb-hspace="7.813cqw"><\/span>b<span class="jb-hspace" data-jb-hspace="2em"><\/span>c<span class="jb-hspace" data-jb-hspace="-1em"><\/span>d<span class="jb-hspace" data-jb-hspace="20%"><\/span>e<span class="jb-hspace" data-jb-hspace="[\d.]+cqw"><\/span> ?f<span class="jb-hspace" data-jb-hspace="-[\d.]+cqw"><\/span> ?g/);
+  assert.match(frameBody('a\\quad b\\qquad c\\enspace d~e'), /a\u2003b\u2003\u2003c\u2002d\u00A0e/);
+  assert.match(frameBody('a \\hspace{\\fill} b'), /<span class="jb-hline">a <span class="jb-hfill"> <\/span> b<\/span>/);
+});
+
+test('space: \\hfill makes its line a row that pushes what follows to the end of the line', () => {
+  assert.match(frameBody('Left \\hfill Right'), /<p data-line="\d+"><span class="jb-hline">Left <span class="jb-hfill"> <\/span>Right<\/span><\/p>/);
+  assert.match(frameBody('\\hfill Right'), /<span class="jb-hline"><span class="jb-hfill"> <\/span> ?Right<\/span>/);
+  assert.match(frameBody('- a \\hfill b\n- c'), /<li data-line="\d+"><span class="jb-hline">a <span class="jb-hfill"> <\/span>b<\/span><\/li>/);
+  // in LaTeX: only the line that has it, the others as they are (and no empty line after the row)
+  const center = frameBody('\\begin{center}\nx\\\\\ny \\hfill z\\\\\nw\n\\end{center}');
+  assert.match(center, /<p>x<br><span class="jb-hline">\s*y <span class="jb-hfill"> <\/span>z<\/span>\s*w<\/p>/);
+  // a fill inside a group is a space where it is
+  assert.match(frameBody('\\textbf{a \\hfill b}'), /<strong>a <span class="jb-hfill"> <\/span>b<\/strong>/);
+  assert.doesNotMatch(frameBody('\\textbf{a \\hfill b}'), /jb-hline/);
+});
+
+test('space: \\rule, phantoms, \\noindent, \\indent', () => {
+  assert.match(frameBody('\\noindent\\rule{\\linewidth}{0.4pt}'), /<span class="jb-rule" data-jb-width="100%" data-jb-height="0.11cqw"><\/span>/);
+  assert.match(frameBody('x \\rule[1pt]{2cm}{1em} y'), /x <span class="jb-rule" data-jb-width="15.625cqw" data-jb-height="1em"><\/span> y/);
+  assert.match(frameBody('a\\phantom{bc}d\\hphantom{e}\\vphantom{f}'), /a<span class="jb-phantom" aria-hidden="true">bc<\/span>d<span class="jb-hphantom" aria-hidden="true">e<\/span><span class="jb-vphantom" aria-hidden="true">f<\/span>/);
+  assert.match(frameBody('\\noindent text \\indent more'), /<p data-line="\d+">\s*text\s+more<\/p>/);
+});
+
+test('space: a document\'s lengths are in ems of its type, \\textwidth its text\'s', () => {
+  const len = (src, cls = '10pt') => renderDeck(`---\ndocumentclass: article\nclassoption: ${cls}\n---\n${src}`).match(/data-jb-[hv]space="([^"]*)"/)[1];
+  assert.equal(len('\\vspace{1cm}'), '2.845em');
+  assert.equal(len('\\vspace{1cm}', '12pt'), '2.371em');
+  assert.equal(len('\\vspace{12pt}', '11pt'), '1.096em');
+  assert.equal(len('\\vspace{\\baselineskip}'), '1lh');
+  assert.equal(len('\\vspace{0.1\\textwidth}'), '10cqw');
+  assert.equal(len('a\\hspace{0.1\\textwidth}b'), '10%');
+  assert.equal(len('a\\hspace{\\parindent}b'), '1.5em');
+});
+
+test('space: what the page sets from data-jb-* is a length and nothing else, even from a hostile deck', () => {
+  for (const arg of ['1cm"><img src=x onerror=alert(1)>', '1em;color:red', 'calc(1px)', '1e3pt', 'var(--x)']) {
+    const html = frameBody(`a\\hspace{${arg}}b\\vspace{${arg}}c\\rule{${arg}}{${arg}}`);
+    assert.doesNotMatch(html, /<img|style=/i, arg);
+    for (const m of html.matchAll(/data-jb-(?:vspace|hspace|width|height)="([^"]*)"/g)) assert.match(m[1], /^-?\d+(?:\.\d+)?(?:%|cqw|em|lh)$/, arg);
+  }
+});

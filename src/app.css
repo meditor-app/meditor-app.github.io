@@ -908,6 +908,11 @@ a.minor:hover { color: var(--accent); }
 .markdown-body .jb-t > .jb-framebody::before, .markdown-body .jb-b > .jb-framebody::after { flex: 0 0 0; }
 .markdown-body .jb-b > .jb-framebody { padding-bottom: calc(1.3 * var(--jb-u)); }
 .markdown-body .jb-framebody > * { flex: none; }
+/* \vfill: 0pt plus 1fill, against beamer's 1fill above a frame's body and 1.5fill below it
+   ([t]: 1fill below, [b]: none) */
+.markdown-body .jb-framebody > .jb-vfill { flex: 2 1 0; }
+.markdown-body .jb-t > .jb-framebody::after { flex: 2 1 0; }
+.markdown-body .jb-t > .jb-framebody { padding-bottom: calc(1.3 * var(--jb-u)); }
 /* paragraphs as TeX sets them, with no space between; lists, displays and the like set apart
    by 3 pt, blocks by 8.7 pt: as a space above them and above what follows them (the frame's
    body is a flex box, where margins do not collapse) */
@@ -1069,7 +1074,18 @@ a.minor:hover { color: var(--accent); }
 .markdown-body .jb-size-large3 { font-size: 1.73em; }
 .markdown-body .jb-size-huge { font-size: 2.07em; }
 .markdown-body .jb-size-huge2 { font-size: 2.49em; }
-.markdown-body .jb-vspace { display: block; height: 0.5em; }
+/* LaTeX's space (its size set by ui.js from the data-jb-* the renderer gives): \vspace a block,
+   \hspace an inline box, \hfill a box that grows in its line's row (jb-hline), \vfill one that
+   grows in a slide's body (the frame's rules); a length the page cannot read, a little space */
+.markdown-body .jb-vspace { display: block; height: 0; }
+.markdown-body .jb-vspace.jb-unread { height: auto; margin: 0.25em 0; }
+.markdown-body .jb-vfill { display: block; height: 0; }
+.markdown-body .jb-hspace { display: inline-block; height: 0; }
+.markdown-body .jb-hline { display: flex; align-items: baseline; }
+.markdown-body .jb-hline > .jb-hfill { flex: 1 1 0; }
+.markdown-body :is(.jb-phantom, .jb-hphantom, .jb-vphantom) { visibility: hidden; }
+.markdown-body .jb-vphantom { display: inline-block; width: 0; }
+.markdown-body .jb-rule { display: inline-block; vertical-align: baseline; background: currentColor; }
 .markdown-body .jb-inlineblock { display: block; }
 .markdown-body .jb-latexline { margin: 0 0 0.5em; }
 .markdown-body .jb-figure { margin: 0 0 0.5em; text-align: center; }

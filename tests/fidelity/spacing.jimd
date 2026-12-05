@@ -1,0 +1,90 @@
+---
+title: 'Space'
+titlepage: false
+---
+
+# Vertical space between paragraphs
+
+A first paragraph, as it is.
+
+\vspace{1cm}
+
+A paragraph 1 cm below the first.
+
+\vspace{-2mm}
+
+One 2 mm less below the second.
+
+\vspace{2\baselineskip}
+
+Two lines' worth of space above this one.
+
+\medskip
+
+A medium skip above this one.
+
+\bigskip
+
+A big skip above this one.
+
+\smallskip
+
+A small skip above this one.
+
+\vspace{1em plus 2pt minus 1pt}
+
+A rubber length: 1em plus 2pt minus 1pt.
+
+# A fill on a centred frame
+
+At the top of what the frame holds.
+
+\vfill
+
+At the bottom, pushed down by the fill.
+
+# Fills on a frame set at the top {.t}
+
+Under the title.
+
+\vfill
+
+The middle, between two fills.
+
+\vfill
+
+Its foot.
+
+# Horizontal space
+
+left\hspace{1cm}1 cm\hspace{2em}2 em\hspace{0.2\textwidth}a fifth of the text
+
+text\hspace{-1em}overlap, an em back
+
+Left \hfill right
+
+\hfill all the way right
+
+centred \hfill between \hfill both
+
+a\quad quad\qquad qquad\enspace enspace~tie
+
+# Lists and lines
+
+- an item
+- one 6 mm further down, the space inside it
+\vspace{6mm}
+- the last item
+
+\begin{center}
+first line\\[1cm]
+a centimetre down\\
+and the next\newline
+after a new line
+\end{center}
+
+\noindent\rule{\linewidth}{0.4pt}\par
+
+\vspace{3mm}
+
+Under a rule as wide as the line.

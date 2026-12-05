@@ -124,7 +124,7 @@ for (const deck of decks) {
     for (const el of document.querySelectorAll('[data-jb-width], [data-jb-height]')) {
       const w = el.dataset.jbWidth;
       const h = el.dataset.jbHeight;
-      const ok = (v) => /^\\d+(?:\\.\\d+)?(?:%|cqw|em)$/.test(v);
+      const ok = (v) => /^\\d+(?:\\.\\d+)?(?:%|cqw|em|lh)$/.test(v);
       if (w && ok(w)) {
         if (el.classList.contains('jb-column')) el.style.flex = '0 1 ' + w;
         else el.style.width = w;
@@ -133,6 +133,13 @@ for (const deck of decks) {
         el.style.height = h;
         if (!w) el.style.width = 'auto';
       }
+    }
+    for (const el of document.querySelectorAll('[data-jb-vspace], [data-jb-hspace], [data-jb-grow]')) {
+      const { jbVspace: v, jbHspace: h, jbGrow: g } = el.dataset;
+      const ok = (x) => /^-?\\d+(?:\\.\\d+)?(?:%|cqw|em|lh)$/.test(x);
+      if (v && ok(v)) { if (v.startsWith('-')) el.style.marginBottom = v; else el.style.height = v; }
+      if (h && ok(h)) { if (h.startsWith('-')) el.style.marginRight = h; else el.style.width = h; }
+      if (g && /^\\d+(?:\\.\\d+)?$/.test(g)) el.style.flexGrow = g;
     }
     await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
     const deck = document.querySelector('.jb-deck');
