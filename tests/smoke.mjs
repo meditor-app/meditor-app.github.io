@@ -835,6 +835,18 @@ async function main() {
     };
     r.onerror = () => ok(null);
   })`;
+  // a file saved from the scratchpad: what was saved is stored as its draft at once (not when
+  // the typing pauses), and the hint names that draft; so that another tab opened just then
+  // shows that text, and takes the file
+  const draftIsSaved = async (what) => {
+    // (the hint is set once the file is kept in IndexedDB)
+    await waitFor('the file kept', `localStorage.getItem('meditor:local')`);
+    assert(await evaluate(`(() => {
+      const d = JSON.parse(localStorage.getItem('meditor:scratch'));
+      const h = JSON.parse(localStorage.getItem('meditor:local'));
+      return d.text === document.getElementById('src').value && h.at === d.at;
+    })()`), `${what}, but not stored as its draft`);
+  };
   await check('the launched file is the scratchpad’s still after a reload: Ctrl+S saves it, asking again; moved away, save as…', async () => {
     const saved = await evaluate('smokeDisk.text');
     await waitFor('the file kept, as last saved', `${keptFile}.then((k) => k && k.name === 'talk.jimd' && k.handle === 'file' && k.text === ${JSON.stringify(saved)})`);
@@ -877,6 +889,7 @@ async function main() {
     await typeInEditor('A plain scratchpad.\n', { replace: true });
     await key('s', { ctrl: true });
     await waitFor('the save dialog, and notes.md the scratchpad’s file', `smokeDisk.picked === 2 && document.getElementById('docPath').textContent.includes('notes.md') && document.getElementById('commit').textContent === 'save'`);
+    await draftIsSaved('saved as notes.md');
     assert(await evaluate('smokeDisk.pickedName') === 'scratchpad.md', `the dialog suggested ${await evaluate('smokeDisk.pickedName')}`);
     assert(await evaluate(`smokeDisk.read('notes.md')`) === 'A plain scratchpad.\n', 'notes.md does not hold the text');
     const writes = await evaluate('smokeDisk.writes');
@@ -884,6 +897,7 @@ async function main() {
     await typeInEditor('Saved again.\n');
     await key('s', { ctrl: true });
     await waitFor('the file to be written', `smokeDisk.writes === ${writes + 1} && document.getElementById('dirty').hidden`);
+    await draftIsSaved('saved to notes.md');
     assert(await evaluate('smokeDisk.picked') === 2, 'the dialog was shown again');
     assert(await evaluate(`smokeDisk.read('notes.md')`) === 'A plain scratchpad.\nSaved again.\n', 'notes.md was not saved to');
     await waitFor('notes.md kept', `${keptFile}.then((k) => k && k.name === 'notes.md' && k.text === 'A plain scratchpad.\\nSaved again.\\n')`);
@@ -911,6 +925,7 @@ async function main() {
       // saved as a file here: the other tab, which shows the same text, has it too
       await key('s', { ctrl: true });
       await waitFor('notes.md the scratchpad’s file again', `smokeDisk.picked === 3 && ${name}.includes('notes.md')`);
+      await draftIsSaved('saved as notes.md');
       await tabWaits('the other tab to take it', `${name}.includes('notes.md') && document.getElementById('status').textContent.includes('Another tab or window opened notes.md')`);
     } finally {
       if (tab) await cdp.send('Target.closeTarget', { targetId: tab }).catch(() => {});
