@@ -79,7 +79,7 @@ export function makeSource(d) {
   if (d.ta) return;
   const wrap = blank.wrap.cloneNode(true);
   for (const el of [wrap, ...wrap.querySelectorAll('[id]')]) el.removeAttribute('id');
-  wrap.hidden = true;
+  wrap.classList.add('away');
   wrap.classList.remove('coloured');
   d.wrap = wrap;
   d.hlBox = wrap.querySelector('.srchl');

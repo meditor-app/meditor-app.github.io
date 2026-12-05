@@ -1,5 +1,6 @@
 // The page's IndexedDB database: pasted images (see images.js), the drafts' earlier versions
-// and the bin (history.js), and the scratchpad's file on this computer (localfiles.js).
+// and the bin (history.js), and the files on this computer: the scratchpad's, and those open in
+// tabs of their own (localfiles.js).
 
 import { status } from './context.js';
 
