@@ -178,14 +178,103 @@ for (const [k, v] of [['ngerman', ['naustrian', 'nswissgerman', 'german']], ['en
   for (const n of v) WORDS[n] = WORDS[k];
 }
 const FONT_SIZES = new Set([8, 9, 10, 11, 12, 14, 17, 20]);
-// Themes whose frame title sits in a coloured bar, those with an author (institute) | title |
-// date and number footline, those (beamer's split and shadow outer themes) with the sections
-// above the frame title and author | title below, and those (the infolines outer theme's)
-// whose text comes 1 em from the slide's edges rather than 1 cm.
-const BAR_THEMES = new Set('madrid annarbor cambridgeus berlin warsaw copenhagen frankfurt darmstadt singapore boadilla berkeley antibes paloalto goettingen marburg hannover ilmenau dresden szeged luebeck malmoe montpellier rochester bergen pittsburgh metropolis'.split(' '));
-const INFOLINE_THEMES = new Set('madrid annarbor cambridgeus boadilla berlin szeged'.split(' '));
-const SPLIT_THEMES = new Set('warsaw copenhagen luebeck malmoe'.split(' '));
-const NARROW_MARGIN_THEMES = new Set('madrid annarbor cambridgeus boadilla eastlansing'.split(' '));
+// beamer's themes as their .sty files make them: the colour themes they load (in order), their
+// inner theme and their outer theme. Those with a sidebar or a tree are drawn with the default
+// outer theme's frame title, and those that change beamer's templates further (Szeged's lines,
+// Singapore's fading headline) as far as their outer theme goes.
+const THEMES = {
+  default: ['', 'default', 'default'],
+  annarbor: ['wolverine', 'rounded', 'infolines'],
+  antibes: ['whale orchid', 'rectangles', 'tree'],
+  bergen: ['orchid', 'rectangles', 'default'],
+  berkeley: ['whale orchid', 'rectangles', 'sidebar'],
+  berlin: ['whale orchid', 'rectangles', 'miniframes'],
+  boadilla: ['rose dolphin', 'rounded', 'infolines'],
+  cambridgeus: ['beaver', 'rounded', 'infolines'],
+  copenhagen: ['whale orchid', 'rounded', 'split'],
+  darmstadt: ['orchid whale', 'rounded', 'smoothbars'],
+  dresden: ['whale', 'default', 'miniframes'],
+  eastlansing: ['spruce', 'rounded', 'infolines'],
+  frankfurt: ['orchid whale', 'rounded', 'smoothbars'],
+  goettingen: ['', 'default', 'sidebar'],
+  hannover: ['seahorse', 'circles', 'sidebar'],
+  ilmenau: ['whale orchid', 'rounded', 'miniframes'],
+  juanlespins: ['whale orchid', 'rounded', 'tree'],
+  luebeck: ['whale orchid', 'rectangles', 'split'],
+  madrid: ['whale orchid', 'rounded', 'infolines'],
+  malmoe: ['whale', 'default', 'split'],
+  marburg: ['whale', 'default', 'sidebar'],
+  montpellier: ['', 'default', 'tree'],
+  paloalto: ['orchid whale', 'rounded', 'sidebar'],
+  pittsburgh: ['', 'circles', 'default'],
+  rochester: ['whale orchid', 'rectangles', 'sidebar'],
+  singapore: ['', 'default', 'miniframes'],
+  szeged: ['', 'default', 'miniframes'],
+  warsaw: ['orchid whale', 'rounded', 'shadow'],
+  bars: ['whale', 'default', 'miniframes'],
+  shadow: ['orchid whale', 'rounded', 'shadow'],
+  split: ['whale', 'default', 'split'],
+  sidebar: ['whale seahorse', 'default', 'sidebar'],
+  tree: ['whale', 'default', 'tree'],
+  metropolis: ['', 'metropolis', 'metropolis'],
+};
+// What each of beamer's colour themes sets (app.css: jb-c<part>-<theme>): the palettes the
+// head- and footlines take their colours from (pal), titles (tl: the frame's, the title page's,
+// a section page's), the frame title alone (ft), blocks (blk; bb: only their bodies), the text
+// and the slide (txt), the structure colour (st), alerted (al) and example text (ex), and the
+// squares numbered items are set in (ip). Of two that set a part, the later one wins.
+const COLOR_THEMES = {
+  whale: 'pal tl', dolphin: 'pal tl', seahorse: 'pal tl', beaver: 'pal tl ft al', crane: 'st pal tl blk',
+  wolverine: 'pal tl ft al', spruce: 'pal tl ft al bb', albatross: 'txt st ex pal blk ip',
+  beetle: 'txt st al pal blk tl ip', fly: 'txt st al pal blk ip', dove: 'txt st al ex pal blk ip',
+  orchid: 'blk', rose: 'blk', lily: 'blk tl', default: '', structure: '', sidebartab: '',
+};
+// the colour themes whose titles have a background, and whose blocks have one (are boxes)
+const TITLE_BG = new Set('whale seahorse beaver crane wolverine spruce'.split(' '));
+const BLOCK_BG = new Set('crane albatross orchid rose'.split(' '));
+// themes that set titles on a background of their own after their colour themes (CambridgeUS
+// on white, AnnArbor on yellow), and outer themes whose frame title is a palette's
+const THEME_TITLE_BG = new Set(['cambridgeus', 'annarbor']);
+const BAR_OUTER = new Set(['smoothbars', 'shadow', 'metropolis']);
+// themes whose block titles are the text's size (not \large), and those whose rounded boxes
+// have a shadow
+const BLOCK_TITLE_NORMAL = new Set('berlin berkeley frankfurt annarbor cambridgeus shadow antibes darmstadt juanlespins copenhagen luebeck ilmenau rochester paloalto warsaw'.split(' '));
+const SHADOWED = new Set('boadilla madrid darmstadt annarbor juanlespins warsaw frankfurt paloalto cambridgeus shadow'.split(' '));
+const FONT_THEMES = new Set(['serif', 'structurebold', 'structureitalicserif', 'structuresmallcapsserif']);
+
+/**
+ * How a deck's `theme`, `colortheme` and `fonttheme` look, as classes for app.css: the theme
+ * (jb-theme-<name>), its inner and outer themes (jb-inner-, jb-outer-), for each part of the
+ * colours the colour theme that set it last (jb-c<part>-<theme>), the font theme (jb-font-),
+ * and whether the frame title is a bar (jb-bar), the title page's title a box (jb-tlbox) and
+ * blocks boxes (jb-blkbox). A theme beamer does not have is drawn as the default one.
+ * @returns {{theme: string, inner: string, outer: string, cls: string}}
+ */
+export function themeLook(meta) {
+  const named = scalar(meta.theme).trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+  const theme = Object.hasOwn(THEMES, named) ? named : 'default';
+  const [colours, inner, outer] = THEMES[theme];
+  const stack = colours.split(' ').filter(Boolean);
+  for (const c of scalar(meta.colortheme).trim().toLowerCase().split(/[\s,]+/)) {
+    // (\usecolortheme of one already loaded loads nothing)
+    if (Object.hasOwn(COLOR_THEMES, c) && !stack.includes(c)) stack.push(c);
+  }
+  const last = {};
+  for (const c of stack) for (const part of COLOR_THEMES[c].split(' ').filter(Boolean)) last[part] = c;
+  const cls = [`jb-theme-${named || 'default'}`, `jb-inner-${inner}`, `jb-outer-${outer}`];
+  for (const [part, c] of Object.entries(last)) cls.push(`jb-c${part}-${c}`);
+  const font = scalar(meta.fonttheme).trim().toLowerCase();
+  if (FONT_THEMES.has(font)) cls.push(`jb-font-${font}`);
+  const titleBg = THEME_TITLE_BG.has(theme) || (last.tl ? TITLE_BG.has(last.tl) : false);
+  if (titleBg || last.ft || BAR_OUTER.has(outer)) cls.push('jb-bar');
+  if (titleBg) cls.push('jb-tlbox');
+  // (the rounded inner theme, with the shadow every theme that loads it asks for, boxes a block
+  // whether it has a background or not)
+  if ((last.blk && BLOCK_BG.has(last.blk)) || (inner === 'rounded' && SHADOWED.has(theme))) cls.push('jb-blkbox');
+  if (inner === 'rounded' && SHADOWED.has(theme)) cls.push('jb-shadow');
+  if (BLOCK_TITLE_NORMAL.has(theme)) cls.push('jb-btnormal');
+  return { theme, inner, outer, cls: cls.join(' ') };
+}
 // the type's size in pt (LaTeX's \normalsize) at each `fontsize`
 const NORMALSIZE = { 8: 8, 9: 9, 10: 10, 11: 10.95, 12: 12, 14: 14.4, 17: 17.28, 20: 20.74 };
 
@@ -791,9 +880,10 @@ export function renderDeck(source, opts = {}) {
   const ratio = aspectRatio(meta.aspectratio) || '43';
   const [w, h] = ASPECT[ratio];
   const pt = fontSize(meta);
-  const theme = scalar(meta.theme).trim().toLowerCase();
+  const look = themeLook(meta);
+  const { outer } = look;
   // the text area: the slide less its margins (and, upright, a frame title and footline)
-  const margin = NARROW_MARGIN_THEMES.has(theme) ? (NORMALSIZE[pt] || 10.95) * 0.3515 : 10;
+  const margin = outer === 'infolines' ? (NORMALSIZE[pt] || 10.95) * 0.3515 : 10;
   const ctx = makeContext(meta, opts, scan, {
     width: w, paperW: w, paperH: h, textW: 100 * (w - 2 * margin) / w, textH: 100 * (h - 26) / w, basePt: NORMALSIZE[pt] || 10.95,
   });
@@ -802,25 +892,49 @@ export function renderDeck(source, opts = {}) {
 
   const parts = [];
   let num = 0;
-  const shortTitle = meta['short-title'] ?? meta.title;
-  const shortAuthor = meta['short-author'] ?? meta.author;
-  const shortDate = meta['short-date'] ?? meta.date;
+  const shortTitle = metaInline(meta['short-title'] ?? meta.title, ctx);
+  const shortAuthor = metaInline(meta['short-author'] ?? meta.author, ctx);
+  const shortDate = metaInline(meta['short-date'] ?? meta.date, ctx);
   const shortInst = metaInline(meta['short-institute'] ?? meta.institute, ctx);
   // (TOTAL: the number of slides, once it is known)
   const TOTAL = '\uE005';
-  const footline = INFOLINE_THEMES.has(theme)
-    ? (k) => `<div class="jb-footline jb-infolines"><span>${metaInline(shortAuthor, ctx)}${shortInst ? `<span class="jb-inst">(${shortInst})</span>` : ''}</span><span>${metaInline(shortTitle, ctx)}</span><span>${metaInline(shortDate, ctx)}<span class="jb-num">${k} / ${TOTAL}</span></span></div>`
-    : SPLIT_THEMES.has(theme)
-      ? () => `<div class="jb-footline jb-split"><span>${metaInline(shortAuthor, ctx)}</span><span>${metaInline(shortTitle, ctx)}</span></div>`
-      : (k) => `<div class="jb-footline"><span class="jb-num">${k}</span></div>`;
-  // the split themes' headline: every section's name, the current one's brighter, and the
-  // current section's subsections
+  const footline = outer === 'infolines'
+    ? (k) => `<div class="jb-footline jb-infolines"><span>${shortAuthor}${shortInst ? `<span class="jb-inst">(${shortInst})</span>` : ''}</span><span>${shortTitle}</span><span>${shortDate}<span class="jb-num">${k} / ${TOTAL}</span></span></div>`
+    : outer === 'split' || outer === 'shadow'
+      ? () => `<div class="jb-footline jb-split"><span>${shortAuthor}</span><span>${shortTitle}</span></div>`
+      // (Berlin's: author and institute, then the title; no number, as beamer's default has none)
+      : look.theme === 'berlin'
+        ? () => `<div class="jb-footline jb-miniframes"><span><span>${shortAuthor}</span><span>${shortInst}</span></span><span><span>${shortTitle}</span></span></div>`
+        : (k) => `<div class="jb-footline"><span class="jb-num">${k}</span></div>`;
+  // The headline. The split themes': every section's name, the current one's brighter, and the
+  // current section's subsections. The miniframes and smoothbars themes': every section's
+  // name over a dot for each of its frames (its section page's too), the current one's filled,
+  // and (unless the theme says not to) a bar below with the current subsection's.
   const sections = slides.filter((s) => s.kind === 'section');
+  const perSection = new Map(sections.map((s) => [s, 0]));
+  const sectionPages = asBool(meta['section-titles'], true);
+  {
+    let cur = null;
+    for (const s of slides) {
+      if (s.kind === 'section') cur = s;
+      if (cur && (s.kind === 'frame' || (sectionPages && s.kind !== 'part'))) perSection.set(cur, perSection.get(cur) + 1);
+    }
+  }
   let curSection = null;
   let subsections = [];
-  const headline = !SPLIT_THEMES.has(theme) ? () => ''
-    : () => `<div class="jb-headline"><span>${sections.map((s) => `<span${s === curSection ? ' class="jb-current"' : ''}>${titleMd(s.title, ctx)}</span>`).join('')}</span>`
-      + `<span>${subsections.map((s, i) => `<span${i === subsections.length - 1 ? ' class="jb-current"' : ''}>${titleMd(s.title, ctx)}</span>`).join('')}</span></div>`;
+  let inSection = 0;
+  const subBar = !['singapore', 'frankfurt'].includes(look.theme);
+  const headline = outer === 'split' || outer === 'shadow'
+    ? () => `<div class="jb-headline"><span>${sections.map((s) => `<span${s === curSection ? ' class="jb-current"' : ''}>${titleMd(s.title, ctx)}</span>`).join('')}</span>`
+      + `<span>${subsections.map((s, i) => `<span${i === subsections.length - 1 ? ' class="jb-current"' : ''}>${titleMd(s.title, ctx)}</span>`).join('')}</span></div>`
+    : outer === 'miniframes' || outer === 'smoothbars'
+      ? () => `<div class="jb-headline jb-navigation"><div class="jb-nav">${sections.map((s) => `<span${s === curSection ? ' class="jb-current"' : ''}><span>${titleMd(s.title, ctx)}</span>`
+        + `<span class="jb-dots">${Array.from({ length: perSection.get(s) }, (_, i) => `<i${s === curSection && i === inSection - 1 ? ' class="jb-on"' : ''}></i>`).join('')}</span></span>`).join('')}</div>`
+        + `${subBar ? `<div class="jb-subbar">${subsections.length ? titleMd(subsections[subsections.length - 1].title, ctx) : ''}</div>` : ''}</div>`
+      // (infolines': the current section | subsection; Madrid and Boadilla have none)
+      : outer === 'infolines' && look.theme !== 'madrid' && look.theme !== 'boadilla'
+        ? () => `<div class="jb-headline jb-infolines"><span>${curSection ? titleMd(curSection.title, ctx) : ''}</span><span>${subsections.length ? titleMd(subsections[subsections.length - 1].title, ctx) : ''}</span></div>`
+        : () => '';
 
   if (asBool(meta.titlepage, !!meta.title)) {
     num++;
@@ -844,13 +958,13 @@ export function renderDeck(source, opts = {}) {
     parts.push(`<section class="jb-frame" data-line="0">${headline()}<div class="jb-frametitle">${inlineMd(scalar(meta['toc-title']) || 'Outline', ctx)}</div>`
       + `<div class="jb-framebody"><ol class="jb-toc">${items.join('')}</ol></div>${footline(num)}</section>`);
   }
-  const sectionPages = asBool(meta['section-titles'], true);
   let partNo = 0;
   for (const s of slides) {
     if (s.kind !== 'frame') {
       if (s.kind === 'part') partNo++;
-      if (s.kind === 'section') { curSection = s; subsections = []; }
+      if (s.kind === 'section') { curSection = s; subsections = []; inSection = 0; }
       if (s.kind === 'subsection') subsections.push(s);
+      if (curSection && sectionPages && s.kind !== 'part') inSection++;
       const label = s.kind === 'part' ? `<div class="jb-partname">${escapeHtml(ctx.words.part)} ${roman(partNo).toUpperCase()}</div>` : '';
       if (!sectionPages) {
         parts.push(`<div class="jb-sectionmark" data-line="${s.n}">${escapeHtml(s.kind)}: ${titleMd(s.title, ctx)}</div>`);
@@ -862,10 +976,11 @@ export function renderDeck(source, opts = {}) {
         + `${label}<div class="jb-sectiontitle">${titleMd(s.title, ctx)}</div></div></section>`);
       continue;
     }
+    if (curSection) inSection++;
     parts.push(renderFrame(s, ctx, () => ++num, footline, headline));
   }
-  const slug = theme.replace(/[^a-z0-9]/g, '') || 'default';
-  const cls = `jb-deck jb-ar-${ratio} jb-fs-${FONT_SIZES.has(pt) ? pt : 11}${BAR_THEMES.has(theme) ? ' jb-bar' : ''} jb-theme-${slug}`;
+  const minted = /^minted$/i.test(scalar(meta.highlighter).trim()) ? ' jb-minted' : '';
+  const cls = `jb-deck jb-ar-${ratio} jb-fs-${FONT_SIZES.has(pt) ? pt : 11} ${look.cls}${minted}`;
   // beamer sets a formula's letters in the text's sans serif, slanted: a single Latin letter
   // (which MathML would turn into a maths italic) marked so that app.css can
   const html = parts.join('\n').replace(/<mi>([A-Za-z])<\/mi>/g, '<mi class="jb-v">$1</mi>').replaceAll(TOTAL, num);
