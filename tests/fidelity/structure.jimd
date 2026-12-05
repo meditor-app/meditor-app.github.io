@@ -1,0 +1,110 @@
+---
+title: 'Structure'
+titlepage: false
+---
+
+# Description lists
+
+\begin{description}
+\item[Alpha] the first letter
+\item[Beta] the second, with a description long enough to wrap onto another line
+\item[A long label] the third
+\end{description}
+
+\begin{description}[Longest label]
+\item[A] widths from the optional argument
+\item[Longest label] the widest
+\end{description}
+
+# Nested enumerate styles
+
+1. Arabic
+    (a) lettered inside
+        (i) roman inside that
+        (ii) the second numeral
+    (b) the second letter
+2. back out
+
+(A) upper case
+(B) the second
+
+3. a list that starts at three
+4. and goes on
+
+# Tabular
+
+\begin{tabular}{|l|c|r|}
+\hline
+Left & Centre & Right \\
+\hline
+a & b & c \\
+longer cell & x & 1.5 \\
+\hline
+\end{tabular}
+
+\begin{tabular}{ll}
+\toprule
+Name & Value \\
+\midrule
+$n$ & 42 \\
+\bottomrule
+\end{tabular}
+
+# A wide pipe table
+
+| Tool | What it does |
+|:-----|:-------------|
+| KLEE | symbolic execution of LLVM bitcode, with a constraint solver deciding each branch on the way |
+| AFL  | coverage-guided fuzzing of a program's inputs, mutating those that reach new edges |
+
+# Figures with widths
+
+![](figure.png){width=0.3}
+
+![A wide figure](figure.png){width=0.8}
+
+# A figure by height
+
+![By height](figure.png){height=3cm}
+
+# Theorem-likes
+
+@definition[Regular language]
+A language accepted by a finite automaton.
+@end
+
+@lemma
+Regular languages are closed under union.
+@end
+
+@corollary
+And under intersection.
+@end
+
+# More theorem-likes
+
+@example[Even numbers]
+The words of even length.
+@end
+
+@fact
+A fact.
+@end
+
+@proof[Proof of the lemma]
+Take the product automaton.
+@end
+
+# Centre, then a paragraph
+
+\begin{center}
+Centred text.
+\end{center}
+
+A paragraph after the centre environment.
+
+\textbf{A line of LaTeX}
+
+@block After a LaTeX line
+The block's body.
+@end

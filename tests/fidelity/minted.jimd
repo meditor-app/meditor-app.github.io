@@ -1,0 +1,31 @@
+---
+title: 'Minted'
+titlepage: false
+highlighter: minted
+---
+
+# A listing in C {.fragile}
+
+Some `inline code` in a sentence.
+
+```C
+#include <stdio.h>
+
+/* the entry point */
+int main(int argc, char **argv) {
+    for (int i = 0; i < argc; i++)
+        printf("%s\n", argv[i]);  // each one
+    return 0;
+}
+```
+
+# Python {.fragile}
+
+```python
+def fib(n):
+    """The n-th Fibonacci number."""
+    a, b = 0, 1
+    for _ in range(n):
+        a, b = b, a + b  # step
+    return a
+```

@@ -1,0 +1,45 @@
+---
+title: 'Overlays'
+titlepage: false
+---
+
+# Pauses between items
+
+* first, shown at once
+\pausex
+* second, after a pause
+\pausex
+* third, after another
+
+# Pauses between paragraphs
+
+A first paragraph.
+
+\pause
+
+A second, on the next overlay.
+
+\pause
+
+A third, on the last one.
+
+# Overlay specifications
+
+* \only<2->{shown from the second overlay}
+* \uncover<3->{uncovered on the third}
+* \alert<2>{alerted on the second}
+* \visible<1->{always visible}
+
+# Overlay directives
+
+@only<2->
+A paragraph shown from the second overlay.
+@end
+
+@uncover<3->
+One uncovered on the third.
+@end
+
+@block<2-> A block from the second
+Its body.
+@end

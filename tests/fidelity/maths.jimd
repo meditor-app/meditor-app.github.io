@@ -1,0 +1,56 @@
+---
+title: 'Maths'
+titlepage: false
+---
+
+# Display spacing
+
+A paragraph before a display,
+$$a^2 + b^2 = c^2$$
+and the text after it, in the same paragraph.
+
+A new paragraph, then
+\[ \int_0^\infty e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2} \]
+and a last line.
+
+# Numbered equations
+
+\begin{equation}
+E = mc^2
+\end{equation}
+
+\begin{equation*}
+F = ma
+\end{equation*}
+
+\begin{align}
+f(x) &= (x + 1)^2 \\
+     &= x^2 + 2x + 1 \\
+     &\geq 0
+\end{align}
+
+# Unnumbered rows and gather
+
+\begin{align*}
+a &= b + c & d &= e \\
+x &= y     & z &= w
+\end{align*}
+
+\begin{gather}
+p \lor \neg p \\
+\neg(p \land \neg p)
+\end{gather}
+
+\begin{align}
+u &= v \nonumber \\
+  &= w \label{eq:w}
+\end{align}
+
+# Matrices and cases
+
+$$
+A = \begin{pmatrix} 1 & 2 \\ 3 & 4 \end{pmatrix}, \quad
+|x| = \begin{cases} x & x \geq 0 \\ -x & x < 0 \end{cases}
+$$
+
+Inline: $\sum_{i=1}^n i$, $\frac{1}{2}$, $\sqrt{x}$, $\mathbb{N}$, $\mathcal{L}$, $\alpha\beta\gamma$.
