@@ -1,6 +1,6 @@
 // A jimbeamer deck's overlays, in the preview: shown all at once, with markers where they are
 // (the default, jimbeamer.js's HTML as it is), or stepped through, a frame's slides one at a
-// time, as in the PDF ("overlays: step through" in the rendered panel's head). Stepping, a
+// time, as in the PDF ("step overlays" in the rendered panel's head). Stepping, a
 // frame with overlays has a small control on it, ‹ 2/4 ›, and ←/→ (PageUp/PageDown) step the
 // frame in the middle of the preview while the preview has the focus. A frame starts at its
 // last slide, as the PDF's last page of it is laid out; the slide chosen stays across

@@ -167,12 +167,7 @@
             <option value="jimbeamer">jimbeamer</option>
           </select>
         </label>
-        <label id="overlaysBox" class="minor" title="a deck's overlays (\pause, \only&lt;2&gt;, \item&lt;+-&gt; …): all at once, marked where they are, or stepped through, a frame's slides one at a time as in the PDF (‹ › on the frame, or ← → with the rendered panel focused)" hidden>overlays
-          <select id="overlays" aria-label="overlays">
-            <option value="all">all at once</option>
-            <option value="step">step through</option>
-          </select>
-        </label>
+        <label id="overlaysBox" class="minor toggle" title="step through a deck's overlays (\pause, \only&lt;2&gt;, \item&lt;+-&gt; …): a frame's slides one at a time, as in the PDF (‹ › on the frame, or ← → with the rendered panel focused); off, all at once, marked where they are" hidden><input type="checkbox" id="overlays"> step overlays</label>
         <label class="minor toggle" title="keep the two panels scrolled to the same place"><input type="checkbox" id="syncScroll" checked> sync scroll</label>
       </div>
       <div class="previewscroll" id="previewScroll" tabindex="-1">

@@ -80,7 +80,7 @@ export async function boot() {
   $('substitute').checked = subst.on;
   applySubstitution();
   steps.on = prefs.overlays === 'step';
-  $('overlays').value = steps.on ? 'step' : 'all';
+  $('overlays').checked = steps.on;
   state.mdOnly = prefs.mdOnly === true;
   $('mdOnly').setAttribute('aria-pressed', String(state.mdOnly));
   state.wideView = ['edit', 'split', 'preview'].includes(prefs.view) ? prefs.view : 'split';
@@ -166,7 +166,7 @@ export async function boot() {
     renderPreview(true);
   });
   $('overlays').addEventListener('change', (e) => {
-    steps.on = e.target.value === 'step';
+    steps.on = e.target.checked;
     savePrefs();
     applySteps();
   });

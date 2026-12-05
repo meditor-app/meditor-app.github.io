@@ -795,7 +795,7 @@ async function main() {
     assert(s.count === null && s.mark && s.two && s.three && s.alerted && !s.classes, `all at once: ${JSON.stringify(s)}`);
 
     // step through: the frame at its last slide
-    await evaluate(`(() => { const o = document.getElementById('overlays'); o.value = 'step'; o.dispatchEvent(new Event('change')); })()`);
+    await evaluate(`(() => { const o = document.getElementById('overlays'); o.checked = true; o.dispatchEvent(new Event('change')); })()`);
     await waitFor('the stepper at 3/3', `document.querySelector('#preview .jb-stepper .jb-stepcount')?.textContent === '3/3'`);
     s = await evaluate(look);
     assert(!s.mark && s.two && s.three && !s.alerted, `at 3/3: ${JSON.stringify(s)}`);
@@ -819,7 +819,7 @@ async function main() {
     assert((await evaluate(look)).count === '1/3', 'ArrowLeft did not step back');
 
     // all at once again: as before
-    await evaluate(`(() => { const o = document.getElementById('overlays'); o.value = 'all'; o.dispatchEvent(new Event('change')); })()`);
+    await evaluate(`(() => { const o = document.getElementById('overlays'); o.checked = false; o.dispatchEvent(new Event('change')); })()`);
     s = await evaluate(look);
     assert(s.count === null && s.mark && s.two && s.three && s.alerted && !s.classes, `all at once again: ${JSON.stringify(s)}`);
     assert(await evaluate(`JSON.parse(localStorage.getItem('meditor:prefs')).overlays`) === 'all', 'the choice is not kept');
