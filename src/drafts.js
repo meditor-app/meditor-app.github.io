@@ -77,6 +77,26 @@ export class Drafts {
     this.seen = stored?.at || 0;
   }
 
+  /**
+   * What is known of the open document (its key, base, and whether it was edited since it
+   * was saved). With several documents open (tabs), each keeps its own: it is swapped in
+   * when its tab is put in front. Null: no document.
+   */
+  get session() {
+    if (!this.key) return null;
+    const { key, base, sha, edited, conflict, seen } = this;
+    return { key, base, sha, edited, conflict, seen };
+  }
+
+  set session(s) {
+    this.key = s?.key ?? null;
+    this.base = s?.base ?? null;
+    this.sha = s?.sha ?? null;
+    this.edited = !!s?.edited;
+    this.conflict = !!s?.conflict;
+    this.seen = s?.seen ?? 0;
+  }
+
   /** Opens the scratchpad kept under `key`; returns its text. */
   openScratch(key, welcome) {
     const stored = asDraft(this.store.get(key));
