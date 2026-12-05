@@ -333,7 +333,7 @@ test('raw LaTeX: macros, maths in four spellings, environments; what is not know
   assert.match(html, /<a href="https:\/\/e.example">there<\/a>/);
   assert.match(html, /<code class="jb-tex" title="LaTeX this page does not draw">\\foo\{bar\}<\/code>\[baz\] … LaTeX Strejček naïve % 100/);
   assert.match(html, /<div data-line="7" class="jb-math jb-math-display jb-numbered-rows" title="\\begin\{align\}[^"]*"><math display="block"><semantics><mrow><mtable class="tex-aligned tex-numbered" displaystyle="true"><mtr><mtd class="tex-eqpad"><\/mtd><mtd [^>]*><mi class="jb-v">x<\/mi><\/mtd><mtd [^>]*><mo [^>]*>=<\/mo><mi class="jb-v">y<\/mi><\/mtd><mtd [^>]*><mtext>\(1\)<\/mtext><\/mtd><\/mtr><mtr><mtd class="tex-eqpad"><\/mtd><mtd [^>]*><mi class="jb-v">z<\/mi><\/mtd><mtd [^>]*><mo [^>]*>≠<\/mo><mi class="jb-v">w<\/mi><\/mtd><mtd [^>]*><mtext>\(2\)<\/mtext><\/mtd><\/mtr><\/mtable><\/mrow><annotation encoding="application\/x-tex">[^<]*<\/annotation><\/semantics><\/math><\/div>/);
-  assert.match(html, /<table data-line="12" class="jb-table"><tbody><tr><td><span class="jb-math"[^>]*><math><semantics><mrow><msub><mi class="jb-v">a<\/mi><mn>1<\/mn><\/msub><\/mrow><annotation encoding="application\/x-tex">[^<]*<\/annotation><\/semantics><\/math><\/span><\/td><td><code class="jb-tt">b<\/code><\/td><\/tr><tr><td colspan="2">wide<\/td><\/tr><\/tbody><\/table>/);
+  assert.match(html, /<table data-line="12" class="jb-table jb-tabular"><tbody><tr class="jb-hl"><td class="jb-vl jb-vr"><span class="jb-math"[^>]*><math><semantics><mrow><msub><mi class="jb-v">a<\/mi><mn>1<\/mn><\/msub><\/mrow><annotation encoding="application\/x-tex">[^<]*<\/annotation><\/semantics><\/math><\/span><\/td><td class="jb-al-c jb-vr"><code class="jb-tt">b<\/code><\/td><\/tr><tr><td colspan="2" class="jb-al-c">wide<\/td><\/tr><\/tbody><\/table>/);
   assert.match(html, /<ul data-line="18" class="jb-list"><li>one<\/li><li class="jb-labelled"><span class="jb-itemlabel"><span class="jb-math"[^>]*><math><semantics><mrow><mo [^>]*>⋆<\/mo><\/mrow><annotation encoding="application\/x-tex">[^<]*<\/annotation><\/semantics><\/math><\/span><\/span> two<\/li><\/ul>/);
   assert.match(html, /<pre data-line="23" class="jb-verbatim"><code># not a heading<\/code><\/pre>/);
   assert.match(html, /<pre data-line="27" class="jb-latex"[^>]*><code><span class="pl-k">\\begin<\/span>\{tikzpicture\}/);
@@ -1048,6 +1048,33 @@ test('beamer\'s themes, colour themes and font themes, as the classes app.css dr
   assert.ok(!look('fonttheme: default').some((c) => c.startsWith('jb-font')));
   // minted's colours
   assert.match(renderDeck('---\nhighlighter: minted\n---\n# a'), /class="jb-deck [^"]* jb-minted"/);
+});
+
+test('a tabular as its column spec and rules say; a proof titled as beamer titles it; maths environments in one paragraph', () => {
+  const tab = (src) => renderDeck(`# F\n\n${src}\n`).match(/<table[^]*<\/table>/)[0];
+  // alignment and rules from the spec: | before a column (the first) or after one; \hline above
+  // the row it heads, or below the last; booktabs' rules
+  assert.equal(tab('\\begin{tabular}{|l|c|r|}\n\\hline\na & b & c \\\\\n\\hline\nd & e & f \\\\\n\\hline\n\\end{tabular}'),
+    '<table data-line="2" class="jb-table jb-tabular"><tbody><tr class="jb-hl"><td class="jb-vl jb-vr">a</td><td class="jb-al-c jb-vr">b</td><td class="jb-al-r jb-vr">c</td></tr>'
+    + '<tr class="jb-hl jb-hl-below"><td class="jb-vl jb-vr">d</td><td class="jb-al-c jb-vr">e</td><td class="jb-al-r jb-vr">f</td></tr></tbody></table>');
+  assert.equal(tab('\\begin{tabular}{lr}\n\\toprule\nx & y \\\\\n\\midrule\n1 & 2 \\\\\n\\bottomrule\n\\end{tabular}'),
+    '<table data-line="2" class="jb-table jb-tabular"><tbody><tr class="jb-top"><td>x</td><td class="jb-al-r">y</td></tr><tr class="jb-mid jb-bot-below"><td>1</td><td class="jb-al-r">2</td></tr></tbody></table>');
+  // p{}, X and @{} as columns read; *{n}{…} repeated; a \multicolumn's own spec
+  assert.match(tab('\\begin{tabular}{@{}p{2cm}|*{2}{c}@{}}\na & b & c \\\\\n\\multicolumn{3}{|r|}{w}\n\\end{tabular}'),
+    /<tr><td class="jb-vr">a<\/td><td class="jb-al-c">b<\/td><td class="jb-al-c">c<\/td><\/tr><tr><td colspan="3" class="jb-al-r jb-vl jb-vr">w<\/td><\/tr>/);
+  assert.match(tab('\\begin{tabularx}{\\textwidth}{lX}\na & b\n\\end{tabularx}'), /<tr><td>a<\/td><td>b<\/td><\/tr>/);
+  // a proof's optional argument is its title, in place of Proof, with the period (a directive,
+  // the raw environment, a document's)
+  const titles = (html) => [...html.matchAll(/<div class="jb-blocktitle">([^<]*)/g)].map((m) => m[1]);
+  assert.deepEqual(titles(renderDeck('# F\n\n@proof[Proof of the lemma]\nx\n@end\n\n@proof\ny\n@end\n\n\\begin{proof}[Sketch]\nz\n\\end{proof}\n')),
+    ['Proof of the lemma.', 'Proof.', 'Sketch.']);
+  assert.deepEqual(titles(renderDeck('---\ndocumentclass: article\n---\n@proof[Of it]\nx\n@end\n')), ['Of it.']);
+  // two maths environments with nothing but blank lines between: one paragraph to LaTeX, as
+  // jimbeamer writes them, and closer than two paragraphs' displays
+  const joined = (src) => [...renderDeck(`# F\n\n${src}`).matchAll(/class="(jb-joined )?jb-math jb-math-display/g)].map((m) => !!m[1]);
+  assert.deepEqual(joined('\\begin{equation}\na\n\\end{equation}\n\n\\begin{align*}\nb\n\\end{align*}\n'), [false, true]);
+  assert.deepEqual(joined('\\begin{equation}\na\n\\end{equation}\ntext\n\\begin{equation}\nb\n\\end{equation}\n'), [false, false]);
+  assert.deepEqual(joined('$$a$$\n\n\\begin{equation}\nb\n\\end{equation}\n'), [false, false]);
 });
 
 test('a lettered list after a numbered one (and the other way round) is a list of its own, as jimbeamer has it', () => {
