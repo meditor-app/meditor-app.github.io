@@ -18,6 +18,7 @@ import { mkdtempSync, mkdirSync, copyFileSync, readFileSync, writeFileSync, rmSy
 import { join, dirname, extname, resolve, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { bigReadme } from './bigdocs.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const OUT = process.env.SMOKE_ARTIFACTS ? resolve(process.env.SMOKE_ARTIFACTS) : null;
@@ -265,6 +266,12 @@ const FILES = {
   'README.md': { sha: sha('a1'), text: '# Notes\n\nKept in **meditor**.\n\n- [ ] read the guide\n' },
   'docs/guide.md': { sha: sha('b2'), text: '# Guide\n\nHow it goes.\n\n```js\nconst x = 1;\n```\n' },
   'docs/notes.txt': { sha: sha('c3'), text: 'plain text\n' },
+  // long, for the render worker: meditor's README again and again (without its images, which
+  // would be fetched from raw.githubusercontent.com)
+  'docs/long.md': {
+    sha: sha('d4'),
+    text: '# Long\n\nSee [the guide](guide.md).\n\n' + bigReadme(5000).replace(/!\[[^\]]*\]\([^)]*\)|<img[^>]*>/g, ''),
+  },
 };
 const b64 = (s) => Buffer.from(s, 'utf8').toString('base64');
 
@@ -404,12 +411,12 @@ async function waitFor(what, expression, ms = WAIT) {
 }
 
 /** Waits until no request of the page has been in flight for `quiet` ms. */
-const inflight = new Set();
+const inflight = new Map(); // requestId: URL
 let lastNet = Date.now();
 async function settle(quiet = 300, ms = WAIT) {
   const until = Date.now() + ms;
   while (inflight.size || Date.now() - lastNet < quiet) {
-    if (Date.now() > until) throw new Error(`the page kept loading: ${[...inflight].join(', ')}`);
+    if (Date.now() > until) throw new Error(`the page kept loading: ${[...inflight.values()].join(', ')}`);
     await sleep(25);
   }
 }
@@ -463,7 +470,12 @@ async function main() {
   // every file of the site the page loads
   const local = (u) => u.startsWith(origin + '/');
   const loaded = [];
-  cdp.on('Network.requestWillBeSent', (e) => { inflight.add(e.requestId); lastNet = Date.now(); });
+  cdp.on('Network.requestWillBeSent', (e) => {
+    lastNet = Date.now();
+    // (a worker's script: the page's target sees it asked for, only the worker's sees it arrive)
+    if (e.type === 'Script' && e.initiator?.type === 'other') return;
+    inflight.set(e.requestId, e.request.url);
+  });
   const done = (e) => { inflight.delete(e.requestId); lastNet = Date.now(); };
   cdp.on('Network.loadingFinished', done);
   cdp.on('Network.loadingFailed', (e) => {
@@ -525,6 +537,10 @@ async function main() {
   // so the policy does not stop it)
   await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
     source: `addEventListener('securitypolicyviolation', (e) => console.error('CSP violation: ' + e.violatedDirective + ' ' + (e.blockedURI || '') + ' ' + (e.sourceFile || '') + ':' + e.lineNumber), true);`,
+  });
+  // ?noworker: a browser that cannot start the render worker (src/ui/preview.js)
+  await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
+    source: `if (location.search === '?noworker') window.Worker = function () { throw new TypeError('no module workers here'); };`,
   });
   // Files on "this computer": real FileSystemFileHandles of the origin private file system
   // (so that the page can keep them in IndexedDB, as it does a file's from a disk), its "disk",
@@ -1045,6 +1061,73 @@ async function main() {
     assert(calls.find((c) => c.path === '/git/commits').body.message === 'Smoke test commit', 'the commit message was not ours');
     await waitFor('the drafts to be cleared', `!localStorage.getItem(${JSON.stringify(draftKey('README.md'))}) && !localStorage.getItem(${JSON.stringify(draftKey('docs/guide.md'))})`);
     log(`    ${seq.join(' → ')}`);
+  }, ['repository']);
+
+  // 5b ---------------------------------------------------------------
+  await check('long document: rendered by the worker, links resolved; typing patches the page and keeps the keystroke cheap', async () => {
+    await navigate(`${origin}/?long#repo=${OWNER}/${REPO}&ref=main&path=docs/long.md`);
+    await waitFor('docs/long.md to render', `(() => {
+      const p = document.getElementById('preview');
+      return p.dataset.rendered === document.getElementById('src').value && p.dataset.rendered.length > 100000;
+    })()`, 20_000);
+    let r = await evaluate(`(() => {
+      const p = document.getElementById('preview');
+      return { by: p.dataset.renderedBy, blocks: p.querySelectorAll(':scope > [data-line]').length,
+        link: [...p.querySelectorAll('a')].find((a) => a.textContent === 'the guide')?.getAttribute('href') };
+    })()`);
+    assert(r.by === 'worker', `rendered by ${r.by}, not the worker`);
+    assert(r.blocks > 300, `${r.blocks} blocks`);
+    // relative links are resolved on the page, once the worker's HTML is back
+    assert(r.link === `#repo=${OWNER}/${REPO}&ref=main&path=docs/guide.md`, `the guide's link is ${r.link}`);
+
+    // type in the middle: the blocks far from the caret stay the same elements (the page is
+    // patched, not replaced), the one typed in follows, and the lines below move with an Enter
+    await evaluate(`(() => {
+      const t = document.getElementById('src');
+      const p = document.getElementById('preview');
+      const at = t.value.indexOf('\\n\\n', t.value.length >> 1);
+      t.focus();
+      t.setSelectionRange(at, at);
+      const blocks = [...p.querySelectorAll(':scope > [data-line]')];
+      const below = blocks.find((b) => +b.dataset.line > t.value.slice(0, at).split('\\n').length + 5);
+      window.smokeLong = { first: blocks[0], last: blocks[blocks.length - 1], below, line: +below.dataset.line, handler: [] };
+      let t0;
+      addEventListener('input', () => { t0 = performance.now(); }, true);
+      addEventListener('input', () => { window.smokeLong.handler.push(performance.now() - t0); });
+    })()`);
+    for (const ch of ' worker') await cdp.send('Input.insertText', { text: ch });
+    await cdp.send('Input.insertText', { text: '\n\nSmokeword.' });
+    await waitFor('the preview to follow', `document.getElementById('preview').dataset.rendered === document.getElementById('src').value
+      && document.getElementById('preview').textContent.includes('Smokeword.')`);
+    r = await evaluate(`(async () => {
+      const p = document.getElementById('preview');
+      const s = window.smokeLong;
+      // the same text rendered here, on the page's thread, for comparison
+      const { renderJob } = await import('/src/renderjob.js');
+      const text = document.getElementById('src').value;
+      let render = Infinity;
+      for (let i = 0; i < 3; i++) { const t0 = performance.now(); renderJob({ kind: 'local', text }); render = Math.min(render, performance.now() - t0); }
+      const h = [...s.handler].sort((a, b) => a - b);
+      return { by: p.dataset.renderedBy, kept: [s.first, s.last, s.below].every((b) => b.isConnected),
+        moved: +s.below.dataset.line - s.line, handler: h[h.length >> 1], keys: h.length, render };
+    })()`);
+    assert(r.by === 'worker', `rendered by ${r.by}, not the worker`);
+    assert(r.kept, 'blocks the typing did not touch were replaced');
+    assert(r.moved === 2, `a block below moved by ${r.moved} lines, not 2`);
+    assert(r.keys >= 8, `${r.keys} input events`);
+    // (no clock limit: a keystroke's handler must just cost far less than rendering the page)
+    assert(r.handler < r.render / 3, `a keystroke took ${r.handler.toFixed(1)} ms, rendering the page ${r.render.toFixed(1)} ms`);
+    log(`    a keystroke: ${r.handler.toFixed(1)} ms on the page; rendering it there would take ${r.render.toFixed(1)} ms`);
+
+    // without a worker (a browser without module workers), the page renders it itself
+    await navigate(`${origin}/?noworker#repo=${OWNER}/${REPO}&ref=main&path=docs/long.md`);
+    await waitFor('docs/long.md to render on the page', `(() => {
+      const p = document.getElementById('preview');
+      return p.dataset.rendered === document.getElementById('src').value && p.dataset.rendered.length > 100000 && p.dataset.renderedBy === 'page';
+    })()`, 20_000);
+    await typeInEditor('\nTyped without a worker.\n');
+    await waitFor('the preview to follow', `document.getElementById('preview').textContent.includes('Typed without a worker.')`);
+    await settle();
   }, ['repository']);
 
   // 6 ----------------------------------------------------------------

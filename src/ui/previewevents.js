@@ -21,8 +21,8 @@ export function onPreviewClick(e) {
     const ta = src();
     const { selectionStart, selectionEnd } = ta;
     applyEdit({ text: toggleTask(ta.value, line), start: selectionStart, end: selectionEnd });
-    renderPreview(true);
-    $('previewScroll').scrollTop = keep;
+    // (a long document's page comes back from the render worker a moment later)
+    renderPreview(true).then(() => { $('previewScroll').scrollTop = keep; });
     return;
   }
   // "switch the renderer to GitHub (exact)" under a Mermaid diagram's source

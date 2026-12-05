@@ -13,14 +13,14 @@ import { fileLanguage } from '../filetypes.js';
 import { scheduleLinkCheck } from './brokenlinks.js';
 import { updateCommitButton } from './commit.js';
 import { $, IS_MAC, drafts, state, phone } from './context.js';
-import { active, isMdDoc, renderer, src, sel, isDirty, local, localDirty } from './document.js';
+import { active, isMdDoc, src, sel, isDirty, local, localDirty } from './document.js';
 import { find, closeFind, searchText } from './findbar.js';
 import { drawSource } from './highlighting.js';
 import { saveDraftNow } from './keepdrafts.js';
 import { openMenu } from './menus.js';
 import { showMergeBanner } from './merge.js';
 import { paste } from './paste.js';
-import { renderPreview } from './preview.js';
+import { renderPreview, renderDelay } from './preview.js';
 import { sync } from './scrollsync.js';
 import { suggestKey } from './suggest.js';
 import { setView, savePrefs } from './view.js';
@@ -175,7 +175,7 @@ function openTableMenu(button, viaKeyboard) {
 export let draftTimer;
 export let renderTimer;
 export function onTextChanged() {
-  sync.lineTops = null;
+  sync.linesStale = true;
   if (find.open) searchText(false);
   drawSource();
   updateDirty();
@@ -186,8 +186,7 @@ export function onTextChanged() {
   draftTimer = setTimeout(saveDraftNow, 400);
   clearTimeout(renderTimer);
   if (!isMdDoc()) return;
-  const big = src().value.length > 200000;
-  renderTimer = setTimeout(() => renderPreview(), renderer() === 'github' ? 1200 : big ? 300 : 60);
+  renderTimer = setTimeout(() => renderPreview(), renderDelay());
 }
 
 export function updateDirty() {
@@ -197,14 +196,39 @@ export function updateDirty() {
   if (local && was !== $('dirty').hidden) updateCommitButton();
 }
 
+// The word count reads the whole text: in a long document, not at every keystroke but once
+// typing pauses (the count shown until then is the one before the edit)
+let words = { text: null, n: 0 };
+let wordsTimer;
+function wordCount(text) {
+  if (text === words.text) return words.n;
+  clearTimeout(wordsTimer);
+  if (text.length > 20000 && words.text && Math.abs(text.length - words.text.length) < 1000) {
+    wordsTimer = setTimeout(() => {
+      words = { text: src().value, n: countWords(src().value) };
+      updateStats();
+    }, 500);
+    return words.n;
+  }
+  words = { text, n: countWords(text) };
+  return words.n;
+}
+
+/** The lines of `text` up to `end` (1 + its newlines): counted, not split, in a long text. */
+function linesUpTo(text, end) {
+  let n = 1;
+  for (let i = text.indexOf('\n'); i >= 0 && i < end; i = text.indexOf('\n', i + 1)) n++;
+  return n;
+}
+
 export function updateStats() {
   const ta = src();
   const text = ta.value;
-  const before = text.slice(0, ta.selectionStart);
-  const line = before.split('\n').length;
-  const col = ta.selectionStart - before.lastIndexOf('\n');
-  const words = isMdDoc() ? `${countWords(text).toLocaleString()} words · ` : '';
-  $('stats').textContent = `Ln ${line}, Col ${col} · ${words}${text.split('\n').length.toLocaleString()} lines`;
+  const at = ta.selectionStart;
+  const line = linesUpTo(text, at);
+  const col = at - (at ? text.lastIndexOf('\n', at - 1) : -1);
+  const words = isMdDoc() ? `${wordCount(text).toLocaleString()} words · ` : '';
+  $('stats').textContent = `Ln ${line}, Col ${col} · ${words}${linesUpTo(text, text.length).toLocaleString()} lines`;
 }
 
 export function onKeyDown(e) {

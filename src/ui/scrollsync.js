@@ -13,6 +13,7 @@ import { renderer, src } from './document.js';
 // (an object's properties: the editor, the preview, find and the view let go of them too)
 export const sync = {
   lineTops: null, // where each line of the source is drawn, wrapped (measureLines)
+  linesStale: false, // the text changed since lineTops were measured
   previewBlocks: null, // the preview's blocks and where they are (blocks)
   syncLock: 0,
   syncSource: null,
@@ -39,8 +40,21 @@ export function prepareMirror() {
   return parseFloat(cs.paddingTop) || 0;
 }
 
-export function measureLines() {
-  if (sync.lineTops) return sync.lineTops;
+let staleTimer;
+/**
+ * Where each line of the source is drawn. `roughly`: lines measured before the last edits will
+ * do (for scroll sync while typing, which scrolls the editor at almost every keystroke:
+ * measuring thousands of lines each time made typing in a long document lag); they are
+ * measured again once typing pauses.
+ */
+export function measureLines(roughly = false) {
+  if (sync.lineTops && sync.linesStale && roughly) {
+    clearTimeout(staleTimer);
+    staleTimer = setTimeout(() => { if (sync.linesStale) sync.lineTops = null; }, 300);
+    return sync.lineTops;
+  }
+  if (sync.lineTops && !sync.linesStale) return sync.lineTops;
+  sync.linesStale = false;
   const ta = src();
   const pad = prepareMirror();
   const lines = ta.value.split('\n');
@@ -86,7 +100,7 @@ export function syncFrom(which) {
     to.scrollTop = f * (to.scrollHeight - to.clientHeight);
     return;
   }
-  const tops = measureLines();
+  const tops = measureLines(true);
   const pts = [{ e: 0, p: 0 }, ...bl.map((b) => ({ e: tops[b.line] ?? 0, p: b.top })),
     { e: Math.max(ta.scrollHeight, tops[tops.length - 1]), p: pv.scrollHeight }];
   const [key, other, from, to] = which === 'editor' ? ['e', 'p', ta, pv] : ['p', 'e', pv, ta];

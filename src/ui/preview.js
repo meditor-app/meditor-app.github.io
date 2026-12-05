@@ -2,10 +2,11 @@
 // meditor's renderer, jimbeamer's, or GitHub's), with the repository's links and images
 // resolved.
 
-import { renderMarkdown, sanitizeHtml, isExternalLink } from '../markdown.js';
+import { sanitizeHtml, isExternalLink } from '../markdown.js';
+import { renderJob, diffBlocks } from '../renderjob.js';
+import { RenderQueue } from '../renderqueue.js';
 import { MARKDOWN_EXT } from '../github.js';
 import { formatFragment, resolveRef, githubUrl, rawUrl } from '../links.js';
-import { renderDeck } from '../jimbeamer.js';
 import { $, PIXEL, state, status } from './context.js';
 import { isMdDoc, isDeckDoc, renderer, setRenderer, src } from './document.js';
 import { renderTimer } from './editor.js';
@@ -42,7 +43,75 @@ function resolveLink(url) {
   return githubUrl(loc, r.path, isDir ? 'tree' : 'blob') + (r.hash ? '#' + r.hash : '');
 }
 
+// A long document is rendered by the render worker (src/render-worker.js), so that typing
+// does not wait for its page; a short one here, at once (quicker than the trip to the worker
+// and back). Either way the HTML comes cut into its top-level blocks (renderjob.js), and only
+// the blocks an edit changed are replaced: the browser then lays out a block again, not the
+// whole page. Without a worker (it could not be started, or it failed) everything is
+// rendered here.
+//
+// The worker's HTML is the pure renderers' (raw HTML in the document sanitised by them, as
+// here), with links and images as written: they are resolved here (fixRelative), against
+// what only the page knows. GitHub's renderer's HTML goes through sanitizeHtml here.
+const SMALL = 20000; // characters rendered here even with a worker
+
+let worker = null; // the render worker; false if there is none
+let queue = null; // its jobs (renderqueue.js)
+
+function startWorker() {
+  if (worker !== null) return worker;
+  try {
+    worker = new Worker(new URL('../render-worker.js', import.meta.url), { type: 'module' });
+  } catch {
+    worker = false;
+    return worker;
+  }
+  const w = worker;
+  queue = new RenderQueue((msg) => w.postMessage(msg));
+  w.addEventListener('message', (e) => fromWorker(e.data));
+  // a module worker the browser cannot run, a module of it that does not load
+  w.addEventListener('error', (e) => { e.preventDefault(); giveUpWorker(); });
+  w.addEventListener('messageerror', giveUpWorker);
+  return worker;
+}
+
+/** The worker failed: everything is rendered here from now on, the text it was given too. */
+function giveUpWorker() {
+  if (!worker) return;
+  worker.terminate();
+  worker = false;
+  const q = queue;
+  queue = null;
+  const left = q.abandon();
+  if (left) renderPreview(true).finally(() => q.settle(Infinity));
+  else q.settle(Infinity);
+}
+
+function fromWorker(msg) {
+  const job = queue?.receive(msg);
+  // (not if the page shows newer text already, or another renderer's page)
+  if (job && job.at >= shownAt && renderer() === job.kind) {
+    if (msg.error) status(`meditor could not render this: ${msg.error}`, 'warn');
+    else show(job, msg.blocks ? { blocks: msg.blocks } : { html: msg.html }, 'worker');
+  }
+  queue?.settle(msg.seq);
+}
+
+/** How long typing waits before the preview is rendered again (ms). */
+export function renderDelay() {
+  if (renderer() === 'github') return 1200;
+  const n = src().value.length;
+  if (n > SMALL && startWorker()) return 16; // the worker takes the newest text whenever it is free
+  return n > 200000 ? 300 : 60;
+}
+
 let renderSeq = 0;
+let shownAt = 0; // the renderSeq of the text the preview shows
+
+/**
+ * Render the text into the preview (`now`: even if it shows this text already). Resolves
+ * once the preview shows this text, or newer.
+ */
 export async function renderPreview(now = false) {
   clearTimeout(renderTimer);
   const text = src().value;
@@ -54,6 +123,8 @@ export async function renderPreview(now = false) {
     out.dataset.rendered = '';
     $('renderNote').textContent = '';
     sync.previewBlocks = null;
+    shown = null;
+    shownAt = seq;
     return;
   }
   const by = renderer();
@@ -68,6 +139,10 @@ export async function renderPreview(now = false) {
       out.innerHTML = sanitizeHtml(html);
       fixRelative(out);
       out.dataset.rendered = text;
+      out.dataset.renderedBy = 'github';
+      shown = null;
+      shownAt = seq;
+      sync.previewBlocks = null;
       const rate = state.gh.rate;
       $('renderNote').textContent = rate ? `${rate.remaining} renders left this hour` : '';
     } catch (e) {
@@ -76,37 +151,151 @@ export async function renderPreview(now = false) {
       status(`GitHub could not render it: ${e.message}. Showing meditor's rendering.`, 'warn');
       setRenderer(isDeckDoc() ? 'jimbeamer' : 'local');
       $('renderer').value = renderer();
-      renderPreview(true);
+      await renderPreview(true);
     }
     return;
   }
-  $('renderNote').textContent = '';
-  let html;
+  if (!now && text === out.dataset.rendered && shown?.kind === by && sameContext(shown.ctx)) return;
+  const job = { kind: by, text, doc: `${by} ${state.loc ? formatFragment(state.loc) : 'scratchpad'}`, at: seq };
+  if (text.length > SMALL && startWorker()) return queue.request(job).done;
+  let res;
   try {
-    html = by === 'jimbeamer' ? renderDeck(text, { resolveImage, resolveLink }) : renderMarkdown(text, { resolveImage, resolveLink });
+    res = renderJob(job);
   } catch (e) {
     // a renderer bug must not leave a stale preview looking current
     status(`meditor could not render this: ${e.message}`, 'warn');
     return;
   }
-  out.innerHTML = html;
-  out.dataset.rendered = text;
-  for (const box of out.querySelectorAll('input.task-list-item-checkbox[data-line]')) box.disabled = false;
-  for (const img of out.querySelectorAll('img')) img.addEventListener('error', () => img.classList.add('missing'), { once: true });
-  fixRelative(out);
+  show(job, res, 'page');
+}
+
+// ---------------------------------------------------------------- showing it
+
+// What the preview shows: the blocks it was made of, the element they are in, the first node
+// of each, and what its links were resolved against; null when it was not made of blocks.
+let shown = null; // {kind, blocks, container, starts, ctx}
+
+/** What the links and images of the HTML resolve against (resolveLink, resolveImage). */
+function context() {
+  return {
+    loc: state.loc,
+    tree: state.tree,
+    repo: state.repo,
+    pending: [...state.pending].map(([path, p]) => `${path}\0${p.url}`).join('\n'),
+  };
+}
+
+function sameContext(c) {
+  const now = context();
+  return Object.keys(now).every((k) => now[k] === c[k]);
+}
+
+// HTML is read into a document of its own, which shows nothing and loads nothing (an image,
+// before its address is resolved), until it is moved into the page
+let inert = null;
+function parse(html) {
+  inert ??= document.implementation.createHTMLDocument('');
+  const box = inert.createElement('div');
+  box.innerHTML = html;
+  return box;
+}
+
+/**
+ * Show the result of `job`: {blocks} (renderjob.js), or {html} that could not be cut into
+ * blocks (`where`: by whom it was rendered). The blocks an edit changed replace those shown;
+ * the others stay, their data-line moved with the text. Everything is replaced when anything
+ * else changed: the renderer, the elements around the blocks (a deck's shape), what links
+ * resolve against (another file, a pasted image, the file list), or when the browser reads
+ * the HTML otherwise than splitBlocks did.
+ */
+function show(job, { blocks = null, html = null }, where) {
+  const out = $('preview');
+  shownAt = job.at;
+  const keep = shown && blocks && shown.kind === job.kind && shown.container.isConnected
+    && shown.blocks.open === blocks.open && shown.blocks.close === blocks.close && sameContext(shown.ctx);
+  let fresh = keep ? patch(blocks) : null;
+  if (!fresh) {
+    const box = parse(blocks ? blocks.open + blocks.chunks.join('') + blocks.close : html);
+    prepare(box);
+    let container = box;
+    for (let d = 0; blocks && d < blocks.depth && container; d++) container = container.firstElementChild;
+    const ok = blocks && container && container.children.length === blocks.chunks.length;
+    const starts = ok && chunkStarts(container, 0, blocks.chunks.length);
+    fresh = [...box.children];
+    out.replaceChildren(...box.childNodes);
+    shown = ok ? { kind: job.kind, blocks, container: container === box ? out : container, starts } : null;
+  }
+  if (shown) shown.ctx = context();
+  out.dataset.rendered = job.text;
+  out.dataset.renderedBy = where;
   sync.previewBlocks = null;
-  if (by === 'jimbeamer') sizeSlides(out);
+  // the browser keeps the preview's visible part in place as blocks above it change, by
+  // scrolling it: that is no reason to scroll the editor (nor to measure all its lines anew,
+  // at every keystroke); as if the editor had scrolled it, which it may still do
+  sync.syncSource = 'editor';
+  sync.syncLock = performance.now() + 200;
+  if (job.kind === 'jimbeamer') noteSlides(out, fresh);
+  else $('renderNote').textContent = '';
+}
+
+/** The first node of each of `n` chunks (renderjob.js), the `from`-th on, whose elements are `box`'s. */
+function chunkStarts(box, from, n) {
+  const els = box.children;
+  return Array.from({ length: n }, (_, k) => (from + k === 0 ? box.firstChild : els[k]));
+}
+
+/** Replace the blocks that changed; returns the new elements, or null if it cannot. */
+function patch(blocks) {
+  const { container, starts } = shown;
+  const old = shown.blocks;
+  const { start, oldEnd, newEnd } = diffBlocks(old.keys, blocks.keys);
+  const box = parse(blocks.chunks.slice(start, newEnd).join(''));
+  if (box.children.length !== newEnd - start) return null;
+  prepare(box);
+  const fresh = [...box.children];
+  const added = chunkStarts(box, start, newEnd - start);
+  // the blocks kept may have moved in the source: their lines follow (before the old ones go)
+  for (let i = 0; i < start; i++) moveLines(starts, i, blocks.bases[i] - old.bases[i]);
+  for (let i = oldEnd; i < old.keys.length; i++) moveLines(starts, i, blocks.bases[i - oldEnd + newEnd] - old.bases[i]);
+  const stop = starts[oldEnd] ?? null;
+  for (let n = starts[start] ?? null; n && n !== stop;) {
+    const next = n.nextSibling;
+    n.remove();
+    n = next;
+  }
+  const frag = document.createDocumentFragment();
+  frag.append(...box.childNodes);
+  container.insertBefore(frag, stop);
+  shown = { ...shown, blocks, starts: [...starts.slice(0, start), ...added, ...starts.slice(oldEnd)] };
+  return fresh;
+}
+
+/** Add `delta` to the data-line of chunk `i` (its nodes start at starts[i]) and of all in it. */
+function moveLines(starts, i, delta) {
+  if (!delta) return;
+  const end = starts[i + 1] ?? null;
+  for (let n = starts[i]; n && n !== end; n = n.nextSibling) {
+    if (n.nodeType !== 1) continue;
+    for (const el of [n, ...n.querySelectorAll('[data-line]')]) {
+      if (el.dataset.line) el.dataset.line = +el.dataset.line + delta;
+    }
+  }
+}
+
+/** What the page adds to rendered HTML before it is shown: live task boxes, resolved links. */
+function prepare(root) {
+  for (const box of root.querySelectorAll('input.task-list-item-checkbox[data-line]')) box.disabled = false;
+  for (const img of root.querySelectorAll('img')) img.addEventListener('error', () => img.classList.add('missing'), { once: true });
+  fixRelative(root);
+  sizeBlocks(root);
 }
 
 // The sizes a deck asks for (an image's width, a column's) come as data-jb-width / -height
 // (CSS lengths, checked again here): the page's CSP allows no style attributes in HTML.
 const CSS_LENGTH = /^\d+(?:\.\d+)?(?:%|cqw|em)$/;
 
-/**
- * Size a deck's or a document's images and columns; count a deck's slides, and mark those their
- * content overflows.
- */
-function sizeSlides(root) {
+/** Size a deck's or a document's images and columns. */
+function sizeBlocks(root) {
   for (const el of root.querySelectorAll('[data-jb-width], [data-jb-height]')) {
     const w = el.dataset.jbWidth;
     const h = el.dataset.jbHeight;
@@ -119,18 +308,23 @@ function sizeSlides(root) {
       if (!w) el.style.width = 'auto';
     }
   }
+}
+
+/** Count a deck's slides, and mark those of `fresh` (elements just shown) their content overflows. */
+function noteSlides(root, fresh) {
   const paper = root.querySelector('.jb-paper');
-  if (paper) $('renderNote').textContent = 'document';
-  const deck = root.querySelector('.jb-deck');
-  const frames = root.querySelectorAll('.jb-frame');
-  if (!paper) $('renderNote').textContent = `${frames.length} slide${frames.length === 1 ? '' : 's'}`;
-  const ratio = Number(deck?.dataset.jbRatio) || 4 / 3;
+  const count = root.querySelectorAll('.jb-frame').length;
+  $('renderNote').textContent = paper ? 'document' : `${count} slide${count === 1 ? '' : 's'}`;
+  const ratio = Number(root.querySelector('.jb-deck')?.dataset.jbRatio) || 4 / 3;
+  const frames = fresh.flatMap((el) => [...(el.matches('.jb-frame') ? [el] : []), ...el.querySelectorAll('.jb-frame')]);
   const mark = () => {
-    for (const f of frames) f.classList.toggle('jb-overflow', f.offsetHeight > f.offsetWidth / ratio + 2);
+    // all the sizes first, then the marks: a mark between two reads would lay the page out again
+    const over = frames.map((f) => f.offsetHeight > f.offsetWidth / ratio + 2);
+    frames.forEach((f, i) => f.classList.toggle('jb-overflow', over[i]));
   };
   requestAnimationFrame(mark);
   // images change the height when they arrive
-  for (const img of root.querySelectorAll('.jb-frame img')) if (!img.complete) img.addEventListener('load', mark, { once: true });
+  for (const f of frames) for (const img of f.querySelectorAll('img')) if (!img.complete) img.addEventListener('load', mark, { once: true });
 }
 
 /** Raw HTML in the document, and GitHub's renderer, leave relative links and images as written. */
