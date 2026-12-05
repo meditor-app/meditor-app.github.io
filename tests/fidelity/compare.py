@@ -19,9 +19,11 @@ Pillow, node and Chrome. Dev-only: CI has no LaTeX.
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw, ImageStat
@@ -31,21 +33,39 @@ ROOT = HERE.parent.parent
 
 
 def build_pdf(deck, work, width):
-    """The deck's frames as PNGs, WIDTH px wide, from jimbeamer's PDF."""
+    """The deck's frames as PNGs, WIDTH px wide, from jimbeamer's PDF.
+
+    A deck is built as a handout (a frame is one page) unless its name starts with
+    `overlays`: then it is built as it is, and each frame's last overlay is taken (from the
+    .nav file's \\beamer@framepages), the state the preview's layout is to match. A deck that
+    says `highlighter: minted` is built with -shell-escape, which minted needs."""
     if work.exists():
         shutil.rmtree(work)
     shutil.copytree(deck.parent, work, ignore=shutil.ignore_patterns('*.py', '*.mjs', '*.md', 'out', '__pycache__'))
     py = os.environ.get('JIMBEAMER_PYTHON', sys.executable)
     tex = work / (deck.stem + '.tex')
-    subprocess.run([py, '-B', '-m', 'jimbeamer', str(work / deck.name), '-V', 'classoption=handout', '-o', str(tex)],
+    overlays = deck.stem.startswith('overlays')
+    opts = [] if overlays else ['-V', 'classoption=handout']
+    subprocess.run([py, '-B', '-m', 'jimbeamer', str(work / deck.name), *opts, '-o', str(tex)],
                    check=True, cwd=work)
-    r = subprocess.run(['latexmk', '-pdf', '-interaction=nonstopmode', '-halt-on-error', tex.name],
+    minted = re.search(r'^highlighter:\s*minted\s*$', deck.read_text(), re.M)
+    r = subprocess.run(['latexmk', '-pdf', '-interaction=nonstopmode', '-halt-on-error',
+                        *(['-pdflatex=pdflatex -shell-escape %O %S'] if minted else []), tex.name],
                        cwd=work, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     pdf = work / (deck.stem + '.pdf')
     if r.returncode or not pdf.exists():
         sys.exit(f'{deck.name}: LaTeX failed, see {work / (deck.stem + ".log")}')
     subprocess.run(['pdftoppm', '-png', '-scale-to-x', str(width), '-scale-to-y', '-1', str(pdf), str(work / 'pdf')], check=True)
-    return sorted(work.glob('pdf-*.png'))
+    pages = sorted(work.glob('pdf-*.png'))
+    if overlays:
+        nav = (work / (deck.stem + '.nav')).read_text()
+        last = [int(b) for _, b in re.findall(r'\\beamer@framepages \{(\d+)\}\{(\d+)\}', nav)]
+        keep = {pages[n - 1] for n in last}
+        for p in pages:
+            if p not in keep:
+                p.unlink()
+        pages = [pages[n - 1] for n in last]
+    return pages
 
 
 def label(img, text, fill='#000'):
@@ -105,10 +125,11 @@ def main():
     decks = [d.resolve() for d in args.decks] or sorted(HERE.glob('*.jimd'))
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    pdfs = {}
-    for deck in decks:
+    def pages(deck):
         work = out / deck.stem / 'build'
-        pdfs[deck.stem] = sorted(work.glob('pdf-*.png')) if args.no_pdf else build_pdf(deck, work, args.width)
+        return deck.stem, sorted(work.glob('pdf-*.png')) if args.no_pdf else build_pdf(deck, work, args.width)
+    with ThreadPoolExecutor(os.cpu_count() or 4) as pool:
+        pdfs = dict(pool.map(pages, decks))
     subprocess.run(['node', str(HERE / 'shoot.mjs'), str(out), str(args.width), *map(str, decks)], check=True)
     for deck in decks:
         previews = sorted((out / deck.stem).glob('preview-*.png'))
@@ -117,6 +138,7 @@ def main():
         known = [s for s in scores if s is not None]
         mean = sum(known) / len(known) if known else 0
         note = '' if len(pdfs[deck.stem]) == len(previews) else f'  ({len(pdfs[deck.stem])} PDF pages, {len(previews)} slides)'
+        (out / deck.stem / 'scores.json').write_text(json.dumps({'mean': mean, 'slides': scores}))
         print(f'{deck.stem}: mean difference {mean:.2f}{note}  ->  {out / (deck.stem + "-sheet.png")}')
 
 

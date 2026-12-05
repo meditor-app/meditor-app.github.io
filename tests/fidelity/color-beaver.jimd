@@ -1,0 +1,45 @@
+---
+title: 'Colour theme beaver'
+subtitle: 'On the default theme'
+author: 'Jane Doe'
+institute: 'Example University'
+date: '4 December 2026'
+colortheme: beaver
+---
+
+# Lists {.section}
+
+# Lists
+
+* a first item, with \alert{an alert} and *emphasis*
+    * the second level
+        * the third level
+* back at the first level
+
+1. a numbered item
+    1. nested
+2. and another
+
+# Blocks
+
+@block Block title
+A plain block with some text in it.
+@end
+
+@alertblock Alert block
+Something went wrong here.
+@end
+
+@exampleblock Example block
+An example, set apart.
+@end
+
+# Theorem and proof
+
+@theorem[Pumping lemma]
+For every regular language $L$ there is $p$.
+@end
+
+@proof
+By the pigeonhole principle.
+@end
