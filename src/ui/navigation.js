@@ -19,7 +19,8 @@ import { toBin, draftsToLose, restoreBinned, openHistory } from './drafthistory.
 import { setText, updateDirty, updateStats } from './editor.js';
 import { drawSource } from './highlighting.js';
 import { saveDraftNow } from './keepdrafts.js';
-import { syncLocal } from './localfiles.js';
+import { syncLocal, loadLocalTab } from './localfiles.js';
+
 import { mergeDraft } from './merge.js';
 import { forgetImages, clearPending, loadPending } from './paste.js';
 import { renderPreview } from './preview.js';
@@ -54,7 +55,8 @@ async function applyLocation(want) {
     const id = /^#local=([\w-]+)$/.exec(location.hash)?.[1];
     const t = id && tabs.find(localKey(id));
     if (t) {
-      activateDoc(t);
+      if (t.loaded) activateDoc(t);
+      else await loadLocalTab(t);
       return;
     }
     if (id) history.replaceState(null, '', location.pathname + location.search);

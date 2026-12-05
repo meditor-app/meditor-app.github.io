@@ -416,11 +416,17 @@ export async function boot() {
   updateStats();
   // files opened with the installed app, from the operating system (manifest "file_handlers"):
   // the launch's, now that the page is ready, and those of later launches, which come to this
-  // same window (manifest "launch_handler": focus-existing)
+  // same window (manifest "launch_handler": focus-existing); several, a tab each (one after
+  // the other: the first may go into the scratchpad, the next then into tabs of their own)
   if (window.launchQueue?.setConsumer) {
+    let launched = Promise.resolve();
     window.launchQueue.setConsumer((params) => {
       const pick = launchPick(params?.files);
-      if (pick) openLocal({ handle: pick.handle }, pick.note);
+      if (!pick) return;
+      pick.handles.forEach((handle, i) => {
+        const note = i === pick.handles.length - 1 ? pick.note : '';
+        launched = launched.then(() => openLocal({ handle }, note)).catch((e) => console.warn(e));
+      });
     });
   }
   setTimeout(() => pruneKept().catch(() => {}), 10000);
