@@ -1,0 +1,183 @@
+---
+title: 'Fidelity of the Preview'
+subtitle: 'A Reference Deck'
+author: ['Jane Doe', 'John Roe']
+institute: 'Example University'
+date: '4 December 2026'
+---
+
+# Introduction {.section}
+
+# Bullets, three levels
+
+* the first level, with a line long enough to wrap onto a second line of the slide
+* a second item
+    * the second level
+    * another one
+        * the third level
+        * and its sibling
+* back at the first level
+
+# Numbers and letters
+
+1. first
+2. second
+    1. nested
+    2. nested again
+        1. third level
+3. third
+
+(a) lettered
+(b) another letter
+
+# Description and emphasis
+
+\begin{description}
+\item[Term] its description, a whole sentence long
+\item[Longer term] another description
+\end{description}
+
+Some *emphasis*, some **bold**, some \alert{alerted} text, and `code`.
+A ==highlight== and a second paragraph line.
+
+# Blocks
+
+@block Block title
+A plain block with some text in it.
+@end
+
+@alertblock Alert block
+Something went wrong here.
+@end
+
+@exampleblock Example block
+An example, set apart.
+@end
+
+# Theorem and proof
+
+@theorem[Pumping lemma]
+For every **regular** language $L$ there is $p$ such that every $w \in L$
+with $|w| \geq p$ can be pumped.
+@end
+
+@proof
+By the pigeonhole principle on the states of an automaton.
+@end
+
+# Columns
+
+@columns
+@column 0.4
+* left column
+* with a list
+@column 0.6
+The right column is wider and holds a paragraph of text that wraps over
+several lines of the slide.
+@end columns
+
+# A figure
+
+![The **pipeline**, end to end](figure.png){width=0.6}
+
+# A table
+
+| Tool   | Kind     | Paths |
+|:-------|:--------:|------:|
+| KLEE   | symbolic |  1024 |
+| `angr` | concolic |    17 |
+| Mayhem | hybrid   |   300 |
+
+# Code {.fragile}
+
+```C
+int main(void) {
+    int x = 42;
+    return x - 42;  // zero
+}
+```
+
+Text after the listing.
+
+# Maths
+
+Inline maths $a^2 + b^2 = c^2$ in a sentence, and a display:
+
+$$\sum_{i=1}^{n} i = \frac{n(n+1)}{2}$$
+
+\begin{align}
+x &= y + z \\
+  &= \int_0^1 f(t)\,dt
+\end{align}
+
+# Footnotes
+
+A claim that needs a source[^src], and another[^two].
+
+[^src]: Doe and Roe, *The Book*, 2026.
+[^two]: A second footnote.
+
+# Overlays
+
+* first, shown at once
+\pausex
+* second, after a pause
+* \only<2->{third, from the second overlay}
+
+@note remember to thank the **organisers**
+@end note
+
+# Top aligned {.t}
+
+This frame is aligned to the top.
+
+# Bottom aligned {.b}
+
+This frame is aligned to the bottom.
+
+# {.plain}
+
+A plain frame: no title, no footline.
+
+---
+
+An untitled frame from a thematic break.
+
+# Too much
+
+* one item of a list long enough to fill a slide
+* two items of a list long enough to fill a slide
+* three items of a list long enough to fill a slide
+* four items of a list long enough to fill a slide
+* five items of a list long enough to fill a slide
+* six items of a list long enough to fill a slide
+* seven items of a list long enough to fill a slide
+* eight items of a list long enough to fill a slide
+* nine items of a list long enough to fill a slide
+* ten items of a list long enough to fill a slide
+* eleven items of a list long enough to fill a slide
+* twelve items of a list long enough to fill a slide
+* thirteen items of a list long enough to fill a slide
+* fourteen items of a list long enough to fill a slide
+
+# Far too much
+
+* one of nineteen items, more than fit on a slide
+* two of nineteen items, more than fit on a slide
+* three of nineteen items, more than fit on a slide
+* four of nineteen items, more than fit on a slide
+* five of nineteen items, more than fit on a slide
+* six of nineteen items, more than fit on a slide
+* seven of nineteen items, more than fit on a slide
+* eight of nineteen items, more than fit on a slide
+* nine of nineteen items, more than fit on a slide
+* ten of nineteen items, more than fit on a slide
+* eleven of nineteen items, more than fit on a slide
+* twelve of nineteen items, more than fit on a slide
+* thirteen of nineteen items, more than fit on a slide
+* fourteen of nineteen items, more than fit on a slide
+* fifteen of nineteen items, more than fit on a slide
+* sixteen of nineteen items, more than fit on a slide
+* seventeen of nineteen items, more than fit on a slide
+* eighteen of nineteen items, more than fit on a slide
+* nineteen of nineteen items, more than fit on a slide

@@ -791,11 +791,50 @@ a.minor:hover { color: var(--accent); }
  * A deck is a column of slides, each the shape its `aspectratio` asks for and as tall as that
  * makes it (more, when the content would overflow the slide: ui.js marks it). The deck is the
  * container its sizes are measured against, so that type scales with the slide as it does in
- * a PDF: --jb-w the slide's width in mm, --jb-pt the type's size in pt.
+ * a PDF: --jb-w × --jb-h the slide in mm, --jb-u a millimetre of it and --jb-p a TeX point.
+ *
+ * What a slide looks like is measured against jimbeamer's own PDF (tests/fidelity: the decks,
+ * and compare.py, which puts the two side by side): beamer's default theme, in Latin Modern
+ * Sans (fonts/, under the GUST Font License, as beamer sets it with lmodern), at beamer's sizes
+ * (--jb-pt the type, --jb-bs its baseline skip; \small, \footnotesize, \scriptsize, \large and
+ * \Large after it, in pt, from LaTeX's size*.clo), in beamer's colours (--jb-structure, the
+ * blue of titles and bullets; --jb-alert; --jb-example). The themes jimbeamer names (Madrid
+ * and its kind) change those, below.
  */
+@font-face {
+  font-family: 'JB Latin Modern Sans';
+  src: url('fonts/lmsans10-regular.woff2') format('woff2');
+  font-weight: 400; font-style: normal; font-display: swap;
+  ascent-override: 80.6%; descent-override: 19.4%; line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'JB Latin Modern Sans';
+  src: url('fonts/lmsans10-bold.woff2') format('woff2');
+  font-weight: 700; font-style: normal; font-display: swap;
+  ascent-override: 80.6%; descent-override: 19.4%; line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'JB Latin Modern Sans';
+  src: url('fonts/lmsans10-oblique.woff2') format('woff2');
+  font-weight: 400; font-style: italic; font-display: swap;
+  ascent-override: 80.6%; descent-override: 19.4%; line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'JB Latin Modern Mono';
+  src: url('fonts/lmmono10-regular.woff2') format('woff2');
+  font-weight: 400; font-style: normal; font-display: swap;
+  ascent-override: 77.8%; descent-override: 22.2%; line-gap-override: 0%;
+}
 .markdown-body .jb-deck {
   container-type: inline-size;
-  --jb-w: 128; --jb-h: 96; --jb-pt: 11;
+  --jb-w: 128; --jb-h: 96;
+  --jb-pt: 10.95; --jb-bs: 13.6; --jb-small: 10; --jb-fn: 9; --jb-script: 8; --jb-large: 12; --jb-Large: 14.4;
+  --jb-u: calc(100cqw / var(--jb-w));
+  --jb-p: calc(35.146cqw / var(--jb-w));
+  --jb-ml: calc(10 * var(--jb-u));
+  --jb-structure: #3333b3; --jb-alert: #ff0000; --jb-example: #008000; --jb-text: #000000;
+  --jb-sans: 'JB Latin Modern Sans', var(--sans);
+  --jb-mono: 'JB Latin Modern Mono', var(--mono);
   display: flex; flex-direction: column; gap: 22px;
 }
 .jb-deck.jb-ar-2013 { --jb-w: 130; --jb-h: 84.5; }
@@ -805,17 +844,17 @@ a.minor:hover { color: var(--accent); }
 .jb-deck.jb-ar-141 { --jb-w: 148.5; --jb-h: 105; }
 .jb-deck.jb-ar-54 { --jb-w: 125; --jb-h: 100; }
 .jb-deck.jb-ar-32 { --jb-w: 135; --jb-h: 90; }
-.jb-deck.jb-fs-8 { --jb-pt: 8; }
-.jb-deck.jb-fs-9 { --jb-pt: 9; }
-.jb-deck.jb-fs-10 { --jb-pt: 10; }
-.jb-deck.jb-fs-12 { --jb-pt: 12; }
-.jb-deck.jb-fs-14 { --jb-pt: 14; }
-.jb-deck.jb-fs-17 { --jb-pt: 17; }
-.jb-deck.jb-fs-20 { --jb-pt: 20; }
+.jb-deck.jb-fs-8 { --jb-pt: 8; --jb-bs: 9.5; --jb-small: 7; --jb-fn: 6; --jb-script: 5; --jb-large: 10; --jb-Large: 10.95; }
+.jb-deck.jb-fs-9 { --jb-pt: 9; --jb-bs: 11; --jb-small: 8; --jb-fn: 7; --jb-script: 6; --jb-large: 10; --jb-Large: 10.95; }
+.jb-deck.jb-fs-10 { --jb-pt: 10; --jb-bs: 12; --jb-small: 9; --jb-fn: 8; --jb-script: 7; --jb-large: 12; --jb-Large: 14.4; }
+.jb-deck.jb-fs-12 { --jb-pt: 12; --jb-bs: 14.5; --jb-small: 10.95; --jb-fn: 10; --jb-script: 8; --jb-large: 14.4; --jb-Large: 17.28; }
+.jb-deck.jb-fs-14 { --jb-pt: 14.4; --jb-bs: 17; --jb-small: 12; --jb-fn: 10; --jb-script: 8; --jb-large: 17.28; --jb-Large: 20.74; }
+.jb-deck.jb-fs-17 { --jb-pt: 17.28; --jb-bs: 22; --jb-small: 14.4; --jb-fn: 12; --jb-script: 10; --jb-large: 20.74; --jb-Large: 24.88; }
+.jb-deck.jb-fs-20 { --jb-pt: 20.74; --jb-bs: 25; --jb-small: 17.28; --jb-fn: 14.4; --jb-script: 12; --jb-large: 24.88; --jb-Large: 29.86; }
 .markdown-body .jb-frame {
   position: relative; display: flex; flex-direction: column; margin: 0;
   aspect-ratio: var(--jb-w) / var(--jb-h);
-  font-size: calc(var(--jb-pt) * 0.3515 / var(--jb-w) * 100cqw); line-height: 1.3;
+  font-family: var(--jb-sans); font-size: calc(var(--jb-pt) * var(--jb-p)); line-height: calc(var(--jb-bs) / var(--jb-pt));
   background: var(--plate); color: var(--ink);
   border: 1px solid var(--rule); border-radius: 3px; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
 }
@@ -844,62 +883,134 @@ a.minor:hover { color: var(--accent); }
   --warning: #906000;
   --caution: #b53328;
 }
-.markdown-body .jb-frametitle { padding: 0.55em calc(10 / var(--jb-w) * 100cqw) 0.25em; font-size: 1.44em; line-height: 1.2; color: var(--link); }
-.jb-bar .jb-frametitle { background: color-mix(in srgb, var(--link) 14%, var(--plate)); color: var(--ink); padding-bottom: 0.4em; }
-.markdown-body .jb-framebody {
-  flex: 1 1 auto; display: flex; flex-direction: column; justify-content: center; min-height: 0;
-  padding: 0.4em calc(10 / var(--jb-w) * 100cqw) 0.6em;
+.markdown-body .jb-deck .jb-frame, .markdown-body .jb-deck .jb-frame a { color: var(--jb-text); }
+/* The frame title, in the structure colour, at \Large, 3 mm in from the slide's edge; the body
+   below it, 1 cm in on either side. beamer centres a frame's body ([c], the default) in what
+   is left of the slide, though not quite: 2 parts of the room above it to 3 below (the frame's
+   ::before and ::after); [t] puts it at the top, [b] at the bottom. With no title, the body
+   starts 3 mm down. */
+.markdown-body .jb-frametitle {
+  padding: calc(3 * var(--jb-u)) calc(3 * var(--jb-u)) calc(2.15 * var(--jb-u));
+  font-size: calc(var(--jb-Large) * var(--jb-p)); line-height: 1.2; color: var(--jb-structure);
 }
-.markdown-body .jb-t > .jb-framebody { justify-content: flex-start; }
-.markdown-body .jb-b > .jb-framebody { justify-content: flex-end; }
+.markdown-body .jb-framebody {
+  flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0;
+  padding: calc(3.2 * var(--jb-u)) var(--jb-ml) calc(2.75 * var(--jb-u));
+}
+.markdown-body .jb-frametitle + .jb-framebody { padding-top: 0; }
+.markdown-body .jb-framebody:has(+ .jb-footnotes) { padding-bottom: 0; }
+.markdown-body .jb-framebody::before { content: ''; flex: 2 1 0; }
+.markdown-body .jb-framebody::after { content: ''; flex: 3 1 0; }
+.markdown-body .jb-t > .jb-framebody::before, .markdown-body .jb-b > .jb-framebody::after { flex: 0 0 0; }
+.markdown-body .jb-b > .jb-framebody { padding-bottom: calc(1.3 * var(--jb-u)); }
 .markdown-body .jb-framebody > * { flex: none; }
-.markdown-body .jb-frame p, .markdown-body .jb-frame ul, .markdown-body .jb-frame ol, .markdown-body .jb-frame dl,
-.markdown-body .jb-frame pre, .markdown-body .jb-frame table, .markdown-body .jb-frame blockquote { margin: 0 0 0.5em; }
-.markdown-body .jb-frame :is(p, ul, ol, dl, pre, table, blockquote, div):last-child { margin-bottom: 0; }
-.markdown-body .jb-frame :is(h2, h3, h4, h5, h6) { font-size: 1em; font-weight: 700; margin: 0.3em 0 0.2em; padding: 0; border: 0; }
+/* paragraphs as TeX sets them, with no space between; lists, displays and the like set apart
+   by 3 pt, blocks by 8.7 pt: as a space above them and above what follows them (the frame's
+   body is a flex box, where margins do not collapse) */
+.markdown-body .jb-frame :is(p, ul, ol, dl, pre, table, blockquote, figure) { margin: 0; }
+.markdown-body .jb-frame :is(ul, ol, dl, pre, blockquote, table, .jb-figure, .jb-math-display, .jb-columns, .jb-note, .jb-overlay, .jb-env, .jb-latexline, .jb-skipped),
+.markdown-body .jb-frame :is(ul, ol, dl, pre, blockquote, table, .jb-figure, .jb-math-display, .jb-columns, .jb-note, .jb-overlay, .jb-env, .jb-latexline, .jb-skipped) + * { margin-top: calc(3 * var(--jb-p)); }
+.markdown-body .jb-frame :is(ul, ol) + :is(ul, ol) { margin-top: calc(5.3 * var(--jb-p)); }
+.markdown-body .jb-frame li > :is(ul, ol):last-child { margin-bottom: calc(2.3 * var(--jb-p)); }
+.markdown-body .jb-frame .jb-block, .markdown-body .jb-frame .jb-block + * { margin-top: calc(8.7 * var(--jb-p)); }
+.markdown-body .jb-frame .jb-math-display, .markdown-body .jb-frame .jb-math-display + * { margin-top: calc(0.8 * var(--jb-pt) * var(--jb-p)); }
+.markdown-body .jb-frame .jb-math-display + .jb-math-display { margin-top: calc(1.9 * var(--jb-pt) * var(--jb-p)); }
+.markdown-body .jb-frame :is(p, ul, ol, dl, pre, table, blockquote, div, figure):first-child { margin-top: 0; }
+/* a pipe table (in a center), a listing: space above and below (a listing's at the top of a
+   frame too) */
+.markdown-body .jb-frame * + table.jb-pipe, .markdown-body .jb-frame :is(table.jb-pipe, pre) + * { margin-top: calc(7 * var(--jb-p)); }
+.markdown-body .jb-frame pre:nth-child(n) { margin-top: calc(4 * var(--jb-p)); }
+.markdown-body .jb-frame :is(table.jb-pipe, pre):last-child { margin-bottom: calc(7 * var(--jb-p)); }
+.markdown-body .jb-frame :is(.jb-block, .jb-columns, .jb-note, .jb-overlay, .jb-env, .jb-figure, .jb-latexline, .jb-math-display, .jb-skipped) { margin-bottom: 0; }
+.markdown-body .jb-frame :is(h2, h3, h4, h5, h6) { font-size: 1em; font-weight: 700; margin: 0; padding: 0; border: 0; line-height: inherit; }
 .markdown-body .jb-frame .anchor { display: none; }
-.markdown-body .jb-frame ul, .markdown-body .jb-frame ol { padding-left: 1.4em; }
-.markdown-body .jb-frame li + li { margin-top: 0.15em; }
-.markdown-body .jb-frame li > p { margin-top: 0.3em; }
-.markdown-body .jb-frame li > ul, .markdown-body .jb-frame li > ol { margin: 0.15em 0 0; font-size: 0.9em; }
-.markdown-body .jb-frame ul > li::marker { content: '\25B8\00A0\00A0'; color: var(--link); }
-.markdown-body .jb-frame ol > li::marker { color: var(--link); }
-.markdown-body .jb-frame ul.contains-task-list > li::marker { content: none; }
-.markdown-body .jb-frame ol.jb-ol-lower-alpha { list-style-type: lower-alpha; }
-.markdown-body .jb-frame ol.jb-ol-upper-alpha { list-style-type: upper-alpha; }
-.markdown-body .jb-frame ol.jb-ol-lower-roman { list-style-type: lower-roman; }
-.markdown-body .jb-frame ol.jb-ol-upper-roman { list-style-type: upper-roman; }
-.markdown-body .jb-frame pre { padding: 0.4em 0.6em; font-size: 0.85em; border-radius: 3px; }
-.markdown-body .jb-frame pre code { font-size: 0.9em; }
+.markdown-body .jb-frame code { padding: 0; font: 1em/1 var(--jb-mono); background: none; border-radius: 0; }
+.markdown-body .jb-frame strong { font-weight: 700; }
+/* Lists, as jimbeamer's template sets them: a level 2 em further in each (at the slide's type
+   size); the first level's bullet a square, the second's a triangle, the third's a dot, in
+   the structure colour, and an enumerate's number in a square of it, white; the second level
+   \small, the third \footnotesize. */
+.markdown-body .jb-frame :is(ul, ol) { padding-left: calc(2 * var(--jb-pt) * var(--jb-p)); list-style: none; }
+.markdown-body .jb-frame li { position: relative; margin: 0; --jb-f: var(--jb-pt); --jb-lh: calc(var(--jb-bs) / var(--jb-pt)); }
+.markdown-body .jb-frame li + li { margin-top: 0; }
+.markdown-body .jb-frame li > p { margin: 0; }
+.markdown-body .jb-frame li > :is(ul, ol) { margin: 0; }
+.markdown-body .jb-frame li li { font-size: calc(var(--jb-small) * var(--jb-p)); line-height: 1.2; --jb-f: var(--jb-small); --jb-lh: 1.2; }
+.markdown-body .jb-frame li li li { font-size: calc(var(--jb-fn) * var(--jb-p)); line-height: 1.22; --jb-f: var(--jb-fn); --jb-lh: 1.22; }
+.markdown-body .jb-frame li::before {
+  /* (from the first line's baseline: --jb-f its size in pt, --jb-lh its line height) */
+  --jb-base: calc(((var(--jb-lh) - 1) / 2 + 0.806) * var(--jb-f) * var(--jb-p));
+  content: ''; position: absolute; background: var(--jb-structure);
+}
+.markdown-body .jb-frame ul > li::before {
+  right: calc(100% + 0.5 * var(--jb-pt) * var(--jb-p));
+  width: calc(0.44 * var(--jb-pt) * var(--jb-p)); height: calc(0.42 * var(--jb-pt) * var(--jb-p));
+  top: calc(var(--jb-base) - 0.42 * var(--jb-pt) * var(--jb-p));
+}
+.markdown-body .jb-frame li ul > li::before {
+  right: calc(100% + 0.62 * var(--jb-pt) * var(--jb-p));
+  width: calc(0.53 * var(--jb-pt) * var(--jb-p)); height: calc(0.49 * var(--jb-pt) * var(--jb-p));
+  top: calc(var(--jb-base) - 0.61 * var(--jb-pt) * var(--jb-p));
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+.markdown-body .jb-frame li li ul > li::before {
+  right: calc(100% + 0.57 * var(--jb-pt) * var(--jb-p));
+  width: calc(0.31 * var(--jb-pt) * var(--jb-p)); height: calc(0.31 * var(--jb-pt) * var(--jb-p));
+  top: calc(var(--jb-base) - 0.5 * var(--jb-pt) * var(--jb-p));
+  border-radius: 50%; clip-path: none;
+}
+.markdown-body .jb-frame ol > li::before {
+  content: counter(list-item); right: calc(100% + 0.5 * var(--jb-pt) * var(--jb-p));
+  min-width: 2.25ex; padding: 0 0.45ex; box-sizing: border-box; height: 2.25ex;
+  font-size: calc(var(--jb-script) * var(--jb-p)); line-height: 2.25ex; text-align: center; color: #fff;
+  top: calc(var(--jb-base) - 1.85ex);
+}
+.markdown-body .jb-frame ol.jb-ol-lower-alpha > li::before { content: counter(list-item, lower-alpha); }
+.markdown-body .jb-frame ol.jb-ol-upper-alpha > li::before { content: counter(list-item, upper-alpha); }
+.markdown-body .jb-frame ol.jb-ol-lower-roman > li::before { content: counter(list-item, lower-roman); }
+.markdown-body .jb-frame ol.jb-ol-upper-roman > li::before { content: counter(list-item, upper-roman); }
+.markdown-body .jb-frame ul.contains-task-list > li::before { content: none; }
+.markdown-body .jb-frame ul.contains-task-list { padding-left: 0; }
+/* a description list: the label in the structure colour, right-aligned against the text, a
+   hanging indent of 5.7 em, a label longer than that running out to the left */
+.markdown-body .jb-frame dl { padding-left: calc(5.69 * var(--jb-pt) * var(--jb-p)); }
+.markdown-body .jb-frame dt {
+  float: left; clear: left; display: flex; justify-content: flex-end; white-space: nowrap;
+  width: calc(5.19 * var(--jb-pt) * var(--jb-p)); margin: 0 0 0 calc(-5.69 * var(--jb-pt) * var(--jb-p));
+  font-weight: 400; font-style: normal; color: var(--jb-structure);
+}
+.markdown-body .jb-frame dd { margin: 0; padding: 0; }
+.markdown-body .jb-frame dd + dt { margin-top: calc(0.2 * var(--jb-bs) * var(--jb-p)); }
+.markdown-body .jb-frame dd + dt + dd { padding-top: calc(0.2 * var(--jb-bs) * var(--jb-p)); }
+.markdown-body .jb-frame dd > p { margin: 0; }
+/* code: listings' \ttfamily\small, black, keywords bold and comments slanted */
+.markdown-body .jb-frame pre {
+  padding: 0; overflow: visible; white-space: pre-wrap; background: none; border-radius: 0;
+  font: calc(var(--jb-small) * var(--jb-p)) / 1.2 var(--jb-mono); color: var(--jb-text);
+}
+.markdown-body .jb-frame pre code { font: inherit; white-space: inherit; }
+.markdown-body .jb-frame pre [class^="pl-"] { color: inherit; background: none; font-weight: inherit; font-style: inherit; text-decoration: none; }
+.markdown-body .jb-frame pre :is(.pl-k, .pl-kos) { font-weight: 700; }
+.markdown-body .jb-frame pre .pl-c { font-style: italic; }
 .markdown-body .jb-frame img { max-width: 100%; }
-.markdown-body .jb-frame a { color: var(--link); }
-.markdown-body .jb-footline { display: flex; justify-content: flex-end; padding: 0.3em 0.7em; font-size: 0.55em; color: var(--ink-faint); }
+/* beamer's default footline is empty: a theme's (below) is what shows */
+.markdown-body .jb-footline { display: none; justify-content: flex-end; padding: 0.3em 0.7em; font-size: 0.55em; color: var(--ink-faint); }
 .markdown-body .jb-footline.jb-infolines { padding: 0; }
 .markdown-body .jb-infolines > span { flex: 1 1 0; padding: 0.3em 0.6em; text-align: center; background: color-mix(in srgb, var(--link) 14%, var(--plate)); color: var(--ink); }
 .markdown-body .jb-infolines > span + span { border-left: 1px solid var(--plate); }
 .markdown-body .jb-num { margin-left: 1.5em; }
-.markdown-body .jb-plain > .jb-framebody { padding: 0; }
 .markdown-body .jb-frame.jb-overflow { border-color: var(--bad); }
 .markdown-body .jb-frame.jb-overflow::after {
   content: 'more than fits on the slide'; position: absolute; left: 0; right: 0;
   top: calc(100cqw * var(--jb-h) / var(--jb-w) - 2px); border-top: 2px dashed var(--bad);
   font: 11px var(--sans); color: var(--bad); text-align: right; padding: 1px 6px; pointer-events: none;
 }
-.markdown-body .jb-titlepage > .jb-framebody { align-items: center; text-align: center; gap: 0.7em; }
-.markdown-body .jb-titlebox { padding: 0.5em 1.2em; border-radius: 0.3em; }
-.jb-bar .jb-titlebox { background: color-mix(in srgb, var(--link) 14%, var(--plate)); }
 .markdown-body .jb-title { font-size: 1.44em; color: var(--link); }
-.jb-bar .jb-title { color: var(--ink); }
 .markdown-body .jb-subtitle { margin-top: 0.3em; }
 .markdown-body .jb-author span + span::before, .markdown-body .jb-institute span + span::before { content: '\2003'; }
 .markdown-body .jb-institute, .markdown-body .jb-date { font-size: 0.82em; }
-.markdown-body .jb-sectionpage > .jb-framebody { align-items: center; text-align: center; }
-.markdown-body .jb-sectiontitle { font-size: 1.44em; padding: 0.4em 1.2em; border-radius: 0.3em; background: color-mix(in srgb, var(--link) 14%, var(--plate)); }
-.markdown-body .jb-subsectionpage .jb-sectiontitle { font-size: 1.2em; }
 .markdown-body .jb-partname { margin-bottom: 0.5em; font-size: 1.2em; color: var(--link); }
 .markdown-body .jb-sectionmark { margin: -10px 0; font-size: 0.85em; color: var(--ink-faint); }
-.markdown-body .jb-toc li::marker { color: var(--link); }
-.markdown-body .jb-toc li.jb-sub { margin-left: 1.5em; font-size: 0.9em; list-style: none; }
 .markdown-body .jb-excluded, .markdown-body .jb-skipped, .markdown-body .jb-invisible { opacity: 0.5; }
 .markdown-body .jb-excluded { border-style: dashed; }
 .markdown-body .jb-skipped { border: 1px dashed var(--rule); border-radius: 0.2em; padding: 0.1em 0.3em; margin: 0 0 0.5em; }
@@ -1001,6 +1112,220 @@ a.minor:hover { color: var(--accent); }
 .markdown-body .jb-error { color: var(--bad); text-decoration: underline wavy color-mix(in srgb, var(--bad) 60%, transparent); }
 .markdown-body .jb-error.jb-leftout { opacity: 0.6; font-size: 0.7em; vertical-align: super; text-decoration: line-through; }
 .markdown-body .jb-errorblock { margin: 0 0 1em; padding: 0.4em 0.7em; font: 13px/1.45 var(--sans); text-decoration: none; border: 1px solid var(--bad); border-left-width: 4px; border-radius: 3px; background: color-mix(in srgb, var(--bad) 7%, var(--plate)); }
+
+/* ---- a slide, as beamer's default theme sets it ---------------------------
+ *
+ * (after the rules above, which a document shares: these are the slides' own)
+ */
+.markdown-body .jb-frame .jb-alert { color: var(--jb-alert); }
+.markdown-body .jb-frame .jb-structure { color: var(--jb-structure); }
+/* the template's \hlbl and kin, in the colours it names (xcolor's, with dvipsnames) */
+.markdown-body .jb-frame .jb-hl.jb-c-blue { color: #0000ff; }
+.markdown-body .jb-frame .jb-hl.jb-c-green { color: #40bf00; }
+.markdown-body .jb-frame .jb-hl.jb-c-darkgreen { color: #1ae600; }
+.markdown-body .jb-frame .jb-hl.jb-c-red { color: #ff0000; }
+.markdown-body .jb-frame .jb-hl.jb-c-orange { color: #ff6321; }
+.markdown-body .jb-frame .jb-hl.jb-c-grey { color: #808080; }
+.markdown-body .jb-frame .jb-hl.jb-c-violet { color: #b30059; }
+.markdown-body .jb-frame a:any-link { color: #0000ff; text-decoration: underline; text-underline-offset: 0.15em; text-decoration-thickness: max(1px, 0.04em); }
+/* the title page: the title (\Large) and subtitle in the structure colour, then the authors,
+   the institute (\scriptsize) and the date, each in a box with 8 pt around it, the whole in
+   the middle of the slide */
+.markdown-body .jb-titlepage > .jb-framebody { align-items: center; text-align: center; gap: 0; padding-block: calc(3.2 * var(--jb-u)) calc(6.4 * var(--jb-u)); }
+.markdown-body .jb-titlepage > .jb-framebody::before { flex: 1 1 0; }
+.markdown-body .jb-titlepage > .jb-framebody::after { flex: 1 1 0; }
+.markdown-body .jb-titlepage :is(.jb-titlebox, .jb-author, .jb-institute, .jb-date) { padding: calc(8 * var(--jb-p)); border-radius: 0; line-height: 1; }
+.markdown-body .jb-titlepage .jb-titlebox { margin-bottom: calc(var(--jb-pt) * var(--jb-p)); }
+.markdown-body .jb-titlepage .jb-title { font-size: calc(var(--jb-Large) * var(--jb-p)); line-height: 1.1; color: var(--jb-structure); }
+.markdown-body .jb-titlepage .jb-subtitle { margin-top: 0.4em; color: var(--jb-structure); }
+.markdown-body .jb-titlepage .jb-author span + span::before { content: '\2003\2002'; }
+.markdown-body .jb-titlepage .jb-institute { margin-top: calc(-2.4 * var(--jb-p)); font-size: calc(var(--jb-script) * var(--jb-p)); }
+.markdown-body .jb-titlepage .jb-date { font-size: 1em; }
+/* a section's (part's, subsection's) slide: its name, \Large, in the structure colour */
+.markdown-body .jb-sectionpage > .jb-framebody { align-items: center; text-align: center; padding-bottom: calc(4.75 * var(--jb-u)); }
+.markdown-body .jb-frame .jb-sectiontitle {
+  padding: calc(12 * var(--jb-p)); border-radius: 0; background: none;
+  font-size: calc(var(--jb-Large) * var(--jb-p)); line-height: 1; color: var(--jb-structure);
+}
+.markdown-body .jb-subsectionpage .jb-sectiontitle { padding: calc(8 * var(--jb-p)); font-size: calc(var(--jb-large) * var(--jb-p)); }
+.markdown-body .jb-partpage .jb-sectiontitle { padding: calc(16 * var(--jb-p)); font-size: calc(var(--jb-Large) * 1.2 * var(--jb-p)); }
+.markdown-body .jb-frame .jb-partname { margin-bottom: 0.5em; font-size: calc(var(--jb-Large) * var(--jb-p)); color: var(--jb-structure); }
+.markdown-body .jb-frame ol.jb-toc { padding-left: calc(1.39 * var(--jb-pt) * var(--jb-p)); color: var(--jb-structure); }
+.markdown-body .jb-frame .jb-toc li.jb-sub { margin-left: 1.5em; font-size: calc(var(--jb-small) * var(--jb-p)); counter-increment: list-item 0; }
+.markdown-body .jb-frame .jb-toc li.jb-sub::before { content: none; }
+/* blocks: the title (\large) in the structure colour (an alert block's in the alert colour,
+   an example block's in green), the body as text; set apart by about 8 pt */
+.markdown-body .jb-frame .jb-block { margin-bottom: 0; border-radius: 0; overflow: visible; background: none; }
+.markdown-body .jb-frame .jb-blocktitle { padding: 0; font-size: calc(var(--jb-large) * var(--jb-p)); line-height: calc(var(--jb-bs) / var(--jb-pt) * 0.96); font-weight: 400; color: var(--jb-structure); background: none; }
+.markdown-body .jb-frame .jb-blockbody { padding: 0; }
+.markdown-body .jb-frame .jb-alertblock > .jb-blocktitle { color: var(--jb-alert); }
+.markdown-body .jb-frame .jb-exampleblock > .jb-blocktitle { color: var(--jb-example); }
+/* theorems: a block whose body is slanted, its title a little apart from it; a proof's title
+   upright, and its square at the right, on a line of its own */
+.markdown-body .jb-frame .jb-theorem > .jb-blocktitle { margin-bottom: calc(2.8 * var(--jb-p)); }
+.markdown-body .jb-frame .jb-theorem:not(.jb-thm-proof, .jb-thm-upright) > .jb-blockbody { font-style: italic; }
+.markdown-body .jb-frame .jb-thm-proof > .jb-blocktitle { margin-bottom: 0; font-style: normal; }
+.markdown-body .jb-frame .jb-thm-proof > .jb-blockbody { padding: 0; }
+.markdown-body .jb-frame .jb-qed { float: none; display: block; text-align: right; font-size: 0; }
+.markdown-body .jb-frame .jb-qed::after {
+  content: ''; display: inline-block; width: calc(6.8 * var(--jb-p)); height: calc(6.8 * var(--jb-p));
+  border: max(1px, calc(0.4 * var(--jb-p))) solid var(--jb-structure); box-sizing: border-box;
+  margin-top: calc(3 * var(--jb-p));
+}
+/* columns: across the slide's whole width, each as wide as it says (of \textwidth), the room
+   left over shared out evenly before, between and after them */
+.markdown-body .jb-frame .jb-columns { gap: 0; justify-content: space-evenly; }
+.markdown-body .jb-framebody > .jb-columns { margin-inline: calc(-1 * var(--jb-ml)); }
+/* figures: centred, the caption \small, "Figure:" in the structure colour */
+.markdown-body .jb-frame .jb-figure { text-align: center; padding-bottom: calc(11 * var(--jb-p)); }
+.markdown-body .jb-frame .jb-figure img { display: block; margin: 0 auto; }
+.markdown-body .jb-frame .jb-figure figcaption { margin-top: calc(12 * var(--jb-p)); font-size: calc(var(--jb-small) * var(--jb-p)); line-height: 1.2; }
+.markdown-body .jb-frame .jb-figlabel { color: var(--jb-structure); }
+/* a pipe table: booktabs' rules (0.08 em, and 0.05 em under the header) and spacing */
+.markdown-body .jb-frame table.jb-pipe {
+  margin-inline: auto; font-size: 1em; line-height: inherit;
+  border-top: max(1px, 0.08em) solid var(--jb-text); border-bottom: max(1px, 0.08em) solid var(--jb-text);
+}
+.markdown-body .jb-frame table.jb-pipe tr > :is(th, td) { padding: 0 calc(6 * var(--jb-p)); }
+.markdown-body .jb-frame .jb-pipe thead tr { border-bottom: max(1px, 0.05em) solid var(--jb-text); }
+.markdown-body .jb-frame .jb-pipe tr:first-child > * { padding-top: 0.65ex; }
+.markdown-body .jb-frame .jb-pipe thead tr > * { padding-bottom: 0.4ex; }
+.markdown-body .jb-frame .jb-pipe tbody tr:first-child > * { padding-top: 0.65ex; }
+.markdown-body .jb-frame .jb-pipe tr:last-child > * { padding-bottom: 0.4ex; }
+/* maths as beamer's default font theme sets it: the text's size, its letters (a single one
+   slanted, jimbeamer.js marks it), digits and words in the text's sans serif; the rest (Greek,
+   operators, symbols) and the layout Latin Modern Math's */
+.markdown-body .jb-frame math { font-size: 1em; }
+.markdown-body .jb-frame math :is(mi, mn) { font-family: 'JB Latin Modern Sans', 'Latin Modern Math', math; }
+.markdown-body .jb-frame math mi.jb-v { text-transform: none; font-style: italic; }
+.markdown-body .jb-frame math :is(.tex-aligned, .tex-gathered) > mtr > mtd { padding-block: 0.3em; }
+/* footnotes: at the foot of the slide, \footnotesize, under a rule 0.4 of the text's width */
+.markdown-body .jb-frame .jb-fnref { font-size: calc(var(--jb-script) * var(--jb-p)); }
+.markdown-body .jb-frame .jb-fnref a { color: inherit; text-decoration: none; }
+.markdown-body .jb-frame .jb-footnotes {
+  padding: 0 var(--jb-ml) calc(0.46 * var(--jb-u));
+  font-size: calc(var(--jb-fn) * var(--jb-p)); line-height: 1.222;
+}
+.markdown-body .jb-frame .jb-footnotes::before {
+  width: 40%; margin: calc(1.33 * var(--jb-u)) 0 calc(0.64 * var(--jb-u));
+  border-top: max(1px, calc(0.4 * var(--jb-p))) solid var(--jb-text);
+}
+.markdown-body .jb-frame .jb-fn { margin: 0; padding-left: calc(5.55 * var(--jb-u)); text-indent: calc(-1 * var(--jb-u)); }
+.markdown-body .jb-frame .jb-fn > .jb-fnmark { font-size: 0.66em; vertical-align: 0.6em; line-height: 0; margin-right: -0.25em; }
+
+/* ---- beamer's themes ------------------------------------------------------
+ *
+ * The ones jimbeamer's decks name (jimbeamer.js: jb-theme-<name>, and jb-bar for those whose
+ * frame title sits in a bar), as far as a stylesheet can follow them. Madrid, Warsaw (and the
+ * rest of the whale and orchid colour themes' family) and metropolis are measured against the
+ * PDF; the others take the nearest of these. The infolines outer theme (Madrid and its kind)
+ * puts the text 1 em from the slide's edges; its footline is author (institute) | title |
+ * date and number, on three shades of the structure colour. The split and shadow outer
+ * themes (Warsaw and its kind) set the sections in a headline above the frame title, and
+ * author | title in the footline.
+ */
+.jb-deck.jb-theme-madrid, .jb-deck.jb-theme-annarbor, .jb-deck.jb-theme-cambridgeus, .jb-deck.jb-theme-boadilla, .jb-deck.jb-theme-eastlansing {
+  --jb-ml: calc(var(--jb-pt) * var(--jb-p));
+}
+/* a frame title in a bar of the structure colour, white */
+.markdown-body .jb-bar .jb-frametitle {
+  min-height: calc(9.8 * var(--jb-u)); box-sizing: border-box;
+  padding: calc(2.46 * var(--jb-u)) calc(3 * var(--jb-u)) calc(1.27 * var(--jb-u));
+  margin-bottom: calc(3.55 * var(--jb-u)); background: var(--jb-structure); color: #fff;
+}
+/* blocks and theorems: the title white on a darker structure colour, the body on a tint of it,
+   in a box a little wider than the text, rounded, with a shadow */
+.markdown-body .jb-bar .jb-frame .jb-block {
+  --jb-bt: #262686; --jb-bb: #e9e9f3;
+  margin-inline: calc(-4 * var(--jb-p)); border-radius: calc(1.6 * var(--jb-u)); overflow: hidden;
+  background: var(--jb-bb); box-shadow: calc(0.6 * var(--jb-u)) calc(0.6 * var(--jb-u)) calc(0.8 * var(--jb-u)) rgba(0, 0, 0, 0.3);
+}
+.markdown-body .jb-bar .jb-frame .jb-alertblock { --jb-bt: #bf0000; --jb-bb: #f9e5e5; }
+.markdown-body .jb-bar .jb-frame .jb-exampleblock { --jb-bt: #006000; --jb-bb: #e5efe5; }
+.markdown-body .jb-bar .jb-frame .jb-block > .jb-blocktitle { margin: 0; padding: calc(0.6 * var(--jb-u)) calc(4 * var(--jb-p)) calc(0.5 * var(--jb-u)); color: #fff; background: var(--jb-bt); }
+.markdown-body .jb-bar .jb-frame .jb-block > .jb-blockbody { padding: calc(0.6 * var(--jb-u)) calc(4 * var(--jb-p)) calc(0.9 * var(--jb-u)); }
+.markdown-body .jb-bar .jb-frame .jb-thm-proof { background: none; box-shadow: none; border-radius: 0; overflow: visible; margin-inline: 0; }
+.markdown-body .jb-bar .jb-frame .jb-thm-proof > .jb-blocktitle { padding: 0; color: var(--jb-structure); background: none; }
+.markdown-body .jb-bar .jb-frame .jb-thm-proof > .jb-blockbody { padding: 0; }
+.markdown-body .jb-bar .jb-frame .jb-block, .markdown-body .jb-bar .jb-frame .jb-block + * { margin-top: calc(3.4 * var(--jb-u)); }
+.markdown-body .jb-bar .jb-framebody > .jb-block:last-child { margin-bottom: calc(5 * var(--jb-u)); }
+/* the title page's title and the sections' names in a box of the structure colour, white */
+.markdown-body .jb-bar .jb-titlepage .jb-titlebox {
+  align-self: stretch; margin-inline: calc(var(--jb-ml) * -1 + 2.4 * var(--jb-u)); padding: calc(3.7 * var(--jb-u)) calc(8 * var(--jb-p));
+  border-radius: calc(1.6 * var(--jb-u)); background: var(--jb-structure);
+  box-shadow: calc(0.6 * var(--jb-u)) calc(0.6 * var(--jb-u)) calc(0.8 * var(--jb-u)) rgba(0, 0, 0, 0.3);
+}
+.markdown-body .jb-bar .jb-titlepage :is(.jb-title, .jb-subtitle) { color: #fff; }
+.markdown-body .jb-bar .jb-frame .jb-sectiontitle { align-self: stretch; padding-block: calc(3.6 * var(--jb-u)); color: #fff; background: var(--jb-structure); }
+/* infolines: three boxes, \tiny, white on three shades of the structure colour */
+.markdown-body .jb-footline.jb-infolines {
+  display: flex; margin-top: auto; padding: 0; height: calc(3 * var(--jb-u));
+  font-size: calc(var(--jb-pt) * 0.55 * var(--jb-p)); line-height: calc(3 * var(--jb-u)); color: #fff;
+}
+.markdown-body .jb-infolines > span { flex: 1 1 0; min-width: 0; padding: 0 0.5em; overflow: hidden; white-space: nowrap; text-align: center; color: #fff; background: #191959; }
+.markdown-body .jb-infolines > span + span { border: 0; background: #262686; }
+.markdown-body .jb-infolines > span:last-child { position: relative; background: var(--jb-structure); }
+.markdown-body .jb-infolines .jb-inst { margin-left: 0.6em; }
+.markdown-body .jb-infolines .jb-num { position: absolute; right: 1.2em; margin: 0; }
+/* split (and shadow): the sections above, author | title below, on black and the structure
+   colour; shadow (Warsaw) shades the frame title from the structure colour to black */
+.markdown-body .jb-headline, .markdown-body .jb-footline.jb-split {
+  display: flex; flex: none; height: calc(3.8 * var(--jb-u)); padding: 0;
+  font-size: calc(var(--jb-pt) * 0.55 * var(--jb-p)); line-height: calc(3.8 * var(--jb-u));
+}
+.markdown-body .jb-footline.jb-split { height: calc(3.4 * var(--jb-u)); line-height: calc(3.4 * var(--jb-u)); margin-top: auto; }
+.markdown-body :is(.jb-headline, .jb-split) > span { flex: 1 1 0; min-width: 0; padding: 0 calc(3 * var(--jb-u)); overflow: hidden; white-space: nowrap; color: #fff; background: #000; }
+.markdown-body :is(.jb-headline, .jb-split) > span:first-child { text-align: right; }
+.markdown-body :is(.jb-headline, .jb-split) > span + span { background: var(--jb-structure); }
+.markdown-body .jb-headline > span > span { margin-left: 0.8em; color: rgba(255, 255, 255, 0.5); }
+.markdown-body .jb-headline > span > span.jb-current { color: #fff; }
+.markdown-body .jb-headline + .jb-frametitle { margin-bottom: calc(2 * var(--jb-u)); }
+.markdown-body :is(.jb-theme-warsaw, .jb-theme-shadow) .jb-frametitle {
+  min-height: calc(8.2 * var(--jb-u)); padding: calc(0.9 * var(--jb-u)) calc(4.6 * var(--jb-u)) calc(0.5 * var(--jb-u));
+  background: linear-gradient(to right, var(--jb-structure), #000);
+  box-shadow: 0 calc(0.6 * var(--jb-u)) calc(0.8 * var(--jb-u)) rgba(0, 0, 0, 0.25);
+}
+.markdown-body .jb-theme-warsaw .jb-titlepage .jb-titlebox { margin-inline: calc(-1.4 * var(--jb-u)); }
+.markdown-body .jb-titlepage > .jb-headline + .jb-framebody { padding-top: calc(5.6 * var(--jb-u)); }
+/* metropolis: dark teal on a paler page; a frame title bold in a dark bar, white; the frame's
+   number at the bottom right; the title page set left, under a rule; blocks plain, their
+   titles bold; a little more between the lines */
+.jb-deck.jb-theme-metropolis {
+  --jb-structure: #23373b; --jb-alert: #eb811b; --jb-example: #14b03d; --jb-text: #23373b;
+}
+.markdown-body .jb-theme-metropolis .jb-frame { background: #fafafa; line-height: calc(var(--jb-bs) * 1.15 / var(--jb-pt)); }
+.markdown-body .jb-theme-metropolis .jb-frametitle {
+  min-height: calc(10.4 * var(--jb-u)); padding: calc(3 * var(--jb-u)) calc(3.6 * var(--jb-u)) calc(2 * var(--jb-u)); margin-bottom: calc(3.6 * var(--jb-u));
+  font-size: calc(var(--jb-large) * var(--jb-p)); font-weight: 700; line-height: 1.2;
+}
+.markdown-body .jb-theme-metropolis .jb-footline { display: flex; padding: 0 calc(2.7 * var(--jb-u)) calc(3.2 * var(--jb-u)); font-size: calc(var(--jb-script) * var(--jb-p)); line-height: 1; color: var(--jb-structure); }
+.markdown-body .jb-theme-metropolis .jb-footline .jb-num { margin: 0; }
+.markdown-body .jb-theme-metropolis .jb-frame .jb-block { margin-inline: 0; border-radius: 0; background: none; box-shadow: none; }
+.markdown-body .jb-theme-metropolis .jb-frame .jb-block > .jb-blocktitle { padding: 0; font-size: 1em; font-weight: 700; color: var(--jb-structure); background: none; }
+.markdown-body .jb-theme-metropolis .jb-frame .jb-alertblock > .jb-blocktitle { color: var(--jb-alert); }
+.markdown-body .jb-theme-metropolis .jb-frame .jb-exampleblock > .jb-blocktitle { color: var(--jb-example); }
+.markdown-body .jb-theme-metropolis .jb-frame .jb-block > .jb-blockbody { padding: 0; }
+.markdown-body .jb-theme-metropolis .jb-frame .jb-block > .jb-blocktitle, .markdown-body .jb-theme-metropolis .jb-frame .jb-theorem > .jb-blocktitle { margin-bottom: 0; line-height: 1; }
+.markdown-body .jb-theme-metropolis .jb-frame .jb-block, .markdown-body .jb-theme-metropolis .jb-frame .jb-block + * { margin-top: calc(7 * var(--jb-p)); }
+.markdown-body .jb-theme-metropolis .jb-titlepage > .jb-framebody { align-items: flex-start; text-align: left; padding-inline: var(--jb-ml); }
+.markdown-body .jb-theme-metropolis .jb-titlepage .jb-titlebox {
+  align-self: stretch; margin: 0 0 calc(9 * var(--jb-u)); padding: 0 0 calc(9 * var(--jb-u));
+  border-radius: 0; background: none; box-shadow: none; border-bottom: max(1px, calc(0.4 * var(--jb-p))) solid #a5aaab;
+}
+.markdown-body .jb-theme-metropolis .jb-titlepage .jb-title { font-weight: 700; color: var(--jb-structure); }
+.markdown-body .jb-theme-metropolis .jb-titlepage .jb-subtitle { color: var(--jb-structure); }
+.markdown-body .jb-theme-metropolis .jb-titlepage :is(.jb-author, .jb-institute, .jb-date) { padding: 0 0 calc(2 * var(--jb-u)); margin: 0; }
+.markdown-body .jb-theme-metropolis .jb-titlepage :is(.jb-author, .jb-date) { font-size: calc(var(--jb-small) * var(--jb-p)); }
+.markdown-body .jb-theme-metropolis .jb-titlepage .jb-institute { order: 1; margin-top: calc(1.5 * var(--jb-u)); }
+.markdown-body .jb-theme-metropolis .jb-titlepage > .jb-framebody { padding-top: calc(12.8 * var(--jb-u)); }
+.markdown-body .jb-theme-metropolis .jb-titlepage > .jb-framebody::after { order: 2; }
+.markdown-body .jb-theme-metropolis .jb-frame :is(ul, ol) + :is(ul, ol) { margin-top: calc(11 * var(--jb-p)); }
+.markdown-body .jb-theme-metropolis .jb-sectionpage > .jb-framebody { padding-block: 0; }
+.markdown-body .jb-theme-metropolis .jb-sectionpage > .jb-framebody::after { flex: 2 1 0; }
+.markdown-body .jb-theme-metropolis .jb-frame li li { line-height: 1.38; }
+.markdown-body .jb-theme-metropolis .jb-frame li li li { line-height: 1.4; }
+.markdown-body .jb-theme-metropolis .jb-frame .jb-sectiontitle { align-self: auto; padding: 0; font-weight: 700; color: var(--jb-structure); background: none; }
+.markdown-body .jb-theme-metropolis .jb-titlepage .jb-author span + span::before { content: ', '; }
 
 /* ---- a jimbeamer document (documentclass: article) ------------------------
  *

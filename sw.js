@@ -72,6 +72,10 @@ const SHELL = [
   'src/texmacros.js',
   'src/localfile.js',
   'src/fonts/latinmodern-math.woff2',
+  'src/fonts/lmsans10-regular.woff2',
+  'src/fonts/lmsans10-bold.woff2',
+  'src/fonts/lmsans10-oblique.woff2',
+  'src/fonts/lmmono10-regular.woff2',
   'icons/icon.svg',
   'icons/icon-192.png',
 ];

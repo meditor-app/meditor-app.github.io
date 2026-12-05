@@ -16,8 +16,9 @@
 // - the deck's metadata block (`---` … `---` on line 1): title, subtitle, author(s),
 //   institute, date make the title slide (unless `titlepage: false`), `toc: true` an outline
 //   slide, `aspectratio` (169 or 16:9, 1610, 149, 141, 54, 43, 32, 2013) and `fontsize` the
-//   slides' shape and type, `theme` whether frame titles sit in a bar (and, for Madrid and its
-//   kind, a footline), `highlight`, `highlight-plus` and `highlight-minus` the macros
+//   slides' shape and type, `theme` the look (jb-theme-<name>: whether frame titles sit in a
+//   bar; for Madrid and its kind, an author | title | date footline and narrower margins; for
+//   Warsaw and its kind, the sections above and author | title below), `highlight`, `highlight-plus` and `highlight-minus` the macros
 //   `==x==`, `=+=x==` and `=-=x==` stand for, level by level (`===x==`, `=++=x==`: the second,
 //   bold), `smart` the quotes, `section-titles` the separator slides, `lang` the language
 //   (hyphenation, and babel's words: "Figure", "Part"); any key is a variable for `@if` /
@@ -166,9 +167,16 @@ for (const [k, v] of [['ngerman', ['naustrian', 'nswissgerman', 'german']], ['en
   for (const n of v) WORDS[n] = WORDS[k];
 }
 const FONT_SIZES = new Set([8, 9, 10, 11, 12, 14, 17, 20]);
-// Themes whose frame title sits in a coloured bar, and those with an author | title | date footline.
+// Themes whose frame title sits in a coloured bar, those with an author (institute) | title |
+// date and number footline, those (beamer's split and shadow outer themes) with the sections
+// above the frame title and author | title below, and those (the infolines outer theme's)
+// whose text comes 1 em from the slide's edges rather than 1 cm.
 const BAR_THEMES = new Set('madrid annarbor cambridgeus berlin warsaw copenhagen frankfurt darmstadt singapore boadilla berkeley antibes paloalto goettingen marburg hannover ilmenau dresden szeged luebeck malmoe montpellier rochester bergen pittsburgh metropolis'.split(' '));
 const INFOLINE_THEMES = new Set('madrid annarbor cambridgeus boadilla berlin szeged'.split(' '));
+const SPLIT_THEMES = new Set('warsaw copenhagen luebeck malmoe'.split(' '));
+const NARROW_MARGIN_THEMES = new Set('madrid annarbor cambridgeus boadilla eastlansing'.split(' '));
+// the type's size in pt (LaTeX's \normalsize) at each `fontsize`
+const NORMALSIZE = { 8: 8, 9: 9, 10: 10, 11: 10.95, 12: 12, 14: 14.4, 17: 17.28, 20: 20.74 };
 
 // ---------------------------------------------------------------- small helpers
 
@@ -774,8 +782,9 @@ export function renderDeck(source, opts = {}) {
   const pt = fontSize(meta);
   const theme = scalar(meta.theme).trim().toLowerCase();
   // the text area: the slide less its margins (and, upright, a frame title and footline)
+  const margin = NARROW_MARGIN_THEMES.has(theme) ? (NORMALSIZE[pt] || 10.95) * 0.3515 : 10;
   const ctx = makeContext(meta, opts, scan, {
-    width: w, paperW: w, paperH: h, textW: 100 * (w - 20) / w, textH: 100 * (h - 26) / w,
+    width: w, paperW: w, paperH: h, textW: 100 * (w - 2 * margin) / w, textH: 100 * (h - 26) / w,
   });
   const slides = splitDeck(lines, start, slideLevel, scan.skip);
   lines = null;
@@ -785,16 +794,29 @@ export function renderDeck(source, opts = {}) {
   const shortTitle = meta['short-title'] ?? meta.title;
   const shortAuthor = meta['short-author'] ?? meta.author;
   const shortDate = meta['short-date'] ?? meta.date;
+  const shortInst = metaInline(meta['short-institute'] ?? meta.institute, ctx);
+  // (TOTAL: the number of slides, once it is known)
+  const TOTAL = '\uE005';
   const footline = INFOLINE_THEMES.has(theme)
-    ? (k) => `<div class="jb-footline jb-infolines"><span>${metaInline(shortAuthor, ctx)}</span><span>${metaInline(shortTitle, ctx)}</span><span>${metaInline(shortDate, ctx)}<span class="jb-num">${k}</span></span></div>`
-    : (k) => `<div class="jb-footline"><span class="jb-num">${k}</span></div>`;
+    ? (k) => `<div class="jb-footline jb-infolines"><span>${metaInline(shortAuthor, ctx)}${shortInst ? `<span class="jb-inst">(${shortInst})</span>` : ''}</span><span>${metaInline(shortTitle, ctx)}</span><span>${metaInline(shortDate, ctx)}<span class="jb-num">${k} / ${TOTAL}</span></span></div>`
+    : SPLIT_THEMES.has(theme)
+      ? () => `<div class="jb-footline jb-split"><span>${metaInline(shortAuthor, ctx)}</span><span>${metaInline(shortTitle, ctx)}</span></div>`
+      : (k) => `<div class="jb-footline"><span class="jb-num">${k}</span></div>`;
+  // the split themes' headline: every section's name, the current one's brighter, and the
+  // current section's subsections
+  const sections = slides.filter((s) => s.kind === 'section');
+  let curSection = null;
+  let subsections = [];
+  const headline = !SPLIT_THEMES.has(theme) ? () => ''
+    : () => `<div class="jb-headline"><span>${sections.map((s) => `<span${s === curSection ? ' class="jb-current"' : ''}>${titleMd(s.title, ctx)}</span>`).join('')}</span>`
+      + `<span>${subsections.map((s, i) => `<span${i === subsections.length - 1 ? ' class="jb-current"' : ''}>${titleMd(s.title, ctx)}</span>`).join('')}</span></div>`;
 
   if (asBool(meta.titlepage, !!meta.title)) {
     num++;
     const authors = Array.isArray(meta.author) ? meta.author : meta.author == null ? [] : [meta.author];
     const insts = Array.isArray(meta.institute) ? meta.institute : meta.institute == null ? [] : [meta.institute];
     const row = (cls, html) => (html ? `<div class="${cls}">${html}</div>` : '');
-    parts.push(`<section class="jb-frame jb-titlepage" data-line="0"><div class="jb-framebody">`
+    parts.push(`<section class="jb-frame jb-titlepage" data-line="0">${headline()}<div class="jb-framebody">`
       + `<div class="jb-titlebox">${row('jb-title', metaInline(meta.title, ctx))}${row('jb-subtitle', metaInline(meta.subtitle, ctx))}</div>`
       + row('jb-author', authors.map((a) => `<span>${metaInline(a, ctx)}</span>`).join(''))
       + row('jb-institute', insts.map((a) => `<span>${metaInline(a, ctx)}</span>`).join(''))
@@ -808,7 +830,7 @@ export function renderDeck(source, opts = {}) {
       if (s.kind === 'section') items.push(`<li>${titleMd(s.title, ctx)}</li>`);
       else if (s.kind === 'subsection') items.push(`<li class="jb-sub">${titleMd(s.title, ctx)}</li>`);
     }
-    parts.push(`<section class="jb-frame" data-line="0"><div class="jb-frametitle">${inlineMd(scalar(meta['toc-title']) || 'Outline', ctx)}</div>`
+    parts.push(`<section class="jb-frame" data-line="0">${headline()}<div class="jb-frametitle">${inlineMd(scalar(meta['toc-title']) || 'Outline', ctx)}</div>`
       + `<div class="jb-framebody"><ol class="jb-toc">${items.join('')}</ol></div>${footline(num)}</section>`);
   }
   const sectionPages = asBool(meta['section-titles'], true);
@@ -816,20 +838,27 @@ export function renderDeck(source, opts = {}) {
   for (const s of slides) {
     if (s.kind !== 'frame') {
       if (s.kind === 'part') partNo++;
+      if (s.kind === 'section') { curSection = s; subsections = []; }
+      if (s.kind === 'subsection') subsections.push(s);
       const label = s.kind === 'part' ? `<div class="jb-partname">${escapeHtml(ctx.words.part)} ${roman(partNo).toUpperCase()}</div>` : '';
       if (!sectionPages) {
         parts.push(`<div class="jb-sectionmark" data-line="${s.n}">${escapeHtml(s.kind)}: ${titleMd(s.title, ctx)}</div>`);
         continue;
       }
-      num++;
-      parts.push(`<section class="jb-frame jb-sectionpage${s.kind === 'section' ? '' : ` jb-${s.kind}page`}" data-line="${s.n}"><div class="jb-framebody">`
-        + `${label}<div class="jb-sectiontitle">${titleMd(s.title, ctx)}</div></div>${footline(num)}</section>`);
+      // (as jimbeamer hooks it on: \frame[plain,noframenumbering]{\sectionpage}, no headline,
+      // footline or number)
+      parts.push(`<section class="jb-frame jb-sectionpage jb-plain${s.kind === 'section' ? '' : ` jb-${s.kind}page`}" data-line="${s.n}"><div class="jb-framebody">`
+        + `${label}<div class="jb-sectiontitle">${titleMd(s.title, ctx)}</div></div></section>`);
       continue;
     }
-    parts.push(renderFrame(s, ctx, () => ++num, footline));
+    parts.push(renderFrame(s, ctx, () => ++num, footline, headline));
   }
-  const cls = `jb-deck jb-ar-${ratio} jb-fs-${FONT_SIZES.has(pt) ? pt : 11}${BAR_THEMES.has(theme) ? ' jb-bar' : ''}`;
-  return `<div class="${cls}"${langAttr(meta)} data-jb-ratio="${(w / h).toFixed(4)}">\n${parts.join('\n')}\n</div>`;
+  const slug = theme.replace(/[^a-z0-9]/g, '') || 'default';
+  const cls = `jb-deck jb-ar-${ratio} jb-fs-${FONT_SIZES.has(pt) ? pt : 11}${BAR_THEMES.has(theme) ? ' jb-bar' : ''} jb-theme-${slug}`;
+  // beamer sets a formula's letters in the text's sans serif, slanted: a single Latin letter
+  // (which MathML would turn into a maths italic) marked so that app.css can
+  const html = parts.join('\n').replace(/<mi>([A-Za-z])<\/mi>/g, '<mi class="jb-v">$1</mi>').replaceAll(TOTAL, num);
+  return `<div class="${cls}"${langAttr(meta)} data-jb-ratio="${(w / h).toFixed(4)}">\n${html}\n</div>`;
 }
 
 /** The type's size in pt that `fontsize` or `classoption` asks for (NaN: none). */
@@ -915,7 +944,7 @@ function titleMd(text, ctx) {
   }
 }
 
-function renderFrame(s, ctx, next, footline) {
+function renderFrame(s, ctx, next, footline, headline = () => '') {
   const m = s.meta || {};
   let keep = true;
   let why = '';
@@ -944,7 +973,7 @@ function renderFrame(s, ctx, next, footline) {
   const notes = footnotes(ctx, 'div');
   if (!keep) ctx.noteCount = count;
   return `<section class="jb-frame${plain ? ' jb-plain' : ''}${align}${keep ? '' : ' jb-excluded'}" data-line="${s.n}"${id}>`
-    + `${tag}${title}<div class="jb-framebody">${body}</div>${notes}${plain || !keep ? '' : footline(k)}</section>`;
+    + `${tag}${plain ? '' : headline()}${title}<div class="jb-framebody">${body}</div>${notes}${plain || !keep ? '' : footline(k)}</section>`;
 }
 
 /**
@@ -1568,6 +1597,16 @@ function markerValue(body, counter) {
 function listMarker(line, ctx) {
   const m = line.match(LIST_MARK);
   if (!m) {
+    // a Markdown `1.` / `1)` list: one of jimbeamer's before it (as Markdown has it, the same
+    // marker) is another list
+    const md = line.match(/^([ \t]*)\d{1,9}([.)])[ \t]/);
+    if (md) {
+      const ind = md[1].length;
+      for (const k of ctx.lists.keys()) if (k > ind) ctx.lists.delete(k);
+      const open = ctx.lists.get(ind);
+      ctx.lists.set(ind, { delim: md[2], counter: '1', md: true });
+      return { line, split: open && !open.md && mdDelim(open.delim) === md[2] ? md[1] : undefined };
+    }
     // anything but a continuation ends the lists it is not indented into
     if (line.trim()) {
       const ind = line.match(/^[ \t]*/)[0].length;
@@ -1580,13 +1619,13 @@ function listMarker(line, ctx) {
   const body = m[3] ?? m[4];
   const delim = m[2][0] === '(' ? '(' : ')';
   const open = ctx.lists.get(ind);
-  let counter = open && open.delim === delim && markerValue(body, open.counter) !== null ? open.counter : null;
+  let counter = open && !open.md && open.delim === delim && markerValue(body, open.counter) !== null ? open.counter : null;
   let split;
   if (!counter) {
     if (/^\d+$/.test(body)) counter = '1';
     else if ((body.length > 1 || body.toLowerCase() === 'i') && ROMAN.test(body)) counter = body === body.toLowerCase() ? 'i' : 'I';
     else counter = body === body.toLowerCase() ? 'a' : 'A';
-    if (open && open.delim === delim) split = m[1];
+    if (open && (open.md ? open.delim : mdDelim(open.delim)) === mdDelim(delim)) split = m[1];
     ctx.lists.set(ind, { delim, counter });
   }
   const value = markerValue(body, counter) ?? 1;
@@ -1598,6 +1637,9 @@ function listMarker(line, ctx) {
   // (a) and a) are lists of their own, as * and - are
   return { line: `${m[1]}${value}${delim === '(' ? '.' : ')'}${m[5]}${tok}${line.slice(m[0].length)}`, split };
 }
+
+/** The Markdown marker a jimbeamer one is written as: `(a)` as `1.`, `a)` as `1)`. */
+const mdDelim = (delim) => (delim === '(' ? '.' : ')');
 
 function romanValue(s) {
   const v = { i: 1, v: 5, x: 10, l: 50, c: 100, d: 500, m: 1000 };
@@ -2003,6 +2045,16 @@ function columnRatios(node) {
 }
 
 /**
+ * A column's width on a slide: a fraction of the text's width as one of the slide's (cqw), since
+ * beamer spreads columns across the whole slide, the room they leave shared out before, between
+ * and after them, and the row of them is as wide as the slide (app.css).
+ */
+function columnWidth(len, ctx) {
+  const pct = !ctx.doc && len.match(/^(\d*\.?\d+)%$/);
+  return pct ? `${round(+pct[1] * ctx.textW / 100)}cqw` : len;
+}
+
+/**
  * A friendly width (`@column 0.3`, `@column 30%`) as the fraction of the line it is, as a string
  * (jimbeamer's relative_length): null for anything else, such as `4cm`, a length already.
  */
@@ -2052,7 +2104,7 @@ function directive(node, name, args, overlay, at, ctx) {
     // line, `4cm` a length
     const w = args.match(/^\{([^{}]*)\}/);
     const friendly = !w && args && !/^[[{<]/.test(args) ? relativeLength(args) ?? args : '';
-    const len = node.ratio != null ? `${round(node.ratio * 100)}%` : cssLength(w ? w[1] : friendly, ctx);
+    const len = node.ratio != null ? `${round(node.ratio * 100)}%` : columnWidth(cssLength(w ? w[1] : friendly, ctx), ctx);
     return `<div class="jb-column"${len ? ` data-jb-width="${escapeHtml(len)}"` : ''}${at}>${flow(node.children)}</div>`;
   }
   if (BLOCKS.has(name) || THEOREMS.has(name)) {
@@ -2185,7 +2237,7 @@ function rawEnvironment(name, text, ctx) {
       if (!cols.length) return latexCode(text);
       return `<div class="jb-columns">${cols.map((c) => {
         const w = c.match(/^\s*\{([^{}]*)\}/);
-        const len = w ? cssLength(w[1], ctx) : '';
+        const len = w ? columnWidth(cssLength(w[1], ctx), ctx) : '';
         return `<div class="jb-column"${len ? ` data-jb-width="${escapeHtml(len)}"` : ''}>${latexBlock(w ? c.slice(w[0].length) : c, ctx)}</div>`;
       }).join('')}</div>`;
     }
