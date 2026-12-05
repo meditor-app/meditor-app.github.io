@@ -1019,8 +1019,8 @@ a.minor:hover { color: var(--accent); }
    by 3 pt, blocks by 8.7 pt: as a space above them and above what follows them (the frame's
    body is a flex box, where margins do not collapse) */
 .markdown-body .jb-frame :is(p, ul, ol, dl, pre, table, blockquote, figure) { margin: 0; }
-.markdown-body .jb-frame :is(ul, ol, dl, pre, blockquote, table, .jb-figure, .jb-math-display, .jb-columns, .jb-note, .jb-overlay, .jb-env, .jb-skipped),
-.markdown-body .jb-frame :is(ul, ol, dl, pre, blockquote, table, .jb-figure, .jb-math-display, .jb-columns, .jb-note, .jb-overlay, .jb-env, .jb-skipped) + * { margin-top: calc(3 * var(--jb-p)); }
+.markdown-body .jb-frame :is(ul, ol, dl, pre, blockquote, table, .jb-figure, .jb-math-display, .jb-columns, .jb-note, .jb-env, .jb-skipped),
+.markdown-body .jb-frame :is(ul, ol, dl, pre, blockquote, table, .jb-figure, .jb-math-display, .jb-columns, .jb-note, .jb-env, .jb-skipped) + * { margin-top: calc(3 * var(--jb-p)); }
 .markdown-body .jb-frame :is(ul, ol) + :is(ul, ol) { margin-top: calc(5.3 * var(--jb-p)); }
 .markdown-body .jb-frame li > :is(ul, ol):last-child { margin-bottom: calc(2.3 * var(--jb-p)); }
 .markdown-body .jb-frame .jb-block, .markdown-body .jb-frame .jb-block + * { margin-top: calc(8.7 * var(--jb-p)); }
@@ -1267,6 +1267,17 @@ a.minor:hover { color: var(--accent); }
  */
 .markdown-body .jb-frame .jb-alert { color: var(--jb-alert); }
 .markdown-body .jb-frame .jb-structure { color: var(--jb-structure); }
+/* overlays, all shown at once, laid out as the frame's last overlay is: their marks take no
+   room (a pause a dashed line between the lines, an @only's or @uncover's overlay a tag at the
+   right, and its extent a dashed line in the margin) */
+.markdown-body .jb-frame .jb-pause { position: relative; height: 0; margin: 0; overflow: visible; z-index: 1; }
+.markdown-body .jb-frame .jb-pause > span { background: var(--jb-bg); padding: 0 0.3em; line-height: 1; }
+.markdown-body .jb-frame .jb-overlay { position: relative; margin: 0; padding: 0; border: 0; }
+.markdown-body .jb-frame .jb-overlay::before { content: ''; position: absolute; top: 0; bottom: 0; left: calc(-2 * var(--jb-u)); border-left: 2px dashed var(--rule-soft); }
+.markdown-body .jb-frame .jb-overlay > .jb-tag:first-child { position: absolute; top: 0; right: 0; margin: 0; z-index: 1; }
+.markdown-body .jb-frame :is(ul, ol, dl, pre, blockquote, table, .jb-figure, .jb-math-display, .jb-columns, .jb-note, .jb-env, .jb-skipped) + .jb-overlay,
+.markdown-body .jb-frame .jb-overlay + * { margin-top: 0; }
+.markdown-body .jb-frame .jb-overlay + .jb-block { margin-top: calc(5 * var(--jb-p)); }
 /* the template's \hlbl and kin, in the colours it names (xcolor's, with dvipsnames) */
 .markdown-body .jb-frame .jb-hl.jb-c-blue { color: #0000ff; }
 .markdown-body .jb-frame .jb-hl.jb-c-green { color: #40bf00; }
