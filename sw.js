@@ -63,6 +63,8 @@ const SHELL = [
   'src/history.js',
   'src/transfer.js',
   'src/nav.js',
+  'src/tabs.js',
+  'src/undo.js',
   'src/linkassist.js',
   'src/jimbeamer.js',
   'src/quickopen.js',
