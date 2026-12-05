@@ -428,10 +428,10 @@ async function navigate(url) {
 }
 
 async function key(k, { ctrl = false } = {}) {
-  const map = { Enter: [13, 'Enter', '\r'], p: [80, 'KeyP', 'p'], s: [83, 'KeyS', 's'] };
+  const map = { Enter: [13, 'Enter', '\r'], p: [80, 'KeyP', 'p'], s: [83, 'KeyS', 's'], ArrowLeft: [37, 'ArrowLeft', ''], ArrowRight: [39, 'ArrowRight', ''] };
   const [code, phys, text] = map[k];
   const modifiers = ctrl ? 2 : 0;
-  await cdp.send('Input.dispatchKeyEvent', { type: ctrl ? 'rawKeyDown' : 'keyDown', key: k, code: phys, windowsVirtualKeyCode: code, modifiers, ...(ctrl ? {} : { text }) });
+  await cdp.send('Input.dispatchKeyEvent', { type: ctrl || !text ? 'rawKeyDown' : 'keyDown', key: k, code: phys, windowsVirtualKeyCode: code, modifiers, ...(ctrl || !text ? {} : { text }) });
   await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code: phys, windowsVirtualKeyCode: code, modifiers });
 }
 
@@ -770,6 +770,62 @@ async function main() {
     await evaluate(`document.getElementById('substitute').click()`);
     a = await attrs();
     assert(a[0] === null && a[1] === null, `on again, the attributes are ${a}`);
+  }, ['scratchpad']);
+
+  // 3d' --------------------------------------------------------------
+  await check('overlays: a deck shown all at once by default; stepped through, a frame shows one slide at a time, and keeps it while typing', async () => {
+    const deck = '# Steps\n\n- one\n  \\pausex\n- two\n\nSeen \\only<3>{at three} and \\alert<2>{hot}\n';
+    await typeInEditor(deck, { replace: true });
+    await waitFor('the deck', `document.querySelector('#preview .jb-frame .jb-pause-mark') && !document.getElementById('overlaysBox').hidden`);
+    const look = `(() => {
+      const p = document.getElementById('preview');
+      const vis = (el) => el && getComputedStyle(el).visibility !== 'hidden' && el.getClientRects().length > 0;
+      const two = [...p.querySelectorAll('.jb-frame li')].find((li) => li.textContent.includes('two'));
+      const alert = p.querySelector('.jb-frame [data-jb-mode="action"]');
+      return {
+        count: p.querySelector('.jb-stepper .jb-stepcount')?.textContent ?? null,
+        mark: vis(p.querySelector('.jb-pause-mark')),
+        two: vis(two),
+        three: vis(p.querySelector('[data-jb-mode="only"]')),
+        alerted: getComputedStyle(alert).color !== getComputedStyle(alert.parentElement).color,
+        classes: p.querySelectorAll('[class*="jb-step-"]').length,
+      };
+    })()`;
+    let s = await evaluate(look);
+    assert(s.count === null && s.mark && s.two && s.three && s.alerted && !s.classes, `all at once: ${JSON.stringify(s)}`);
+
+    // step through: the frame at its last slide
+    await evaluate(`(() => { const o = document.getElementById('overlays'); o.value = 'step'; o.dispatchEvent(new Event('change')); })()`);
+    await waitFor('the stepper at 3/3', `document.querySelector('#preview .jb-stepper .jb-stepcount')?.textContent === '3/3'`);
+    s = await evaluate(look);
+    assert(!s.mark && s.two && s.three && !s.alerted, `at 3/3: ${JSON.stringify(s)}`);
+    assert(await evaluate(`JSON.parse(localStorage.getItem('meditor:prefs')).overlays`) === 'step', 'the choice is not kept');
+    // back to the first slide: what follows the pause hidden in its room, \only<3> gone
+    await evaluate(`document.querySelector('#preview .jb-stepper button[data-step="-1"]').click()`);
+    await evaluate(`document.querySelector('#preview .jb-stepper button[data-step="-1"]').click()`);
+    s = await evaluate(look);
+    assert(s.count === '1/3' && !s.two && !s.three, `at 1/3: ${JSON.stringify(s)}`);
+    // typing renders the page again: the frame stays at its slide
+    await typeInEditor('More text.\n');
+    await waitFor('the new text', `document.querySelector('#preview .jb-frame')?.textContent.includes('More text.')`);
+    s = await evaluate(look);
+    assert(s.count === '1/3' && !s.two, `after typing: ${JSON.stringify(s)}`);
+    // the keys, with the preview focused
+    await evaluate(`document.getElementById('previewScroll').focus()`);
+    await key('ArrowRight');
+    s = await evaluate(look);
+    assert(s.count === '2/3' && s.two && !s.three && s.alerted, `at 2/3: ${JSON.stringify(s)}`);
+    await key('ArrowLeft');
+    assert((await evaluate(look)).count === '1/3', 'ArrowLeft did not step back');
+
+    // all at once again: as before
+    await evaluate(`(() => { const o = document.getElementById('overlays'); o.value = 'all'; o.dispatchEvent(new Event('change')); })()`);
+    s = await evaluate(look);
+    assert(s.count === null && s.mark && s.two && s.three && s.alerted && !s.classes, `all at once again: ${JSON.stringify(s)}`);
+    assert(await evaluate(`JSON.parse(localStorage.getItem('meditor:prefs')).overlays`) === 'all', 'the choice is not kept');
+    // (not a deck: the choice is not offered)
+    await typeInEditor('Plain text.\n', { replace: true });
+    await waitFor('the choice hidden', `document.getElementById('overlaysBox').hidden`);
   }, ['scratchpad']);
 
   // 3e ---------------------------------------------------------------

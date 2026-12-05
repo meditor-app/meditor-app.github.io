@@ -12,6 +12,7 @@ import { isMdDoc, isDeckDoc, renderer, setRenderer, src } from './document.js';
 import { renderTimer } from './editor.js';
 import { notTextKey, notTextReason } from './navigation.js';
 import { sync } from './scrollsync.js';
+import { noteSteps } from './steps.js';
 
 // ---------------------------------------------------------------- the preview
 
@@ -125,6 +126,7 @@ export async function renderPreview(now = false) {
     sync.previewBlocks = null;
     shown = null;
     shownAt = seq;
+    noteSteps(out, [], null);
     return;
   }
   const by = renderer();
@@ -138,6 +140,7 @@ export async function renderPreview(now = false) {
       if (seq !== renderSeq) return;
       out.innerHTML = sanitizeHtml(html);
       fixRelative(out);
+      noteSteps(out, [], null);
       out.dataset.rendered = text;
       out.dataset.renderedBy = 'github';
       shown = null;
@@ -234,6 +237,7 @@ function show(job, { blocks = null, html = null }, where) {
   // at every keystroke); as if the editor had scrolled it, which it may still do
   sync.syncSource = 'editor';
   sync.syncLock = performance.now() + 200;
+  noteSteps(out, fresh, job.doc);
   if (job.kind === 'jimbeamer') noteSlides(out, fresh);
   else $('renderNote').textContent = '';
 }

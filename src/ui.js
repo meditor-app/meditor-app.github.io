@@ -37,6 +37,7 @@ import { go, route } from './ui/navigation.js';
 import { onPaste, onDragOver, onDrop } from './ui/paste.js';
 import { renderPreview } from './ui/preview.js';
 import { onPreviewClick, onPreviewCopy, onPreviewDblClick } from './ui/previewevents.js';
+import { steps, applySteps, initSteps } from './ui/steps.js';
 import { openQuick, initQuick } from './ui/quickswitch.js';
 import { onRecentClick } from './ui/recent.js';
 import { refreshRepos, openRepoDialog, renderRepoList, openByUrl } from './ui/repos.js';
@@ -78,6 +79,8 @@ export async function boot() {
   subst.on = prefs.substitute !== false;
   $('substitute').checked = subst.on;
   applySubstitution();
+  steps.on = prefs.overlays === 'step';
+  $('overlays').value = steps.on ? 'step' : 'all';
   state.mdOnly = prefs.mdOnly === true;
   $('mdOnly').setAttribute('aria-pressed', String(state.mdOnly));
   state.wideView = ['edit', 'split', 'preview'].includes(prefs.view) ? prefs.view : 'split';
@@ -162,6 +165,12 @@ export async function boot() {
     savePrefs();
     renderPreview(true);
   });
+  $('overlays').addEventListener('change', (e) => {
+    steps.on = e.target.value === 'step';
+    savePrefs();
+    applySteps();
+  });
+  initSteps();
   $('syncScroll').addEventListener('change', (e) => {
     state.sync = e.target.checked;
     savePrefs();

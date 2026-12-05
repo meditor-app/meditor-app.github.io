@@ -139,6 +139,16 @@ const OVERLAY_COMMANDS = new Set([...SLIDE_ONLY_COMMANDS, ...`item bibitem textb
 const OVERLAY_SPEC = String.raw`<(?=[^<>\n]*[\d+.])[-+\d.,|()@ a-z]*>`;
 const OVERLAY_AFTER = new RegExp(String.raw`\\(?:begin\{[^{}\n]*\}|([A-Za-z@]+)\*?)${OVERLAY_SPEC}`, 'g');
 const OVERLAY_OPTION = new RegExp(String.raw`\[${OVERLAY_SPEC}\]`, 'g');
+// What the preview reads an overlay by when it steps through a frame's slides (overlays.js):
+// its mode, and its specification as written (nothing for what is no specification). Shown all
+// at once, it changes nothing.
+const ovData = (mode, spec = '') => {
+  const s = spec.replace(/^<|>$/g, '');
+  if (!/^[-+\d.,|()@ a-z:]*$/.test(s)) return '';
+  return ` data-jb-mode="${mode}"${s ? ` data-jb-ov="${s}"` : ''}`;
+};
+const OV_MODES = { only: 'only', onlyenv: 'only', uncover: 'uncover', uncoverenv: 'uncover', visible: 'uncover', visibleenv: 'uncover',
+  onslide: 'uncover', actionenv: 'uncover', invisible: 'invisible', invisibleenv: 'invisible' };
 const LATEX_TOKEN = /\\(?:([A-Za-z@]+)|[\s\S])/g;
 const LATEX_BEGIN = /\\begin\{([^{}\n]*)\}/g;
 
@@ -1369,8 +1379,8 @@ function renderFlow(children, ctx) {
         block = mathHtml(c.math, true, ctx);
         inl = block;
       } else if (PAUSE_NAMES.has(name) && /^\\[A-Za-z@]+$/.test(c.macro) && !ctx.doc) {
-        block = '<div class="jb-pause" title="the next overlay starts here (\\pausex)"><span>pause</span></div>';
-        inl = '<span class="jb-pause-mark" title="the next overlay starts here (\\pausex)">pause</span>';
+        block = `<div class="jb-pause"${ovData('pause')} title="the next overlay starts here (\\pausex)"><span>pause</span></div>`;
+        inl = `<span class="jb-pause-mark"${ovData('pause')} title="the next overlay starts here (\\pausex)">pause</span>`;
       } else {
         inl = slideOnlyMark(ctx.doc ? slideOnlyIn(c.macro) : [], latexInline(c.macro, ctx), ctx);
         // a line of nothing but space (\vspace, \vfill, \medskip): the space itself, a block
@@ -1732,7 +1742,7 @@ function inlinePre(text, ctx) {
         // (in a document, what only a slide means is marked as the error it is there)
         const found = ctx.doc ? slideOnlyIn(src) : [];
         if (PAUSE_NAMES.has(name) && src === `\\${name}`) {
-          put(token(ctx, ctx.doc ? slideOnlyMark(found, '', ctx) : '<span class="jb-pause-mark" title="the next overlay starts here">pause</span>', ''), end, src);
+          put(token(ctx, ctx.doc ? slideOnlyMark(found, '', ctx) : `<span class="jb-pause-mark"${ovData('pause')} title="the next overlay starts here">pause</span>`, ''), end, src);
         } else put(token(ctx, slideOnlyMark(found, latexInline(src, ctx), ctx), src), end, src);
         continue;
       }
@@ -2236,8 +2246,10 @@ function relativeLength(text) {
 }
 
 function directive(node, name, args, overlay, at, ctx) {
-  const tag = (text) => `<span class="jb-tag">${escapeHtml(text)}</span>`;
-  const ovTag = overlay ? tag(overlay) : '';
+  const tag = (text, ov = false) => `<span class="jb-tag${ov ? ' jb-ovtag' : ''}">${escapeHtml(text)}</span>`;
+  const ovTag = overlay ? tag(overlay, true) : '';
+  // (what the preview steps through a deck's slides by; a document has none)
+  const ovAt = (mode) => (ctx.doc ? '' : ovData(mode, overlay));
   const flow = (children) => renderFlow(children, ctx);
 
   if (name === 'if' || name === 'ifnot') {
@@ -2294,7 +2306,7 @@ function directive(node, name, args, overlay, at, ctx) {
     const qed = name === 'proof' ? '<span class="jb-qed" aria-label="end of proof">∎</span>' : '';
     const kind = THEOREMS.has(name) ? `jb-theorem jb-thm-${name}${UPRIGHT_THEOREMS.has(name) ? ' jb-thm-upright' : ''}`
       : name === 'block' ? 'jb-plainblock' : `jb-${name}`;
-    return `<div class="jb-block ${kind}"${at}>${title ? `<div class="jb-blocktitle">${title}${ovTag}</div>` : ovTag}`
+    return `<div class="jb-block ${kind}"${at}${overlay ? ovAt('uncover') : ''}>${title ? `<div class="jb-blocktitle">${title}${ovTag}</div>` : ovTag}`
       + `<div class="jb-blockbody">${flow(node.children)}${qed}</div></div>`;
   }
   // @note and its kin are macros, \note{…}: text on the line is where their argument begins,
@@ -2311,11 +2323,14 @@ function directive(node, name, args, overlay, at, ctx) {
     return `<div class="jb-block jb-docnote"${at}><div class="jb-blocktitle">Note</div><div class="jb-blockbody">${flow(children)}</div></div>`;
   }
   if (name === 'note') return `<div class="jb-note"${at}>${tag(`note${overlay}${options}`)}${flow(children)}</div>`;
-  if (name === 'alert') return `<div class="jb-alert"${at}>${overlay || options ? tag(`${overlay}${options}`) : ''}${flow(children)}</div>`;
+  if (name === 'alert') {
+    return `<div class="jb-alert"${at}${overlay ? ovAt('action') : ''}>${overlay || options ? tag(`${overlay}${options}`, !!overlay) : ''}${flow(children)}</div>`;
+  }
   if (OVERLAYS.has(name)) {
     const dim = name.startsWith('invisible') ? ' jb-invisible' : '';
     const rest = name.endsWith('env') && args ? ` ${args}` : options;
-    return `<div class="jb-overlay${dim}"${at}>${tag(`${name}${overlay}${rest}`)}${flow(children)}</div>`;
+    const ov = OV_MODES[name] ? ovAt(OV_MODES[name]) : '';
+    return `<div class="jb-overlay${dim}"${at}${ov}>${tag(`${name}${overlay}${rest}`, !!ov)}${flow(children)}</div>`;
   }
   if (name === 'center' || name === 'flushleft' || name === 'flushright') {
     return `<div class="jb-${name}"${at}>${flow(node.children)}</div>`;
@@ -2464,15 +2479,25 @@ function latexBlock(text, ctx) {
 function latexList(name, body, ctx) {
   const items = body.split(/\\item\b/).slice(1);
   const tagName = name === 'enumerate' ? 'ol' : name === 'description' ? 'dl' : 'ul';
+  // an overlay for every item (`[<+->]`), or an item's own (`\item<2->`): uncovered on its slides
+  const every = body.match(/^\s*\[\s*(<[^<>\n]*>)\s*\]/);
   const lis = items.map((it) => {
     let t = it.trim();
     let label = '';
+    const own = t.match(/^<[^<>\n]*>/);
+    if (own) t = t.slice(own[0].length).trim();
+    const spec = own ? own[0] : every ? every[1] : '';
+    const ov = spec ? ovData('uncover', spec) : '';
+    const tagged = own ? `<span class="jb-ovtag">${escapeHtml(own[0])}</span> ` : '';
     if (t.startsWith('[')) {
       const c = matchingBrace(t, 0);
       if (c > 0) { label = latexInline(t.slice(1, c), ctx); t = t.slice(c + 1).trim(); }
     }
-    if (name === 'description') return `<dt>${label}</dt><dd>${latexBlock(t, ctx)}</dd>`;
-    return `<li${label ? ' class="jb-labelled"' : ''}>${label ? `<span class="jb-itemlabel">${label}</span> ` : ''}${latexBlock(t, ctx).replace(/^<p>([\s\S]*)<\/p>$/, '$1')}</li>`;
+    if (name === 'description') {
+      const pair = `<dt>${label}</dt><dd>${tagged}${latexBlock(t, ctx)}</dd>`;
+      return ov ? `<div${ov}>${pair}</div>` : pair;
+    }
+    return `<li${label ? ' class="jb-labelled"' : ''}${ov}>${label ? `<span class="jb-itemlabel">${label}</span> ` : ''}${tagged}${latexBlock(t, ctx).replace(/^<p>([\s\S]*)<\/p>$/, '$1')}</li>`;
   });
   return `<${tagName} class="jb-list">${lis.join('')}</${tagName}>`;
 }
@@ -2801,7 +2826,7 @@ function latexRun(s, from, to, ctx) {
       }
       if (PAUSE_NAMES.has(name)) {
         flush();
-        if (!ctx.doc) out += '<span class="jb-pause-mark" title="the next overlay starts here">pause</span>';
+        if (!ctx.doc) out += `<span class="jb-pause-mark"${ovData('pause')} title="the next overlay starts here">pause</span>`;
         i = j;
         continue;
       }
@@ -2858,7 +2883,7 @@ function latexRun(s, from, to, ctx) {
             out += `<span class="${cls}">${latexRun(s, g1[2], to, ctx)}</span>`;
             return out;
           }
-          out += `<span class="${cls}">${latexRun(s, g2[0], g2[1], ctx)}</span>`;
+          out += `<span class="${cls}"${overlay ? ovData('action', overlay) : ''}>${latexRun(s, g2[0], g2[1], ctx)}</span>`;
           i = g2[2];
           continue;
         }
@@ -2930,13 +2955,38 @@ function latexRun(s, from, to, ctx) {
           continue;
         }
       }
+      // \alt<…>{a}{b}, \temporal<…>{a}{b}{c}: shown all at once as before (\alt as its LaTeX,
+      // \temporal's arguments one after the other), and, stepped through, as their branches
+      const branches = name === 'alt' ? 2 : name === 'temporal' ? 3 : 0;
+      if (branches && overlay && !ctx.doc) {
+        const gs = [];
+        for (let k = j, b = 0; b < branches; b++) {
+          const g = group(k);
+          if (!g) break;
+          gs.push(g);
+          k = g[2];
+        }
+        if (gs.length === branches) {
+          flush();
+          const end = gs[branches - 1][2];
+          const parts = gs.map((g) => latexRun(s, g[0], g[1], ctx));
+          const all = name === 'alt' ? `<code class="jb-tex" title="LaTeX this page does not draw">${escapeHtml(s.slice(i, end))}</code>`
+            : `<span class="jb-ovtag">${escapeHtml(overlay)}</span><span class="jb-ov">${parts[0]}</span>${parts[1]}${parts[2]}`;
+          out += `<span class="jb-allonly">${all}</span><span class="jb-steponly"${ovData(name, overlay)}>${parts.map((h) => `<span>${h}</span>`).join('')}</span>`;
+          i = end;
+          continue;
+        }
+      }
       const fmt = Object.hasOwn(COLOURS, name) ? macroTags(name, ctx) : FORMAT[name];
       if (fmt) {
         const g = group(j);
         if (g) {
           flush();
           const tagged = overlay ? `<span class="jb-ovtag">${escapeHtml(overlay)}</span>` : '';
-          out += tagged + fmt[0] + latexRun(s, g[0], g[1], ctx) + fmt[1];
+          // (an overlay on \textbf and its kin: formatted on its slides only)
+          const mode = OV_MODES[name] ?? (overlay && name !== 'temporal' ? 'action' : '');
+          const open = mode ? fmt[0].replace(/^<[a-z]+/, (t) => t + ovData(mode, overlay)) : fmt[0];
+          out += tagged + open + latexRun(s, g[0], g[1], ctx) + fmt[1];
           i = g[2];
           continue;
         }
@@ -2946,7 +2996,9 @@ function latexRun(s, from, to, ctx) {
       MACRO.test(s);
       const e = Math.min(Math.max(MACRO.lastIndex, i + m[0].length), to);
       flush();
-      out += `<code class="jb-tex" title="LaTeX this page does not draw">${escapeHtml(s.slice(i, e))}</code>`;
+      // (\onslide<…> with no argument: what follows is uncovered on its slides)
+      const sw = name === 'onslide' && !ctx.doc ? ovData('switch', overlay) : '';
+      out += `<code class="jb-tex"${sw} title="LaTeX this page does not draw">${escapeHtml(s.slice(i, e))}</code>`;
       i = e;
       continue;
     }
