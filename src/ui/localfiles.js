@@ -286,6 +286,9 @@ export async function saveAs() {
     return true;
   }
   setLocal({ id: newLocalId(), name: handle.name, handle, format, known: { lastModified, text } });
+  // (the text stored now, not when the typing pauses: else the hint's `at` would name the
+  // draft stored before, of other text, and a tab opened meanwhile would take the file with it)
+  saveDraftNow();
   keepLocal();
   showDoc();
   status(shortcutText(`Saved as ${handle.name}: the scratchpad is that file now, and Ctrl+S saves it there.`, IS_MAC));
@@ -342,6 +345,8 @@ async function writeLocal(l, force) {
     const lastModified = await writeHandle(handle, text, l.format);
     l.known = { lastModified, text };
     keepKnown(l);
+    // what was saved is the scratchpad's draft now, too: a tab opened meanwhile shows it
+    if (!state.loc && local === l) saveDraftNow();
     updateDirty();
     updateCommitButton();
     status(`Saved ${name}.`);
