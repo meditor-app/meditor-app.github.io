@@ -1072,10 +1072,11 @@ test('a tabular as its column spec and rules say; a proof titled as beamer title
   assert.deepEqual(titles(renderDeck('# F\n\n@proof[Proof of the lemma]\nx\n@end\n\n@proof\ny\n@end\n\n\\begin{proof}[Sketch]\nz\n\\end{proof}\n')),
     ['Proof of the lemma.', 'Proof.', 'Sketch.']);
   assert.deepEqual(titles(renderDeck('---\ndocumentclass: article\n---\n@proof[Of it]\nx\n@end\n')), ['Of it.']);
-  // two maths environments with nothing but blank lines between: one paragraph to LaTeX, as
-  // jimbeamer writes them, and closer than two paragraphs' displays
+  // two maths environments on consecutive lines: one paragraph to LaTeX, and closer than two
+  // paragraphs' displays; a blank line between them is a paragraph break (jimbeamer's #60)
   const joined = (src) => [...renderDeck(`# F\n\n${src}`).matchAll(/class="(jb-joined )?jb-math jb-math-display/g)].map((m) => !!m[1]);
-  assert.deepEqual(joined('\\begin{equation}\na\n\\end{equation}\n\n\\begin{align*}\nb\n\\end{align*}\n'), [false, true]);
+  assert.deepEqual(joined('\\begin{equation}\na\n\\end{equation}\n\\begin{align*}\nb\n\\end{align*}\n'), [false, true]);
+  assert.deepEqual(joined('\\begin{equation}\na\n\\end{equation}\n\n\\begin{align*}\nb\n\\end{align*}\n'), [false, false]);
   assert.deepEqual(joined('\\begin{equation}\na\n\\end{equation}\ntext\n\\begin{equation}\nb\n\\end{equation}\n'), [false, false]);
   assert.deepEqual(joined('$$a$$\n\n\\begin{equation}\nb\n\\end{equation}\n'), [false, false]);
 });
