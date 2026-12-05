@@ -332,7 +332,7 @@ test('raw LaTeX: macros, maths in four spellings, environments; what is not know
   assert.match(html, /<a href="https:\/\/e.example">https:\/\/e.example<\/a>/);
   assert.match(html, /<a href="https:\/\/e.example">there<\/a>/);
   assert.match(html, /<code class="jb-tex" title="LaTeX this page does not draw">\\foo\{bar\}<\/code>\[baz\] … LaTeX Strejček naïve % 100/);
-  assert.match(html, /<div data-line="7" class="jb-math jb-math-display" title="\\begin\{align\}[^"]*"><math display="block"><semantics><mrow><mtable class="tex-aligned" displaystyle="true"><mtr><mtd [^>]*><mi class="jb-v">x<\/mi><\/mtd><mtd [^>]*><mo [^>]*>=<\/mo><mi class="jb-v">y<\/mi><\/mtd><\/mtr><mtr><mtd [^>]*><mi class="jb-v">z<\/mi><\/mtd><mtd [^>]*><mo [^>]*>≠<\/mo><mi class="jb-v">w<\/mi><\/mtd><\/mtr><\/mtable><\/mrow><annotation encoding="application\/x-tex">[^<]*<\/annotation><\/semantics><\/math><\/div>/);
+  assert.match(html, /<div data-line="7" class="jb-math jb-math-display jb-numbered-rows" title="\\begin\{align\}[^"]*"><math display="block"><semantics><mrow><mtable class="tex-aligned tex-numbered" displaystyle="true"><mtr><mtd class="tex-eqpad"><\/mtd><mtd [^>]*><mi class="jb-v">x<\/mi><\/mtd><mtd [^>]*><mo [^>]*>=<\/mo><mi class="jb-v">y<\/mi><\/mtd><mtd [^>]*><mtext>\(1\)<\/mtext><\/mtd><\/mtr><mtr><mtd class="tex-eqpad"><\/mtd><mtd [^>]*><mi class="jb-v">z<\/mi><\/mtd><mtd [^>]*><mo [^>]*>≠<\/mo><mi class="jb-v">w<\/mi><\/mtd><mtd [^>]*><mtext>\(2\)<\/mtext><\/mtd><\/mtr><\/mtable><\/mrow><annotation encoding="application\/x-tex">[^<]*<\/annotation><\/semantics><\/math><\/div>/);
   assert.match(html, /<table data-line="12" class="jb-table"><tbody><tr><td><span class="jb-math"[^>]*><math><semantics><mrow><msub><mi class="jb-v">a<\/mi><mn>1<\/mn><\/msub><\/mrow><annotation encoding="application\/x-tex">[^<]*<\/annotation><\/semantics><\/math><\/span><\/td><td><code class="jb-tt">b<\/code><\/td><\/tr><tr><td colspan="2">wide<\/td><\/tr><\/tbody><\/table>/);
   assert.match(html, /<ul data-line="18" class="jb-list"><li>one<\/li><li class="jb-labelled"><span class="jb-itemlabel"><span class="jb-math"[^>]*><math><semantics><mrow><mo [^>]*>⋆<\/mo><\/mrow><annotation encoding="application\/x-tex">[^<]*<\/annotation><\/semantics><\/math><\/span><\/span> two<\/li><\/ul>/);
   assert.match(html, /<pre data-line="23" class="jb-verbatim"><code># not a heading<\/code><\/pre>/);
@@ -894,12 +894,61 @@ test('maths environments as directives (@equation … @end equation) are display
   assert.doesNotMatch(html, /jb-tag">equation|<code class="jb-tex"[^>]*>\\int/);
   assert.match(html, /<msubsup>|<munderover>/);
   assert.match(html, /<mtable/);
-  assert.deepEqual([...html.matchAll(/jb-eqno">\((\d+)\)/g)].map((m) => m[1]), ['1', '2']);
+  // (the align's rows are 2 and 3)
+  assert.deepEqual([...html.matchAll(/jb-eqno">\((\d+)\)/g)].map((m) => m[1]), ['1', '4']);
   // a deck numbers them too, across slides
   const deck = renderDeck('# A\n\n@equation\nx\n@end equation\n\n# B\n\n@equation\ny\n@end equation\n');
   assert.deepEqual([...deck.matchAll(/jb-eqno">\((\d+)\)/g)].map((m) => m[1]), ['1', '2']);
   // the TeX is escaped, in the tooltip and the annotation
   assert.doesNotMatch(doc('@equation\na < b & "c"\n@end equation\n'), /a < b|& "c"/);
+});
+
+test('align and its kin are numbered a row, as amsmath numbers them; their starred forms not at all', () => {
+  const nums = (html) => [...html.matchAll(/<mtd columnalign="right" class="tex-eqpad tex-eqno">(?:<mtext>([^<]*)<\/mtext>)?<\/mtd>/g)].map((m) => m[1] ?? '');
+  const doc = (body) => renderDeck(`---\ndocumentclass: article\n---\n${body}`);
+  // a number a row, on the document's one counter (shared with @equation); \nonumber and
+  // \notag none; \tag{x} its own, (x), and \tag*{x} x
+  const html = doc('@equation\nE\n@end\n\n@align\na &= b \\\\\nc &= d \\nonumber \\\\\ne &= f \\tag{T} \\\\\ng &= h \\notag \\\\\ni &= j \\tag*{S}\\\\\nk &= l\n@end\n\n@equation\nF\n@end\n');
+  assert.deepEqual(nums(html), ['(2)', '', '(T)', '', 'S', '(3)']);
+  assert.deepEqual([...html.matchAll(/jb-eqno">\((\d+)\)/g)].map((m) => m[1]), ['1', '4']);
+  assert.match(html, /class="jb-math jb-math-display jb-numbered-rows" data-line="\d+"/);
+  // (the tag is the number, not in the formula)
+  assert.equal(html.replace(/<annotation[^]*?<\/annotation>|title="[^"]*"/g, '').match(/\(T\)/g).length, 1);
+  // every row as wide, so that the numbers are a column, whatever each row holds
+  const ragged = doc('@align\na &= b & c &= d \\\\\ne &= f\n@end\n');
+  for (const row of ragged.match(/<mtr>[^]*?<\/mtr>/g)) assert.equal(row.match(/<mtd/g).length, 6);
+  // gather, flalign, alignat and eqnarray too, and the raw environments, in a deck as well
+  for (const env of ['gather', 'flalign', 'eqnarray']) assert.deepEqual(nums(doc(`@${env}\na \\\\\nb\n@end\n`)), ['(1)', '(2)'], env);
+  assert.deepEqual(nums(doc('@alignat{2}\na &= b \\\\\nc &= d\n@end\n')), ['(1)', '(2)']);
+  assert.deepEqual(nums(renderDeck('# F\n\n\\begin{align}\na &= b \\\\\nc &= d\n\\end{align}\n\n\\begin{gather}\nx \\\\\ny\n\\end{gather}\n')), ['(1)', '(2)', '(3)', '(4)']);
+  // multline: one number, on its last row
+  assert.deepEqual(nums(doc('@multline\na \\\\\nb \\\\\nc\n@end\n')), ['', '', '(1)']);
+  // a row break inside braces or an inner environment is not the display's
+  assert.deepEqual(nums(doc('@align\na &= \\begin{matrix} 1 \\\\ 2 \\end{matrix} \\\\\nb &= {x \\\\ y}\n@end\n')), ['(1)', '(2)']);
+  // a trailing \\ makes no row, and \\[2pt] and \\* are row breaks
+  assert.deepEqual(nums(doc('@align\na \\\\[2pt]\nb \\\\*\nc \\\\\n@end\n')), ['(1)', '(2)', '(3)']);
+  // starred: none, and nothing counted
+  for (const env of ['align*', 'gather*', 'flalign*', 'multline*', 'alignat*']) {
+    const h = renderDeck(`# F\n\n\\begin{${env}}${env.startsWith('alignat') ? '{1}' : ''}\na \\\\\nb\n\\end{${env}}\n\n\\begin{equation}\nx\n\\end{equation}\n`);
+    assert.deepEqual(nums(h), [], env);
+    assert.doesNotMatch(h, /tex-numbered/);
+    assert.match(h, /jb-eqno">\(1\)/);
+  }
+});
+
+test('@align* is align*, unnumbered, marked: jimbeamer writes \\begin{align}{*}', () => {
+  for (const name of ['align', 'gather', 'equation']) {
+    const html = renderDeck(`---\ndocumentclass: article\n---\n@${name}*\na \\\\\nb\n@end\n\n@equation\nx\n@end\n`);
+    assert.doesNotMatch(html, /tex-numbered|jb-numbered-rows/, name);
+    assert.match(html, new RegExp(`class="jb-math jb-math-display jb-error" data-line="3" title="jimbeamer reads the \\* as an argument and writes \\\\begin\\{${name}\\}\\{\\*\\}`));
+    assert.match(html, new RegExp(`\\\\begin\\{${name}\\*\\}`));
+    // (no stray star in the formula, and the next number is still 1)
+    assert.doesNotMatch(html.replace(/<annotation[^]*?<\/annotation>|title="[^"]*"/g, ''), /\*/);
+    assert.match(html, /jb-eqno">\(1\)/);
+  }
+  // a deck too; and an argument that is not the star is not marked
+  assert.match(renderDeck('# F\n\n@align*\na\n@end\n'), /jb-math-display jb-error"/);
+  assert.doesNotMatch(renderDeck('# F\n\n@alignat{2}\na\n@end\n'), /jb-error/);
 });
 
 // ---- jimbeamer 0.6: a document is an article (paracol's columns, amsthm's theorems, @note a

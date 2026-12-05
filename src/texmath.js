@@ -1063,12 +1063,15 @@ function table(src, ctx, name, braced) {
   // a last row that is empty (a trailing \\) is no row
   if (!(row.length === 1 && !row[0].length && rows.length)) rows.push(row);
   const label = env ? '' : rowXml([unknown(`\\begin{${name}}`)], style);
-  return mtable(rows, { open, close, align, style, kind, label });
+  // (the display's own environment, the first one, numbered: its rows' numbers, taken once)
+  const tags = !braced && ctx.rowTags?.tags ? ctx.rowTags.tags : null;
+  if (tags) ctx.rowTags.tags = null;
+  return mtable(rows, { open, close, align, style, kind, label, tags });
 }
 
 /** Rows of cells as an <mtable>, or the one cell there is. */
-function mtable(rows, { open = '', close = '', align = 'c', style, kind, label = '' }) {
-  if (rows.length === 1 && rows[0].length === 1 && !open && !close && (kind === 'gathered' || kind === 'aligned')) {
+function mtable(rows, { open = '', close = '', align = 'c', style, kind, label = '', tags = null }) {
+  if (!tags && rows.length === 1 && rows[0].length === 1 && !open && !close && (kind === 'gathered' || kind === 'aligned')) {
     const x = rowXml(rows[0][0], style);
     const n = node(`<mrow${style === 0 ? ' displaystyle="true"' : ''}>${label}${x}</mrow>`);
     return n;
@@ -1079,17 +1082,23 @@ function mtable(rows, { open = '', close = '', align = 'c', style, kind, label =
     return a === 'l' ? 'left' : a === 'r' ? 'right' : 'center';
   };
   let body = '';
-  for (const r of rows) {
+  // (numbered: every row as wide, so that the numbers make a column)
+  const width = tags ? Math.max(...rows.map((r) => r.length)) : 0;
+  for (const [i, r] of rows.entries()) {
     body += '<mtr>';
+    // a numbered display's rows: a column on either side, as wide as each other, the number
+    // (tags[i], or none) in the right one
+    if (tags) body += '<mtd class="tex-eqpad"></mtd>';
     r.forEach((cell, k) => {
       const lead = align === 'rl' ? k % 2 === 1 : align === 'rcl' && k > 0;
       const a = colAlign(k);
       body += `<mtd columnalign="${a}" class="tex-${a}">${rowXml(cell, style, lead && cell.length > 0)}</mtd>`;
     });
+    if (tags) body += `${'<mtd></mtd>'.repeat(width - r.length)}<mtd columnalign="right" class="tex-eqpad tex-eqno">${tags[i] ? `<mtext>${esc(tags[i])}</mtext>` : ''}</mtd>`;
     body += '</mtr>';
   }
   const ds = style === 0 ? ' displaystyle="true"' : '';
-  const t = `${label}<mtable class="tex-${kind}"${ds}>${body}</mtable>`;
+  const t = `${label}<mtable class="tex-${kind}${tags ? ' tex-numbered' : ''}"${ds}>${body}</mtable>`;
   return open || close ? fenced(open, t, close) : node(label ? `<mrow>${t}</mrow>` : t);
 }
 
@@ -1105,13 +1114,13 @@ function mtable(rows, { open = '', close = '', align = 'c', style, kind, label =
  * `preamble: false`, `\DeclareMathOperator` is. Without `macros`, a formula's definitions are
  * its own. A macro that runs away is an error, shown in its place.
  */
-export function texToMathML(tex, { display = false, macros = null, scoped = false, strict = false, preamble = true } = {}) {
+export function texToMathML(tex, { display = false, macros = null, scoped = false, strict = false, preamble = true, rowTags = null } = {}) {
   let s = String(tex);
   // the document's macros, and those the formula defines (texmacros.js)
   if (hasMacros(s, macros)) s = expandMacros(s, macros || new Map(), { scoped: scoped || !macros, strict, preamble });
   const src = new Src(s);
   const style = display ? 0 : 1;
-  const ctx = { style, font: null, depth: 0 };
+  const ctx = { style, font: null, depth: 0, rowTags: rowTags ? { tags: rowTags } : null };
   const rows = [];
   let row = [];
   let cell = [];
