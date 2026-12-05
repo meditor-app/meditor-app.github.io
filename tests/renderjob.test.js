@@ -94,7 +94,9 @@ test('HTML the browser could read otherwise is not cut up', () => {
 test('a block keeps its key when an edit above moves it; only the blocks edited differ', () => {
   const text = bigReadme(800);
   const old = renderJob({ kind: 'local', text }).blocks;
-  const at = text.indexOf('\n\n', text.length >> 1);
+  // (a blank line after a paragraph, past the middle: an 'x' after a closing fence would open
+  // a code block to the end, wherever the README's length puts the middle)
+  const at = (text.length >> 1) + text.slice(text.length >> 1).search(/[\w.]\n\n/) + 1;
   const edits = [
     text.slice(0, at) + 'x' + text.slice(at), // a character
     text.slice(0, at) + '\n\nA new paragraph.\n' + text.slice(at), // lines added

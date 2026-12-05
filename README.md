@@ -95,6 +95,9 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
     quotes or dashes, no text replacements (macOS's "omw" → "On my way!"), no
     autocorrection, which would corrupt Markdown and LaTeX. Spelling is still underlined,
     and a suggestion picked from the context menu still goes in
+  - *overlays* in the rendered panel's header, for a jimbeamer deck: *all at once* (marked
+    where they are; the default) or *step through* (a frame's slides one at a time, as in
+    the PDF)
   - *source / both / rendered* choose the panels; *files* hides the file list; drag the gaps
     between panels to resize them (double-click to reset)
 - **Rendering**: *meditor (live)* renders as you type, GitHub-flavoured: tables, task lists,
@@ -126,8 +129,16 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   the foot of the slide, the branch of `@if` / `@ifnot` the metadata selects (the other one
   dimmed), maths typeset as Markdown's is, pipe tables ruled as booktabs rules them (across
   the line, wrapping, when a row is wider than 72 characters), and the common LaTeX macros and
-  environments (tables, lists, `align`). Everything is shown at once: `\pausex` and overlays (`@only<2->`) are
-  marked where they are, not played. A document is shown as Markdown is (the preview's
+  environments (tables, lists, `align`). Overlays are shown all at once by default: `\pausex`
+  and overlays (`@only<2->`) are marked where they are, not played. *overlays: step through*
+  in the rendered panel's header (shown for a deck, and remembered) plays them as the PDF does,
+  a frame's slides one at a time: `\pause`, `\only` (no room taken when hidden), `\uncover`,
+  `\onslide`, `\visible`, `\invisible`, `\alt`, `\temporal`, `\alert<2>` and `\textbf<2>`,
+  `\item<2->` and `[<+->]`, `@only` / `@uncover` / `@block<2>` …, with beamer's specifications
+  (`2`, `2-`, `-3`, `1,3`, `+-`, `.(1)`, `| alert@+`). A frame with overlays gets a small
+  ‹ 2/4 › on its corner (not printed or exported), and ← → or PageUp / PageDown step the frame
+  in the middle of the preview when the preview has the focus; a frame starts at its last
+  slide, and keeps the slide chosen while you type. A document is shown as Markdown is (the preview's
   colours, type and width; printed, on portrait pages), with what its class makes of it:
   `\maketitle`'s block, the `@abstract`, the contents (`toc: true`),
   numbered sections (chapters in a book), numbered theorems and figures, columns side by side,
@@ -459,6 +470,7 @@ same files are what GitHub Pages serves.
 | `src/ui/suggest.js`, `src/ui/brokenlinks.js` | link completion; the broken links' count |
 | `src/ui/paste.js` | pasting and dropping: images (kept with the draft), links, formatted text |
 | `src/ui/menus.js` | the small menu under a toolbar button |
+| `src/overlays.js`, `src/ui/steps.js` | a deck's overlays stepped through, a frame's slides one at a time: beamer's specifications read, and the preview's stepper |
 | `src/ui/preview.js`, `src/ui/previewevents.js` | rendering the preview (a long document in the render worker), replacing only the blocks that changed; clicks, copies and double-clicks in it |
 | `src/ui/scrollsync.js` | where the source's lines are drawn: scroll sync, the caret kept in sight |
 | `src/ui/keepdrafts.js` | storing drafts as they are typed, persistent storage, other tabs' drafts |

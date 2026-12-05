@@ -1058,6 +1058,33 @@ a.minor:hover { color: var(--accent); }
 .markdown-body .jb-hl.jb-c-red { color: var(--bad); }
 .markdown-body .jb-hl.jb-c-orange { color: var(--warning); }
 .markdown-body .jb-hl.jb-c-grey { color: var(--ink-faint); }
+/* A deck's overlays stepped through (src/ui/steps.js, .jb-stepping on the preview): no
+   markers, and what a slide does not show is gone (\only), or hidden in its room (\uncover,
+   \pause), or not formatted (\alert<2>); \alt and \temporal as their branches. The control,
+   ‹ 2/4 ›, sits on the frame's corner, in the page's type, never printed. */
+.markdown-body .jb-steponly { display: none; }
+.markdown-body.jb-stepping .jb-steponly { display: inline; }
+.markdown-body.jb-stepping :is(.jb-allonly, .jb-ovtag, [data-jb-mode="pause"], [data-jb-mode="switch"]),
+.markdown-body.jb-stepping .jb-latexline:has(> [data-jb-mode="switch"]:only-child) { display: none; }
+.markdown-body.jb-stepping .jb-overlay[data-jb-mode] { padding-left: 0; border-left: 0; }
+.markdown-body.jb-stepping .jb-invisible[data-jb-mode] { opacity: 1; }
+.markdown-body .jb-step-gone { display: none !important; }
+.markdown-body .jb-step-hidden { visibility: hidden; }
+.markdown-body.jb-stepping .jb-frame :is(.jb-step-plain, .jb-step-plain *) { color: inherit; font-weight: inherit; font-style: inherit; background-color: transparent; }
+.markdown-body.jb-stepping .jb-frame .jb-step-alert { color: var(--jb-alert); }
+.markdown-body .jb-stepper {
+  position: absolute; top: 4px; right: 4px; z-index: 1; display: flex; align-items: center;
+  font: 11px/1 var(--sans); color: var(--ink-soft); background: color-mix(in srgb, var(--panel) 90%, transparent);
+  border: 1px solid var(--rule); border-radius: 999px; opacity: 0.75;
+}
+.markdown-body .jb-stepper:is(:hover, :focus-within) { opacity: 1; }
+.markdown-body .jb-stepper button {
+  padding: 2px 7px; font: inherit; font-size: 13px; color: inherit; background: none; border: 0; border-radius: 999px; cursor: pointer;
+}
+.markdown-body .jb-stepper button:hover { color: var(--accent); }
+.markdown-body .jb-stepcount { min-width: 2.6em; text-align: center; font-variant-numeric: tabular-nums; }
+.previewscroll:focus { outline: none; }
+@media print { .markdown-body .jb-stepper { display: none; } }
 .markdown-body .jb-hl.jb-c-violet { color: var(--important); }
 .markdown-body .jb-colorbox { padding: 0 0.2em; background: color-mix(in srgb, var(--warning) 18%, transparent); }
 .markdown-body .jb-sc { font-variant: small-caps; }
