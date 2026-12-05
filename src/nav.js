@@ -44,7 +44,8 @@ export class NotTextError extends Error {
  * Resolves to {repo, tree, loc, file, same, branches}: `loc` is `want` completed (the
  * default branch, the branch's README) and has no path for a branch without Markdown
  * files; `file` is what getFile gave (null for a file that does not exist yet); `same`
- * says `loc` is the file open already (it is not read again); `branches`, for a repository
+ * says `loc` is the file open already (`cur.loc`, or one `cur.isOpen(loc)` says is open in
+ * another tab: it is not read again); `branches`, for a repository
  * other than the current one, is its branch list on the way (a promise that never rejects:
  * null if it failed). Rejects if the repository or the file cannot be read, and with a
  * NotTextError for a file that is not text or too large (known by its name, its size in the
@@ -69,7 +70,8 @@ export async function loadLocation(gh, cur, want, step = (label, fn) => fn()) {
   const dir = want.path && tree.entries.some((e) => e.type === 'dir' && e.path === want.path);
   const path = dir || !want.path ? defaultFile(tree.entries, dir ? want.path : '') : want.path;
   if (path) loc.path = path;
-  const same = !!path && sameFile(loc, cur.loc);
+  // (open already: in front, or in another tab, `cur.isOpen`)
+  const same = !!path && (sameFile(loc, cur.loc) || !!cur.isOpen?.(loc));
   let file;
   if (path && !same) {
     const entry = tree.entries.find((e) => e.type === 'file' && e.path === path);

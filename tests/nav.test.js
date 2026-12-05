@@ -99,6 +99,17 @@ test('within the repository the tree is reused, and the open file is not read ag
   assert.deepEqual(gh.calls, []);
 });
 
+test('a file open in another tab is not read again either; its repository and file list are', async () => {
+  const gh = fakeGh({ trees: { 'o2/r2@main': [file('b.md')] } });
+  const want = { owner: 'o2', name: 'r2', ref: 'main', path: 'b.md' };
+  const isOpen = (l) => l.owner === 'o2' && l.path === 'b.md';
+  const r = await loadLocation(gh, { repo: R1, tree: null, loc: { owner: 'o1', name: 'r1', ref: 'main', path: 'a.md' }, isOpen }, want);
+  assert.equal(r.same, true);
+  assert.equal(r.file, undefined);
+  assert.deepEqual(r.tree.entries.map((e) => e.path), ['b.md']);
+  assert.ok(!gh.calls.some((c) => c.startsWith('file')), gh.calls.join());
+});
+
 test('a repository that cannot be read rejects before anything else is asked', async () => {
   const gh = fakeGh();
   await assert.rejects(loadLocation(gh, { repo: R1, tree: null, loc: null }, { owner: 'x', name: 'y', ref: 'main', path: 'a.md' }));

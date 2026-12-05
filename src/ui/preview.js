@@ -8,11 +8,11 @@ import { RenderQueue } from '../renderqueue.js';
 import { MARKDOWN_EXT } from '../github.js';
 import { formatFragment, resolveRef, githubUrl, rawUrl } from '../links.js';
 import { $, PIXEL, state, status } from './context.js';
-import { isMdDoc, isDeckDoc, renderer, setRenderer, src } from './document.js';
+import { active, docKey, isMdDoc, isDeckDoc, renderer, setRenderer, src } from './document.js';
 import { renderTimer } from './editor.js';
 import { notTextKey, notTextReason } from './navigation.js';
 import { sync } from './scrollsync.js';
-import { noteSteps } from './steps.js';
+import { noteSteps, restoreSteps } from './steps.js';
 
 // ---------------------------------------------------------------- the preview
 
@@ -159,7 +159,7 @@ export async function renderPreview(now = false) {
     return;
   }
   if (!now && text === out.dataset.rendered && shown?.kind === by && sameContext(shown.ctx)) return;
-  const job = { kind: by, text, doc: `${by} ${state.loc ? formatFragment(state.loc) : 'scratchpad'}`, at: seq };
+  const job = { kind: by, text, doc: pageId(by), at: seq };
   if (text.length > SMALL && startWorker()) return queue.request(job).done;
   let res;
   try {
@@ -172,7 +172,72 @@ export async function renderPreview(now = false) {
   show(job, res, 'page');
 }
 
+/** Which page the preview shows: of which document, by which renderer (steps.js keeps its slides by it). */
+const pageId = (by) => `${by} ${docKey(active)}`;
+
+// ---------------------------------------------------------------- tabs
+//
+// The page of a document whose tab is left is kept (its elements, out of the page), so that
+// coming back to it, if its text has not changed, shows it at once: a long deck takes a while
+// to render. Only the last few left are kept (KEEP_PAGES), for memory.
+const KEEP_PAGES = 4;
+const kept = []; // the documents whose page is kept, the last left last
+
+/** The tab of the document in front is left: its page is kept with it, and the preview emptied. */
+export function stashPreview() {
+  const out = $('preview');
+  const d = active;
+  clearTimeout(renderTimer);
+  // (what is still on its way for it is not shown)
+  shownAt = ++renderSeq;
+  d.preview = out.dataset.rendered ? {
+    nodes: [...out.childNodes], shown, rendered: out.dataset.rendered, by: out.dataset.renderedBy,
+    kind: renderer(), note: $('renderNote').textContent, page: pageId(renderer()), ctx: context(),
+  } : null;
+  forgetPreview(d, false);
+  if (d.preview) kept.push(d);
+  while (kept.length > KEEP_PAGES) kept.shift().preview = null;
+  shown = null;
+  out.replaceChildren();
+  out.dataset.rendered = '';
+  $('renderNote').textContent = '';
+  sync.previewBlocks = null;
+}
+
+/**
+ * The tab of the document in front is shown again: its page as it was left, if that is still
+ * its page (the same text, renderer and links); else it is rendered. Resolves once shown.
+ */
+export function showPreview() {
+  const d = active;
+  const p = d.preview;
+  forgetPreview(d);
+  const now = context();
+  if (!p || !isMdDoc() || p.rendered !== src().value || p.kind !== renderer() || !Object.keys(now).every((k) => now[k] === p.ctx[k])) {
+    return renderPreview(true);
+  }
+  const out = $('preview');
+  if ($('renderer').value !== p.kind) $('renderer').value = p.kind;
+  out.replaceChildren(...p.nodes);
+  out.dataset.rendered = p.rendered;
+  out.dataset.renderedBy = p.by;
+  shown = p.shown;
+  shownAt = ++renderSeq;
+  $('renderNote').textContent = p.note;
+  sync.previewBlocks = null;
+  restoreSteps(out, p.page);
+  return Promise.resolve();
+}
+
+/** `d`'s page is kept no longer (its tab is closed, or shown). */
+export function forgetPreview(d, all = true) {
+  if (all) d.preview = null;
+  const i = kept.indexOf(d);
+  if (i >= 0) kept.splice(i, 1);
+}
+
 // ---------------------------------------------------------------- showing it
+
 
 // What the preview shows: the blocks it was made of, the element they are in, the first node
 // of each, and what its links were resolved against; null when it was not made of blocks.
@@ -382,6 +447,7 @@ function loadPrivateImages(root) {
     state.gh.getRaw(loc.owner, loc.name, img.dataset.path, loc.ref).then((blob) => {
       const url = URL.createObjectURL(blob);
       state.images.set(key, url);
+      img.src = url; // (its page may be another tab's now, kept out of the preview)
       for (const i of $('preview').querySelectorAll('img[data-path]')) {
         if (i.dataset.path === img.dataset.path) i.src = url;
       }

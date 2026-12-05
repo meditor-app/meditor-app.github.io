@@ -41,6 +41,7 @@ const SHELL = [
   'src/ui/scrollsync.js',
   'src/ui/steps.js',
   'src/ui/suggest.js',
+  'src/ui/tabs.js',
   'src/ui/tree.js',
   'src/ui/view.js',
   'src/markdown.js',

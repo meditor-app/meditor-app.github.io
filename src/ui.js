@@ -18,12 +18,12 @@ import {
 import { nextBrokenLink } from './ui/brokenlinks.js';
 import { commitSet, openCommitDialog, showDiff, doCommit } from './ui/commit.js';
 import { $, IS_MAC, keyInfo, K, store, drafts, state, narrow, phone, toast, busy } from './ui/context.js';
-import { renderer, setRenderer, src, local, localDirty } from './ui/document.js';
+import { renderer, setRenderer, eachSource, local } from './ui/document.js';
 import { onDownloadClick } from './ui/download.js';
 import { exportDrafts, importDrafts, doImport } from './ui/draftexport.js';
 import { pruneKept, openHistory } from './ui/drafthistory.js';
 import {
-  subst, applySubstitution, initSubstitution, command, onTextChanged, updateStats, onKeyDown,
+  subst, applySubstitution, initSubstitution, command, onInput, updateStats, onKeyDown,
 } from './ui/editor.js';
 import { suggestMoveMessage, doFileAction, openNewDialog, createNew } from './ui/fileops.js';
 import { find, openFind, step, initFind } from './ui/findbar.js';
@@ -40,6 +40,7 @@ import { onPreviewClick, onPreviewCopy, onPreviewDblClick } from './ui/previewev
 import { steps, applySteps, initSteps } from './ui/steps.js';
 import { openQuick, initQuick } from './ui/quickswitch.js';
 import { onRecentClick } from './ui/recent.js';
+import { initTabs, restoreTabs, onTabKey, anyLocalDirty, forgetRepos } from './ui/tabs.js';
 import { refreshRepos, openRepoDialog, renderRepoList, openByUrl } from './ui/repos.js';
 import { sync, syncFrom } from './ui/scrollsync.js';
 import { initSuggest } from './ui/suggest.js';
@@ -128,19 +129,21 @@ export async function boot() {
     e.target.value = '';
   });
 
-  // editor
-  const ta = src();
-  ta.addEventListener('input', () => { drafts.edit(); onTextChanged(); });
-  ta.addEventListener('keydown', onKeyDown);
-  ta.addEventListener('paste', onPaste);
-  ta.addEventListener('dragover', onDragOver);
-  ta.addEventListener('drop', onDrop);
-  for (const ev of ['keyup', 'click', 'select']) ta.addEventListener(ev, updateStats);
-  ta.addEventListener('scroll', () => {
-    scrollHl();
-    syncFrom('editor');
-  }, { passive: true });
-  new ResizeObserver(fitHl).observe(ta);
+  // editor (each open document has a textarea of its own: see document.js)
+  const resized = new ResizeObserver(fitHl);
+  eachSource((ta) => {
+    ta.addEventListener('input', onInput);
+    ta.addEventListener('keydown', onKeyDown);
+    ta.addEventListener('paste', onPaste);
+    ta.addEventListener('dragover', onDragOver);
+    ta.addEventListener('drop', onDrop);
+    for (const ev of ['keyup', 'click', 'select']) ta.addEventListener(ev, updateStats);
+    ta.addEventListener('scroll', () => {
+      scrollHl();
+      syncFrom('editor');
+    }, { passive: true });
+    resized.observe(ta);
+  });
   $('highlight').addEventListener('change', (e) => {
     hl.on = e.target.checked;
     savePrefs();
@@ -227,12 +230,10 @@ export async function boot() {
       $('signinDlg').close();
       toast(`Signed in as <b>${escapeHtml(state.user.login)}</b>.`);
       if (state.repo) {
-        // the repository may look different now (private, writable)
-        const loc = state.loc;
-        state.repo = null;
-        state.tree = null;
-        state.loc = null;
-        go(loc || null, true);
+        // the repositories may look different now (private, writable): read again as each
+        // tab is shown
+        forgetRepos();
+        go(state.loc || null, true);
       }
     } catch (err) {
       $('signinError').textContent = err.status === 401 ? 'GitHub did not accept this token.' : err.message;
@@ -319,6 +320,7 @@ export async function boot() {
 
   // keyboard
   document.addEventListener('keydown', (e) => {
+    if (onTabKey(e)) return;
     if (e.key === 'Escape' && !document.querySelector('dialog[open]')) closeDrawer();
     const mod = e.ctrlKey || e.metaKey;
     if (e.key === 'F3' && find.open && !mod && !e.altKey) {
@@ -380,7 +382,7 @@ export async function boot() {
     saveDraftNow();
     // edits storage refused (or held back by a conflicting draft) would be lost, or a local
     // file's are not saved to it: ask first
-    if (drafts.pending || localDirty()) e.preventDefault();
+    if (drafts.pending || anyLocalDirty()) e.preventDefault();
   });
   addEventListener('storage', onStorage);
 
@@ -408,6 +410,8 @@ export async function boot() {
     }
   }
   showAccount();
+  initTabs();
+  restoreTabs();
   await route();
   updateStats();
   // files opened with the installed app, from the operating system (manifest "file_handlers"):

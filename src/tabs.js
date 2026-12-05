@@ -88,8 +88,8 @@ export class TabList {
 
 // ---------------------------------------------------------------- kept over a reload
 //
-// What is stored of a tab: {loc} for a repository's file, {scratch: true}, or {local: id} for
-// a file on this computer (its handle and text are kept under that id: src/ui/localfiles.js).
+// What is stored of a tab: {loc} for a repository's file, {scratch: true}, or {local: id, name}
+// for a file on this computer (its handle and text are kept under that id: src/ui/localfiles.js).
 
 const MAX_TABS = 50;
 
@@ -97,7 +97,9 @@ const MAX_TABS = 50;
 export function storedTab(v) {
   if (!v || typeof v !== 'object') return null;
   if (v.scratch === true) return { scratch: true };
-  if (typeof v.local === 'string' && /^[\w-]{1,80}$/.test(v.local)) return { local: v.local };
+  if (typeof v.local === 'string' && /^[\w-]{1,80}$/.test(v.local)) {
+    return typeof v.name === 'string' && v.name.length <= 255 ? { local: v.local, name: v.name } : { local: v.local };
+  }
   const l = v.loc;
   if (l && isOwner(l.owner) && isRepoName(l.name) && isSafeRef(l.ref) && isSafePath(l.path)) {
     return { loc: { owner: l.owner, name: l.name, ref: l.ref, path: l.path } };
