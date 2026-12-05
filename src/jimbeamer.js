@@ -1469,7 +1469,12 @@ function renderFlow(children, ctx) {
     if (seg.length) parts.push(renderSegment(seg, ctx));
     seg = [];
   };
+  // (an environment right after another, blank lines aside: jimbeamer writes the two with no
+  // blank line between, one paragraph in LaTeX, and app.css sets the second closer)
+  let afterRaw = false;
   for (const c of children) {
+    const joined = afterRaw && c.raw !== undefined;
+    afterRaw = c.raw !== undefined || (afterRaw && c.md !== undefined && !c.md.trim());
     if (c.dir !== undefined) {
       flush();
       parts.push(renderDirective(c, ctx));
@@ -1489,6 +1494,7 @@ function renderFlow(children, ctx) {
         // (verbatim is never looked at for what only a slide means; anything else is)
         const refused = ctx.doc && !VERBATIM_ENVS.has(c.raw) ? slideOnlyBlock(slideOnlyIn(c.text), ctx) : '';
         block = refused + rawEnvironment(c.raw, c.text, ctx);
+        if (joined && !ctx.doc && MATH_ENVS.has(c.raw)) block = block.replace(/ class="/, ' class="jb-joined ');
         inl = `<span class="jb-inlineblock">${block}</span>`;
       } else if (c.math !== undefined) {
         block = mathHtml(c.math, true, ctx);
@@ -2416,7 +2422,8 @@ function directive(node, name, args, overlay, at, ctx) {
       // template's amsthm sets them; beamer numbers none on a slide)
       let label = name === 'proof' ? ctx.words.proof : name[0].toUpperCase() + name.slice(1);
       if (ctx.doc && name !== 'proof') label += ` ${++ctx.theorems}`;
-      title = `${escapeHtml(label)}${title ? ` (${title})` : ''}${name === 'proof' ? '.' : ''}`;
+      // (a proof's optional argument is its title, beamer's and amsthm's both: "Proof of X.")
+      title = name === 'proof' ? `${title || escapeHtml(label)}.` : `${escapeHtml(label)}${title ? ` (${title})` : ''}`;
     }
     const qed = name === 'proof' ? '<span class="jb-qed" aria-label="end of proof">∎</span>' : '';
     const kind = THEOREMS.has(name) ? `jb-theorem jb-thm-${name}${UPRIGHT_THEOREMS.has(name) ? ' jb-thm-upright' : ''}`
@@ -2600,7 +2607,8 @@ function rawEnvironment(name, text, ctx) {
           body = body.slice(close + 1);
         }
       }
-      if (THEOREMS.has(name)) title = `${name[0].toUpperCase()}${name.slice(1)}${title ? ` (${title})` : ''}`;
+      if (name === 'proof') title = `${title || escapeHtml(ctx.words.proof)}.`;
+      else if (THEOREMS.has(name)) title = `${name[0].toUpperCase()}${name.slice(1)}${title ? ` (${title})` : ''}`;
       return `<div class="jb-block jb-${THEOREMS.has(name) ? 'theorem' : name}">${title ? `<div class="jb-blocktitle">${title}</div>` : ''}`
         + `<div class="jb-blockbody">${latexBlock(body, ctx)}</div></div>`;
     }
@@ -2688,33 +2696,103 @@ function latexList(name, body, ctx) {
   return `<${tagName} class="jb-list">${lis.join('')}</${tagName}>`;
 }
 
-/** tabular & co. as a table: rows at \\, cells at &, rules dropped, \multicolumn spanning. */
+/**
+ * tabular & co. as a table: rows at \\, cells at &, \multicolumn spanning; aligned and ruled
+ * as the column spec says (l c r, p{…} and X at the left; | a rule between columns), \hline a
+ * rule above the row it precedes (or below the last), booktabs' \toprule, \midrule and
+ * \bottomrule its heavier and lighter ones.
+ */
 function table(name, body, ctx) {
   let s = body;
   // the arguments: tabularx and tabular* take a width first; all take a column spec
-  const skipArg = () => {
+  const arg = () => {
     const t = s.match(/^\s*(\[[^\]]*\])?\s*/);
     s = s.slice(t[0].length);
-    if (s[0] !== '{') return false;
+    if (s[0] !== '{') return null;
     const c = matchingBrace(s, 0);
-    if (c < 0) return false;
+    if (c < 0) return null;
+    const a = s.slice(1, c);
     s = s.slice(c + 1);
-    return true;
+    return a;
   };
-  if (name === 'tabularx' || name === 'tabular*' || name === 'tabulary') skipArg();
-  if (!skipArg()) return '';
+  if (name === 'tabularx' || name === 'tabular*' || name === 'tabulary') arg();
+  const spec = arg();
+  if (spec == null) return '';
+  const cols = columnSpec(spec);
+  const RULE = /^\s*\\(hline|toprule|midrule|bottomrule|cline\{[^}]*\}|cmidrule(?:\([^)]*\))?\{[^}]*\}|addlinespace(?:\[[^\]]*\])?)/;
   const rows = [];
+  let above = '';
   for (let row of splitTop(s, '\\\\')) {
-    row = row.replace(/^\s*\[[^\]]*\]/, '').replace(/\\(?:hline|toprule|midrule|bottomrule|cline\{[^}]*\}|cmidrule(?:\([^)]*\))?\{[^}]*\}|addlinespace(?:\[[^\]]*\])?)/g, '');
+    row = row.replace(/^\s*\[[^\]]*\]/, '');
+    // the rules at the head of the row: above it
+    let m;
+    while ((m = row.match(RULE))) {
+      const r = m[1].replace(/[{([].*$/, '');
+      if (r === 'hline' || r === 'toprule' || r === 'midrule' || r === 'bottomrule') above = { hline: 'jb-hl', toprule: 'jb-top', midrule: 'jb-mid', bottomrule: 'jb-bot' }[r];
+      row = row.slice(m[0].length);
+    }
+    row = row.replace(new RegExp(RULE.source.slice(4), 'g'), '');
     if (!row.trim()) continue;
+    let k = 0;
     const cells = splitTop(row, '&').map((c) => {
-      const mc = c.trim().match(/^\\multicolumn\{(\d+)\}\{[^{}]*\}\{([\s\S]*)\}$/);
-      if (mc) return `<td colspan="${+mc[1]}">${latexInline(mc[2], ctx)}</td>`;
-      return `<td>${latexInline(c.trim(), ctx)}</td>`;
+      const mc = c.trim().match(/^\\multicolumn\{(\d+)\}\{([^{}]*)\}\{([\s\S]*)\}$/);
+      const span = mc ? +mc[1] : 1;
+      const col = mc ? columnSpec(mc[2])[0] || {} : cols[k] || {};
+      const last = cols[k + span - 1] || {};
+      const cls = [col.align && col.align !== 'l' ? `jb-al-${col.align}` : '', col.left ? 'jb-vl' : '', (mc ? col.right : last.right) ? 'jb-vr' : ''].filter(Boolean).join(' ');
+      k += span;
+      return `<td${mc ? ` colspan="${span}"` : ''}${cls ? ` class="${cls}"` : ''}>${latexInline((mc ? mc[3] : c).trim(), ctx)}</td>`;
     });
-    rows.push(`<tr>${cells.join('')}</tr>`);
+    rows.push([above, cells.join('')]);
+    above = '';
   }
-  return `<table class="jb-table"><tbody>${rows.join('')}</tbody></table>`;
+  // (a rule after the last row: below it)
+  if (above && rows.length) rows[rows.length - 1].push(`${above}-below`);
+  const html = rows.map(([a, cells, below]) => {
+    const cls = [a, below].filter(Boolean).join(' ');
+    return `<tr${cls ? ` class="${cls}"` : ''}>${cells}</tr>`;
+  }).join('');
+  return `<table class="jb-table jb-tabular"><tbody>${html}</tbody></table>`;
+}
+
+/**
+ * A tabular's column spec as its columns: each one's alignment (l, c, r; p{}, m{}, b{} and X
+ * are l) and whether a rule (|) stands before (left) or after (right, the last one's) it;
+ * *{n}{…} repeated, @{…}, !{…}, >{…} and <{…} skipped.
+ */
+function columnSpec(spec) {
+  const cols = [];
+  let rule = false;
+  let src = spec;
+  for (let guard = 0; /\*\{\d+\}/.test(src) && guard < 8; guard++) {
+    src = src.replace(/\*\{(\d+)\}\{([^{}]*)\}/g, (_, n, x) => x.repeat(Math.min(+n, 64)));
+  }
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (c === '|') {
+      if (cols.length && !rule) cols[cols.length - 1].right = true;
+      rule = true;
+      continue;
+    }
+    if ('@!><'.includes(c)) {
+      const o = src.indexOf('{', i);
+      const e = o >= 0 ? matchingBrace(src, o) : -1;
+      if (e > 0) i = e;
+      continue;
+    }
+    if ('lcrpmbXLCRJ'.includes(c)) {
+      if ('pmb'.includes(c)) {
+        const o = src.indexOf('{', i);
+        const e = o >= 0 ? matchingBrace(src, o) : -1;
+        if (e > 0) i = e;
+      }
+      // (a rule before a column but the first is the last one's after it)
+      if (cols.length && rule) cols[cols.length - 1].right = true;
+      cols.push({ align: 'cr'.includes(c) ? c : c === 'C' ? 'c' : c === 'R' ? 'r' : 'l', left: rule && !cols.length, right: false });
+      rule = false;
+    }
+  }
+  return cols;
 }
 
 /** `s` split at `sep` outside braces (and not escaped). */
