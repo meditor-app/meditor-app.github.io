@@ -177,29 +177,39 @@ const pageId = (by) => `${by} ${docKey(active)}`;
 
 // ---------------------------------------------------------------- tabs
 //
-// The page of a document whose tab is left is kept (its elements, out of the page), so that
-// coming back to it, if its text has not changed, shows it at once: a long deck takes a while
-// to render. Only the last few left are kept (KEEP_PAGES), for memory.
+// The page of a document whose tab is left is kept, as it is laid out, beside the one shown
+// (an <article> of its own, not drawn: app.css .markdown-body.away), so that coming back to
+// it, if its text has not changed, shows it at once: a long deck takes a while to render,
+// and even to lay out again. Only the last few left are kept (KEEP_PAGES), for memory. The
+// page in front is #preview.
 const KEEP_PAGES = 4;
 const kept = []; // the documents whose page is kept, the last left last
 
-/** The tab of the document in front is left: its page is kept with it, and the preview emptied. */
+/** The tab of the document in front is left: its page is kept with it, and an empty one shown. */
 export function stashPreview() {
   const out = $('preview');
   const d = active;
   clearTimeout(renderTimer);
   // (what is still on its way for it is not shown)
   shownAt = ++renderSeq;
-  d.preview = out.dataset.rendered ? {
-    nodes: [...out.childNodes], shown, rendered: out.dataset.rendered, by: out.dataset.renderedBy,
-    kind: renderer(), note: $('renderNote').textContent, page: pageId(renderer()), ctx: context(),
-  } : null;
-  forgetPreview(d, false);
-  if (d.preview) kept.push(d);
-  while (kept.length > KEEP_PAGES) kept.shift().preview = null;
+  forgetPreview(d);
+  if (out.dataset.rendered) {
+    d.preview = {
+      el: out, shown, by: out.dataset.renderedBy, kind: renderer(), note: $('renderNote').textContent,
+      page: pageId(renderer()), ctx: context(),
+    };
+    kept.push(d);
+    while (kept.length > KEEP_PAGES) forgetPreview(kept[0]);
+    out.removeAttribute('id');
+    out.classList.add('away');
+    const fresh = document.createElement('article');
+    fresh.id = 'preview';
+    fresh.className = 'markdown-body';
+    out.after(fresh);
+  } else {
+    out.replaceChildren();
+  }
   shown = null;
-  out.replaceChildren();
-  out.dataset.rendered = '';
   $('renderNote').textContent = '';
   sync.previewBlocks = null;
 }
@@ -211,29 +221,33 @@ export function stashPreview() {
 export function showPreview() {
   const d = active;
   const p = d.preview;
-  forgetPreview(d);
   const now = context();
-  if (!p || !isMdDoc() || p.rendered !== src().value || p.kind !== renderer() || !Object.keys(now).every((k) => now[k] === p.ctx[k])) {
+  if (!p || !isMdDoc() || p.el.dataset.rendered !== src().value || p.kind !== renderer() || !Object.keys(now).every((k) => now[k] === p.ctx[k])) {
+    forgetPreview(d);
     return renderPreview(true);
   }
+  const i = kept.indexOf(d);
+  if (i >= 0) kept.splice(i, 1);
+  d.preview = null;
   const out = $('preview');
   if ($('renderer').value !== p.kind) $('renderer').value = p.kind;
-  out.replaceChildren(...p.nodes);
-  out.dataset.rendered = p.rendered;
-  out.dataset.renderedBy = p.by;
+  p.el.classList.remove('away');
+  out.remove(); // (the kept page stays where it is: moved, it would be laid out anew)
+  p.el.id = 'preview';
   shown = p.shown;
   shownAt = ++renderSeq;
   $('renderNote').textContent = p.note;
   sync.previewBlocks = null;
-  restoreSteps(out, p.page);
+  restoreSteps(p.el, p.page);
   return Promise.resolve();
 }
 
-/** `d`'s page is kept no longer (its tab is closed, or shown). */
-export function forgetPreview(d, all = true) {
-  if (all) d.preview = null;
+/** `d`'s page is kept no longer (its tab is closed, it is read anew, or others were left since). */
+export function forgetPreview(d) {
   const i = kept.indexOf(d);
   if (i >= 0) kept.splice(i, 1);
+  d.preview?.el.remove();
+  d.preview = null;
 }
 
 // ---------------------------------------------------------------- showing it

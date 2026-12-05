@@ -1027,7 +1027,7 @@ async function main() {
     await waitFor('opened.md again', `document.getElementById('docPath').textContent.includes('opened.md') && location.hash === '#local=${id}'`);
     // not saved: kept as its draft, and there after a reload
     await typeInEditor('Not saved yet.\n');
-    await waitFor('its draft', `(localStorage.getItem('meditor:file:${id}') || '').includes('Not saved yet.') && document.querySelector('#tabList .tab.front.dirty')`);
+    await waitFor('its draft', `(localStorage.getItem('meditor:file:${id}') || '').includes('Not saved yet.') && document.querySelector('#tabList .tab.front.changed')`);
     leaving.accept = true; // (the page asks before it is left: a file has changes not saved to it)
     try {
       await cdp.send('Page.reload');
@@ -1216,13 +1216,13 @@ async function main() {
     assert(!(await evaluate(`${src}.value`)).includes('Guide edit.'), 'guide.md’s undo did not take its edit');
     await typeInEditor('Guide again.');
     await waitFor('both drafts stored', `(localStorage.getItem(${JSON.stringify(draftKey('README.md'))}) || '').includes('One Kept') && (localStorage.getItem(${JSON.stringify(draftKey('docs/guide.md'))}) || '').includes('Guide again.')`);
-    await waitFor('both marked', `${tabOf('README.md')}.classList.contains('dirty') && ${tabOf('guide.md')}.classList.contains('dirty')`);
+    await waitFor('both marked', `${tabOf('README.md')}.classList.contains('changed') && ${tabOf('guide.md')}.classList.contains('changed')`);
     // a reload: the same tabs, guide.md in front; README.md not read until it is shown
     const tabs = await evaluate(`[...document.querySelectorAll('#tabList .tab .nm')].map((n) => n.textContent).join(' ')`);
     await navigate(`${origin}/?tabs`);
     await waitFor('guide.md in front again', `${front} === 'guide.md' && ${src}.value.endsWith('Guide again.') && location.hash.includes('path=docs/guide.md')`);
     assert(await evaluate(`[...document.querySelectorAll('#tabList .tab .nm')].map((n) => n.textContent).join(' ')`) === tabs, 'other tabs after the reload');
-    await waitFor('README.md marked, its draft there', `${tabOf('README.md')}.classList.contains('dirty')`);
+    await waitFor('README.md marked, its draft there', `${tabOf('README.md')}.classList.contains('changed')`);
     // a middle click closes README.md; its draft stays
     await evaluate(`${tabOf('README.md')}.querySelector('.tabname').dispatchEvent(new MouseEvent('auxclick', { button: 1, bubbles: true }))`);
     await waitFor('README.md’s tab gone', `!${tabOf('README.md')} && ${front} === 'guide.md'`);

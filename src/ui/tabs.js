@@ -59,7 +59,7 @@ function leave() {
   d.banner = stashBanner();
   d.scroll = { src: d.ta.scrollTop, preview: $('previewScroll').scrollTop, focused: document.activeElement === d.ta };
   stashPreview();
-  d.wrap.hidden = true;
+  d.wrap.classList.add('away');
 }
 
 /**
@@ -76,7 +76,7 @@ export function activateDoc(d, { show = true, focus = false } = {}) {
   makeSource(d);
   setActive(d);
   giveIds(d);
-  d.wrap.hidden = false;
+  d.wrap.classList.remove('away');
   drafts.session = d.drafts;
   setHlState(d.hl);
   unstashBanner(d.banner);
@@ -100,6 +100,8 @@ export function activateDoc(d, { show = true, focus = false } = {}) {
     offerIncoming();
     updateStats();
     if ((focus || scroll?.focused) && state.view !== 'preview') d.ta.focus({ preventScroll: true });
+  } else {
+    forgetPreview(d); // (it is read anew, and rendered so)
   }
   renderTabs();
   saveTabs();
@@ -266,7 +268,8 @@ function labels() {
       if (d.kind === 'repo') {
         const dir = dirname(d.loc.path);
         const twin = tabs.items.some((x) => x !== d && x.kind === 'repo' && basename(x.loc.path) === n && dirname(x.loc.path) === dir);
-        where = twin || !dir ? `${d.loc.name}@${d.loc.ref}${dir ? `/${dir}` : ''}` : dir;
+        // its directory; at the top, its repository; the same path elsewhere: its repository and branch
+        where = twin ? `${d.loc.name}@${d.loc.ref}${dir ? `/${dir}` : ''}` : dir || d.loc.name;
       } else where = d.kind === 'scratch' ? 'scratchpad' : 'this computer';
     }
     const title = d.kind === 'repo' ? `${d.loc.owner}/${d.loc.name} @ ${d.loc.ref} : ${d.loc.path}`
@@ -294,7 +297,7 @@ export function renderTabs() {
   for (const { d, name, where, title } of labels()) {
     const front = d === tabs.active;
     const box = document.createElement('div');
-    box.className = `tab${front ? ' front' : ''}${marked(d) ? ' dirty' : ''}`;
+    box.className = `tab${front ? ' front' : ''}${marked(d) ? ' changed' : ''}`;
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'tabname';
@@ -321,6 +324,7 @@ export function renderTabs() {
   $('tabScratch').hidden = !!tabs.find(SCRATCH);
   $('tabClose').disabled = !tabs.active;
   tabEls.get(tabs.active)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  saveTabs(); // (a document's key may have changed: renamed, committed to another branch)
 }
 
 /** The ● of `d`'s tab, brought up to date (as the text changes). */
@@ -328,8 +332,8 @@ export function markTab(d) {
   const box = tabEls.get(d);
   if (!box) return;
   const m = marked(d);
-  if (box.classList.contains('dirty') === m) return;
-  box.classList.toggle('dirty', m);
+  if (box.classList.contains('changed') === m) return;
+  box.classList.toggle('changed', m);
   const i = tabs.items.indexOf(d);
   const o = $('tabSelect').options[i];
   if (o) o.textContent = m ? `● ${o.textContent}` : o.textContent.replace(/^● /, '');
@@ -347,6 +351,12 @@ export function initTabs() {
     if (e.target.closest('.tabx')) closeDoc(d);
     else showTab(d);
   });
+  // more tabs than fit: the row scrolls sideways, with the wheel too
+  list.addEventListener('wheel', (e) => {
+    if (!e.deltaY || e.deltaX || list.scrollWidth <= list.clientWidth) return;
+    e.preventDefault();
+    list.scrollLeft += e.deltaY;
+  }, { passive: false });
   // a middle click closes (and does not scroll the page)
   list.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
   list.addEventListener('auxclick', (e) => {

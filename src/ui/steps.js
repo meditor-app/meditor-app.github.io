@@ -199,7 +199,7 @@ function currentFrame() {
 }
 
 export function initSteps() {
-  $('preview').addEventListener('click', (e) => {
+  $('previewScroll').addEventListener('click', (e) => {
     const b = e.target.closest?.('.jb-stepper button[data-step]');
     if (b) stepBy(b.closest('.jb-frame'), +b.dataset.step);
   });

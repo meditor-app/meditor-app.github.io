@@ -40,7 +40,7 @@ import { onPreviewClick, onPreviewCopy, onPreviewDblClick } from './ui/previewev
 import { steps, applySteps, initSteps } from './ui/steps.js';
 import { openQuick, initQuick } from './ui/quickswitch.js';
 import { onRecentClick } from './ui/recent.js';
-import { initTabs, restoreTabs, onTabKey, anyLocalDirty, forgetRepos } from './ui/tabs.js';
+import { initTabs, restoreTabs, saveTabs, onTabKey, anyLocalDirty, forgetRepos } from './ui/tabs.js';
 import { refreshRepos, openRepoDialog, renderRepoList, openByUrl } from './ui/repos.js';
 import { sync, syncFrom } from './ui/scrollsync.js';
 import { initSuggest } from './ui/suggest.js';
@@ -155,14 +155,15 @@ export async function boot() {
   initQuick();
   $('brokenLinks').addEventListener('click', nextBrokenLink);
   $('previewScroll').addEventListener('scroll', () => syncFrom('preview'), { passive: true });
-  $('preview').addEventListener('click', onPreviewClick);
-  $('preview').addEventListener('dblclick', onPreviewDblClick);
-  $('preview').addEventListener('copy', onPreviewCopy);
+  // (on its scroller: each tab has its own page, the one in front #preview, see preview.js)
+  $('previewScroll').addEventListener('click', onPreviewClick);
+  $('previewScroll').addEventListener('dblclick', onPreviewDblClick);
+  $('previewScroll').addEventListener('copy', onPreviewCopy);
   // an image that loads (or is swapped in) or a <details> that opens moves the blocks below
   // it; neither event bubbles, so they are caught on the way down (#31)
   const moved = () => { sync.previewBlocks = null; };
-  $('preview').addEventListener('load', moved, true);
-  $('preview').addEventListener('toggle', moved, true);
+  $('previewScroll').addEventListener('load', moved, true);
+  $('previewScroll').addEventListener('toggle', moved, true);
   $('renderer').addEventListener('change', (e) => {
     setRenderer(e.target.value);
     savePrefs();
@@ -362,6 +363,7 @@ export async function boot() {
   addEventListener('pagehide', () => {
     lifecycle.leaving = true;
     saveDraftNow();
+    saveTabs();
     closeIdb();
   });
   // a phone may kill a page in the background without pagehide (switching apps, the tab

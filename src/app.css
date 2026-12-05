@@ -231,7 +231,7 @@ a { color: var(--link); }
 .tablist { display: flex; align-items: flex-end; gap: 2px; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .tablist::-webkit-scrollbar { display: none; }
 .tab {
-  display: flex; align-items: center; flex: 0 1 auto; min-width: 76px; max-width: 220px;
+  display: flex; align-items: center; flex: 0 1 auto; min-width: 108px; max-width: 220px;
   margin-top: 4px; border: 1px solid transparent; border-bottom: none; border-radius: 7px 7px 0 0;
   color: var(--ink-soft);
 }
@@ -240,16 +240,16 @@ a { color: var(--link); }
 .tab button { border: none; background: none; min-height: 0; border-radius: 6px; }
 .tab .tabname { flex: 1 1 auto; min-width: 0; padding: 5px 2px 5px 10px; gap: 6px; font-size: 12.5px; color: inherit; }
 .tab .tabname:focus-visible { outline-offset: -2px; }
-.tab .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab .nm { flex: 0 1 auto; min-width: 4ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tab.front .nm { font-weight: 600; }
-.tab .where { font-size: 11px; color: var(--ink-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; min-width: 2em; }
+.tab .where { flex: 0 1000 auto; min-width: 0; font-size: 11px; color: var(--ink-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; }
 /* × closes; with changes not committed or saved, a ● in its place until it is pointed at */
 .tab .tabx { flex: none; width: 20px; height: 20px; padding: 0; margin-right: 4px; justify-content: center; color: var(--ink-faint); font-size: 14px; line-height: 1; }
 .tab .tabx .dot { display: none; color: var(--accent); font-size: 10px; }
-.tab.dirty .tabx .dot { display: inline; }
-.tab.dirty .tabx .cross { display: none; }
-.tab.dirty .tabx:is(:hover, :focus-visible) .dot { display: none; }
-.tab.dirty .tabx:is(:hover, :focus-visible) .cross { display: inline; }
+.tab.changed .tabx .dot { display: inline; }
+.tab.changed .tabx .cross { display: none; }
+.tab.changed .tabx:is(:hover, :focus-visible) .dot { display: none; }
+.tab.changed .tabx:is(:hover, :focus-visible) .cross { display: inline; }
 .tab .tabx .cross { visibility: hidden; }
 .tab:is(.front, :hover) .tabx .cross, .tab .tabx:focus-visible .cross { visibility: visible; }
 .tab .tabx:hover { background: var(--rule-soft); color: var(--ink); }
@@ -389,6 +389,9 @@ a.minor:hover { color: var(--accent); }
    both, here, and nothing in the copy may change a character's width (colours only). */
 .sources { position: relative; flex: 1 1 auto; min-height: 0; display: flex; }
 .srcwrap { position: relative; flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; background: var(--plate); }
+/* another tab's (src/ui/tabs.js): not drawn, but laid out as it was left, so that it comes back
+   at once (a long document's lines take a while to lay out again) */
+.srcwrap.away { position: absolute; inset: 0; z-index: -1; visibility: hidden; content-visibility: hidden; pointer-events: none; }
 .src, .srchltext {
   margin: 0;
   border: none;
@@ -495,7 +498,11 @@ a.minor:hover { color: var(--accent); }
    that changed in a long page (src/ui/preview.js replaces only those), not the whole page.
    Without it, typing in a 5,000-line README spent over 100 ms per keystroke laying out the
    page. */
-.previewscroll { flex: 1 1 auto; overflow: auto; contain: strict; }
+.previewscroll { flex: 1 1 auto; overflow: auto; contain: strict; display: grid; grid-template: auto / minmax(0, 1fr); align-content: start; }
+/* the pages of the tabs (src/ui/preview.js), one over the other: the others' not drawn, and
+   of no height, but laid out as they were left, so that showing one again is quick */
+.previewscroll > .markdown-body { grid-area: 1 / 1; align-self: start; min-width: 0; width: 100%; }
+.markdown-body.away { visibility: hidden; content-visibility: hidden; pointer-events: none; }
 
 /* recent files: in the file panel and the "open" dialog */
 .recentbox { border-bottom: 1px solid var(--rule-soft); padding: 4px 6px; font-size: 12.5px; }
