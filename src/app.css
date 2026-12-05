@@ -1147,6 +1147,14 @@ a.minor:hover { color: var(--accent); }
 /* an equation's number, at the right margin as LaTeX sets it */
 .markdown-body .jb-math-display.jb-numbered { position: relative; padding-left: 3em; padding-right: 3em; }
 .markdown-body .jb-eqno { position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
+/* numbered a row (align, gather …: texmath.js's rowTags): the table across the line, a column
+   either side of the formula as wide as the other, the number at the right of its row, centred
+   on it, as amsmath sets it */
+.markdown-body .jb-math-display.jb-numbered-rows { position: relative; padding-left: 3em; padding-right: 3em; }
+.markdown-body mtable.tex-numbered > mtr > mtd.tex-eqpad { padding: 0; }
+.markdown-body mtable.tex-numbered > mtr > mtd.tex-eqno { position: absolute; right: 0; white-space: nowrap; }
+.markdown-body mtd.tex-eqno > mtext { font-family: var(--sans); }
+.markdown-body .jb-frame mtd.tex-eqno > mtext { font-family: var(--jb-sans); }
 /* footnotes: at the foot of the slide (or the end of the document) */
 .markdown-body .jb-fnref { font-size: 0.7em; line-height: 0; }
 .markdown-body .jb-fnref a, .markdown-body .jb-fn sup { color: inherit; text-decoration: none; }

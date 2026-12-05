@@ -2338,7 +2338,14 @@ function directive(node, name, args, overlay, at, ctx) {
   if (name === 'quote' || name === 'quotation' || name === 'verse') {
     return `<blockquote class="jb-quote"${at}>${flow(node.children)}</blockquote>`;
   }
-  // @equation … @end equation and its kin hold LaTeX maths, not Markdown
+  // @equation … @end equation and its kin hold LaTeX maths, not Markdown. `@align*` is read
+  // as meant, unnumbered, and marked: jimbeamer takes the star for an argument and writes
+  // \begin{align}{*}, rows numbered and a stray * in front.
+  if (MATH_ENVS.has(name) && MATH_ENVS.has(`${name}*`) && /^\*(?![^\s])/.test(args)) {
+    const note = `jimbeamer reads the * as an argument and writes \\begin{${name}}{*}: LaTeX numbers the rows and sets a stray *. `
+      + `Write \\begin{${name}*} … \\end{${name}*} as raw LaTeX instead, or end each row with \\nonumber (jimbeamer#62)`;
+    return mathEnvironment(`${name}*`, `${args.slice(1)}\n${directiveSource(node.children)}`, ctx, at, note);
+  }
   if (MATH_ENVS.has(name)) return mathEnvironment(name, `${args}\n${directiveSource(node.children)}`, ctx, at);
   return `<div class="jb-env"${at}>${tag(`${name}${overlay}${args ? ` ${args}` : ''}`)}${flow(node.children)}</div>`;
 }
@@ -2355,15 +2362,79 @@ function directiveSource(children) {
   }).join('\n');
 }
 
-// numbered as LaTeX numbers them: one number for the whole display
+// numbered as LaTeX numbers them: one number for the whole display (multline's on its last
+// row), or one a row (amsmath's align, gather, flalign, alignat and LaTeX's eqnarray)
 const NUMBERED_MATH = new Set(['equation', 'multline']);
+const NUMBERED_ROWS = new Set(['align', 'gather', 'flalign', 'alignat', 'eqnarray']);
+const NO_NUMBER = /\\(?:nonumber|notag)(?![A-Za-z])/;
+const EQ_TAG = /\\tag(\*?)\s*\{((?:[^{}]|\{[^{}]*\})*)\}/;
 
-/** A display-maths environment, its body the TeX between \begin and \end; numbered as on paper. */
-function mathEnvironment(name, body, ctx, at = '') {
-  const html = mathHtml(`\\begin{${name}}${body}\\end{${name}}`, true, ctx);
-  const numbered = NUMBERED_MATH.has(name) && !/\\(?:nonumber|notag|tag)(?![A-Za-z])/.test(body);
-  const open = html.replace('<div class="jb-math jb-math-display"', `<div class="jb-math jb-math-display${numbered ? ' jb-numbered' : ''}"${at}`);
-  return numbered ? open.replace(/<\/div>$/, `<span class="jb-eqno">(${++ctx.equations})</span></div>`) : open;
+/**
+ * A display-maths environment, its body the TeX between \begin and \end, numbered as on paper
+ * (on the deck's or the document's one counter): a row with \nonumber or \notag gets no
+ * number, one with \tag{x} gets (x) (\tag*{x}: x) and moves the counter on by nothing.
+ */
+function mathEnvironment(name, body, ctx, at = '', note = '') {
+  const tip = `\\begin{${name}}${body}\\end{${name}}`;
+  const title = note ? `${note}\n\n${tip}` : null;
+  const err = note ? ' jb-error' : '';
+  const open = (html, cls) => html.replace('<div class="jb-math jb-math-display"', `<div class="jb-math jb-math-display${cls}${err}"${at}`);
+  if (NUMBERED_ROWS.has(name) || name === 'multline') {
+    const rows = mathRows(body);
+    const last = rows.length - 1;
+    const tags = rows.map((r, i) => {
+      const tag = r.match(EQ_TAG);
+      if (tag) return tag[1] ? tag[2] : `(${tag[2]})`;
+      if (NO_NUMBER.test(r) || (name === 'multline' && i < last)) return '';
+      return `(${++ctx.equations})`;
+    });
+    const tex = `\\begin{${name}}${rows.map((r) => r.replace(EQ_TAG, '')).join('\\\\')}\\end{${name}}`;
+    return open(mathHtml(tex, true, ctx, title ?? tip, tags), ' jb-numbered-rows');
+  }
+  const html = mathHtml(tip, true, ctx, title);
+  if (!NUMBERED_MATH.has(name)) return open(html, '');
+  const tag = body.match(EQ_TAG);
+  if (!tag && NO_NUMBER.test(body)) return open(html, '');
+  if (tag) {
+    // (the tag in the number's place, not in the formula)
+    const untagged = mathHtml(`\\begin{${name}}${body.replace(EQ_TAG, '')}\\end{${name}}`, true, ctx, title ?? tip);
+    return open(untagged, ' jb-numbered').replace(/<\/div>$/, `<span class="jb-eqno">${escapeHtml(tag[1] ? tag[2] : `(${tag[2]})`)}</span></div>`);
+  }
+  return open(html, ' jb-numbered').replace(/<\/div>$/, `<span class="jb-eqno">(${++ctx.equations})</span></div>`);
+}
+
+/**
+ * A maths environment's body split into its rows, at each `\\` outside braces and inner
+ * environments (with what follows it, `*` and `[len]`, dropped); a last row that is empty (a
+ * trailing `\\`) is no row, as texmath.js reads it.
+ */
+function mathRows(body) {
+  const rows = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < body.length; i++) {
+    const c = body[i];
+    if (c === '{') depth++;
+    else if (c === '}') depth--;
+    else if (c === '\\') {
+      if (body.startsWith('\\begin{', i)) { depth++; i += 6; continue; }
+      if (body.startsWith('\\end{', i)) { depth--; i += 4; continue; }
+      if (body[i + 1] === '\\' && depth === 0) {
+        rows.push(body.slice(from, i));
+        let j = i + 2;
+        if (body[j] === '*') j++;
+        const opt = body.slice(j).match(/^\s*\[[^\]]*\]/);
+        if (opt) j += opt[0].length;
+        from = j;
+        i = j - 1;
+        continue;
+      }
+      i++;
+    }
+  }
+  const tail = body.slice(from);
+  if (tail.trim() || !rows.length) rows.push(tail);
+  return rows;
 }
 
 // ---------------------------------------------------------------- raw LaTeX
@@ -3082,10 +3153,10 @@ function graphic(path, opt, ctx) {
  * Maths as MathML (texmath.js), the source in the tooltip; the deck's macros expanded, and
  * those the formula defines its own (a formula is a group in LaTeX).
  */
-function mathHtml(tex, display, ctx, title = null) {
+function mathHtml(tex, display, ctx, title = null, rowTags = null) {
   const t = String(tex).trim();
   const tip = escapeHtml(title ?? (display ? t : `$${t}$`)).replace(/[\uE002\uE003]/g, '');
-  const math = texToMathML(t, { display, macros: ctx.macros, scoped: true, strict: true, preamble: false });
+  const math = texToMathML(t, { display, macros: ctx.macros, scoped: true, strict: true, preamble: false, rowTags });
   return display
     ? `<div class="jb-math jb-math-display" title="${tip}">${math}</div>`
     : `<span class="jb-math" title="${tip}">${math}</span>`;
