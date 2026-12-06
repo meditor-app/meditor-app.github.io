@@ -982,8 +982,10 @@ export function renderDeck(source, opts = {}) {
   const minted = /^minted$/i.test(scalar(meta.highlighter).trim()) ? ' jb-minted' : '';
   const cls = `jb-deck jb-ar-${ratio} jb-fs-${FONT_SIZES.has(pt) ? pt : 11} ${look.cls}${minted}`;
   // beamer sets a formula's letters in the text's sans serif, slanted: a single Latin letter
-  // (which MathML would turn into a maths italic) marked so that app.css can
-  const html = parts.join('\n').replace(/<mi>([A-Za-z])<\/mi>/g, '<mi class="jb-v">$1</mi>').replaceAll(TOTAL, num);
+  // (which MathML would turn into a maths italic) marked so that app.css can; upright to
+  // MathML (Safari maps a bare one to the maths italic character, which the text's font has
+  // not, whatever the CSS says), slanted by app.css
+  const html = parts.join('\n').replace(/<mi>([A-Za-z])<\/mi>/g, '<mi class="jb-v" mathvariant="normal">$1</mi>').replaceAll(TOTAL, num);
   return `<div class="${cls}"${langAttr(meta)} data-jb-ratio="${(w / h).toFixed(4)}">\n${html}\n</div>`;
 }
 
