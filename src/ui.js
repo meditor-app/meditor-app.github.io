@@ -35,6 +35,7 @@ import { initInstall } from './ui/install.js';
 import { saveDraftNow, askKeep, onStorage } from './ui/keepdrafts.js';
 import { openLocal, pickLocal, saveAs, saveLocal } from './ui/localfiles.js';
 import { menuFor, closeMenu, onMenuKey } from './ui/menus.js';
+import { onSrcMoreClick } from './ui/srcmenu.js';
 import { go, route } from './ui/navigation.js';
 import { onPaste, onDragOver, onDrop } from './ui/paste.js';
 import { renderPreview } from './ui/preview.js';
@@ -117,6 +118,7 @@ export async function boot() {
   $('openRepo2').addEventListener('click', openRepoDialog);
   $('download').addEventListener('click', onDownloadClick);
   $('share').addEventListener('click', onShareClick);
+  $('srcMore').addEventListener('click', onSrcMoreClick);
   $('commit').addEventListener('click', () => (!state.loc && local?.handle ? saveLocal() : openCommitDialog()));
   $('localFile').accept = LOCAL_ACCEPT;
   // where the browser has it, a picker that gives a handle, so that the file can be saved back

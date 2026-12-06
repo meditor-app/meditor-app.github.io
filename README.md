@@ -110,9 +110,11 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
     quotes or dashes, no text replacements (macOS's "omw" → "On my way!"), no
     autocorrection, which would corrupt Markdown and LaTeX. Spelling is still underlined,
     and a suggestion picked from the context menu still goes in
-  - *line numbers* in the panel's header (an icon on a phone): each line of the source
+  - *line numbers* in the panel's header: each line of the source
     numbered where it begins, however it wraps, the caret's line (the status bar's *Ln*)
     picked out; a click on a number selects its line, a drag the lines it passes over
+  - on a phone, the panel's header keeps the document's name, *share* and a *⋯* menu, which
+    holds *find and replace*, *draft history* and the three settings above, ticked while on
   - *step overlays* in the rendered panel's header, for a jimbeamer deck: on, a frame's
     slides one at a time, as in the PDF; off (the default), all at once, marked where they are
   - *source / both / rendered* choose the panels; *files* hides the file list; drag the gaps
@@ -540,6 +542,7 @@ same files are what GitHub Pages serves.
 | `src/ui/fileops.js` | renaming, moving, deleting files, and new ones |
 | `src/ui/download.js` | download, and export as a web page or print |
 | `src/ui/share.js` | the share menu: a link copied, or handed to the share sheet |
+| `src/ui/srcmenu.js` | on a phone, the source header's find, history and settings in a menu |
 | `src/ui/sharedtext.js` | a text shared with a link, opened in a tab of its own (a local file's tab with no file) |
 | `src/ui/localfiles.js` | files on this computer, opened into the scratchpad (or a tab of their own) and saved back |
 | `src/ui/view.js`, `src/ui/install.js` | the panels, their sizes, the theme; installing as an app |

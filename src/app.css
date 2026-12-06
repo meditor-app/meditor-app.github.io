@@ -198,6 +198,10 @@ a { color: var(--link); }
 }
 .menu button { border-color: transparent; background: none; justify-content: flex-start; white-space: nowrap; }
 .menu button:hover:not(:disabled), .menu button:focus-visible { background: var(--panel); border-color: transparent; }
+.menu .menusep { height: 1px; margin: 3px 2px; background: var(--rule-soft); }
+/* a setting in it: ✓ while on, in a column of its own that the other items line up with */
+.menu.checks button::before { content: ""; flex: none; width: 1.3em; }
+.menu.checks button[aria-checked="true"]::before { content: "✓"; color: var(--accent); }
 .menu .menunote { margin: 2px 0 0; padding: 6px 8px 4px; max-width: 280px; border-top: 1px solid var(--rule-soft); font-size: 12px; line-height: 1.4; color: var(--ink-soft); }
 #download .ico { display: none; }
 /* a Markdown file's download opens a menu (also: web page, print) */
@@ -454,7 +458,6 @@ a.minor:hover { color: var(--accent); }
 .lnnums { position: relative; }
 .lnnums > div { position: absolute; left: 0; right: 8px; white-space: nowrap; }
 .lnnums > .cur { color: var(--ink); font-weight: 600; }
-.lntoggle .ico { display: none; width: 14px; height: 14px; flex: none; }
 
 .srchl .mk { color: var(--ink-faint); }
 .srchl .hd { color: var(--accent); }
@@ -526,6 +529,8 @@ a.minor:hover { color: var(--accent); }
 .panehead button.flat { border: none; background: none; min-height: 22px; padding: 0 4px; }
 .panehead button.flat:hover { color: var(--accent); }
 #historyBtn .ico { width: 14px; height: 14px; display: block; }
+#srcMore { display: none; } /* (a phone's: below) */
+#srcMore .ico { width: 14px; height: 14px; display: block; }
 #share { gap: 4px; }
 #share .ico { width: 13px; height: 13px; display: block; flex: none; }
 /* its label only where the pane has room for it beside the file's name */
@@ -2080,13 +2085,11 @@ a.minor:hover { color: var(--accent); }
   #download .ico { display: block; }
   #download[aria-haspopup] .caret { display: none; }
   #share { min-width: 32px; justify-content: center; } /* (share: a finger's target) */
-  /* line numbers: an icon (accented while they are shown), so that the document's name keeps some room */
+  /* the source's header: find, history and its three settings in a menu (#srcMore), so that
+     the document's name has room */
   .editorpane .panehead { gap: 6px; }
-  .lntoggle { position: relative; min-width: 28px; min-height: 32px; justify-content: center; }
-  .lntoggle .ico { display: block; width: 16px; height: 16px; color: var(--ink-faint); border-radius: 3px; }
-  .lntoggle input:checked ~ .ico { color: var(--accent); }
-  .lntoggle input:focus-visible ~ .ico { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .lntoggle input, .lntoggle .lnlbl { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .editorpane .panehead .toggle, #findOpen, #historyBtn { display: none; }
+  #srcMore { display: inline-flex; min-width: 32px; justify-content: center; }
 }
 @media (max-width: 400px) {
   .toolbar { column-gap: 4px; }
