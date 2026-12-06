@@ -204,6 +204,13 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   one slide per page, each as large as fits the page and centred (a jimbeamer document, on
   portrait pages like any other); the browser's print
   dialog saves it as a PDF too.
+- **Share a link**: the share icon beside *on GitHub ↗* copies a link to the file — a
+  *meditor link* that opens it here (with its branch, unless that is the default one), or
+  the *GitHub link* — and, with the caret further down, links to that line (meditor puts the
+  caret there; GitHub's link goes to the heading above it, in a Markdown file). On a phone or
+  tablet the system's share sheet takes the link instead. A private repository's links work
+  only for those who can read it, and the menu says so. The scratchpad and local files have
+  no link to share.
 - **Commit** with *commit…* (`Ctrl+S`): see the changes, write a message, and commit straight
   to the branch, or to a new branch with a pull request opened for you. If the file changed on
   GitHub meanwhile, GitHub refuses the commit rather than lose that change; *merge with
@@ -318,7 +325,8 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   file, *save as…* saves a copy on your computer, and the file stays the repository's. Other
   browsers have no such dialog: there Ctrl+S downloads the scratchpad.
 - The address names the file in front (`#repo=owner/name&ref=main&path=README.md`), so it
-  can be bookmarked or shared, and the back button goes back to the tab before.
+  can be bookmarked or shared, and the back button goes back to the tab before. `&line=12`
+  after it opens the file with the caret on line 12.
 
 ## Installing it as an app
 
@@ -466,6 +474,7 @@ same files are what GitHub Pages serves.
 | `src/config.js` | the GitHub App's client ID and slug, and the relay's URL |
 | `worker/relay.js` | the sign-in relay (Cloudflare Worker) |
 | `src/links.js` | the address fragment, GitHub URLs, relative links inside a document |
+| `src/sharelink.js` | the links the share menu hands out: in meditor (and to a line), on GitHub (and to a line or heading) |
 | `src/edit.js` | the formatting commands, as pure functions on text + selection; what a paste of a URL does |
 | `src/htmlmd.js` | pasted HTML (a web page, Google Docs, Word) → Markdown, with its own small HTML parser |
 | `src/table.js` | GFM tables: finding the one at the cursor, padding its columns, moving between cells, rows and columns |
@@ -506,6 +515,7 @@ same files are what GitHub Pages serves.
 | `src/ui/backups.js` | backups of the drafts on GitHub, and other devices' drafts |
 | `src/ui/fileops.js` | renaming, moving, deleting files, and new ones |
 | `src/ui/download.js` | download, and export as a web page or print |
+| `src/ui/share.js` | the share menu: a link copied, or handed to the share sheet |
 | `src/ui/localfiles.js` | files on this computer, opened into the scratchpad (or a tab of their own) and saved back |
 | `src/ui/view.js`, `src/ui/install.js` | the panels, their sizes, the theme; installing as an app |
 | `src/app.css` | the look, shared with [quedit](https://quantum.fit.vut.cz/quedit/) |
