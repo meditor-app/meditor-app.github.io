@@ -149,14 +149,14 @@ function chooseQuick(i = quick.cur) {
 /**
  * Puts the caret at the start of source line `line` and scrolls both panels there: the
  * editor near its top, the rendered page by sync scroll, or (when sync scroll does not
- * apply) to the block of that line.
+ * apply) to the block of that line. `focus`: the editor takes it (a phone's keyboard comes up).
  */
-function goToLine(line) {
+export function goToLine(line, { focus = true } = {}) {
   const ta = src();
   let pos = 0;
   for (let k = 0; k < line && pos >= 0; k++) pos = ta.value.indexOf('\n', pos) + 1 || -1;
   if (pos < 0) pos = ta.value.length;
-  ta.focus({ preventScroll: true });
+  if (focus) ta.focus({ preventScroll: true });
   ta.setSelectionRange(pos, pos);
   if (state.view !== 'preview') ta.scrollTop = Math.max(0, caretBox(pos).top - ta.clientHeight / 6);
   if (state.view === 'preview' || (state.view === 'split' && !state.sync) || renderer() === 'github') {

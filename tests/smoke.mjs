@@ -636,6 +636,7 @@ async function main() {
       return r.blocks >= 4 && r.code && r.tasks === 2 ? r : null;
     })()`);
     assert(r.checked === 1, `${r.checked} task boxes ticked, not 1`);
+    assert(await evaluate(`document.getElementById('share').hidden && document.getElementById('viewOnGh').hidden`), 'the scratchpad offers a link to share');
     await waitFor('the scratchpad to be stored', `(localStorage.getItem('meditor:scratch') || '').includes('Smoke heading')`);
   }, ['boot']); // (in the page boot opened)
 
@@ -1258,6 +1259,35 @@ async function main() {
     assert(calls.find((c) => c.path === '/git/commits').body.message === 'Smoke test commit', 'the commit message was not ours');
     await waitFor('the drafts to be cleared', `!localStorage.getItem(${JSON.stringify(draftKey('README.md'))}) && !localStorage.getItem(${JSON.stringify(draftKey('docs/guide.md'))})`);
     log(`    ${seq.join(' → ')}`);
+  }, ['repository']);
+
+  // 5a ---------------------------------------------------------------
+  await check('share: a link with a line opens the file there; the menu copies its links', async () => {
+    await evaluate(`location.hash = '#repo=${OWNER}/${REPO}&ref=main&path=README.md&line=3'`);
+    // the caret on line 3 (after '# Notes\n\n'), and the address names the file alone
+    await waitFor('README.md, the caret on line 3', `document.getElementById('docPath').textContent.includes('README.md')
+      && document.getElementById('src').selectionStart === 9 && !location.hash.includes('line=')`);
+    assert(await evaluate(`!document.getElementById('share').hidden`), 'no share button for a repository file');
+    // no clipboard to grant in headless Chrome: what is written is kept
+    await evaluate(`Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: (t) => { window.smokeCopied = t; return Promise.resolve(); } })`);
+    const pick = async (label) => {
+      await evaluate(`window.smokeCopied = null; document.getElementById('toast').hidden = true; document.getElementById('share').click()`);
+      await waitFor('the share menu', `!document.getElementById('menu').hidden && document.activeElement?.closest('#menu')`);
+      const labels = await evaluate(`[...document.querySelectorAll('#menu button')].map((b) => b.textContent)`);
+      const i = labels.indexOf(label);
+      assert(i >= 0, `the menu has ${labels.join(', ')}`);
+      await evaluate(`document.querySelectorAll('#menu button')[${i}].click()`);
+      await waitFor('the link copied', `window.smokeCopied && !document.getElementById('toast').hidden && document.getElementById('toast').textContent.includes('Link copied') && document.getElementById('menu').hidden`);
+      return evaluate('window.smokeCopied');
+    };
+    const base = `${origin}/`;
+    let got = await pick('meditor link');
+    assert(got === `${base}#repo=${OWNER}/${REPO}&path=README.md`, `copied ${got}`);
+    got = await pick('meditor link to line 3');
+    assert(got === `${base}#repo=${OWNER}/${REPO}&path=README.md&line=3`, `copied ${got}`);
+    got = await pick('GitHub link to “Notes”');
+    assert(got === `https://github.com/${OWNER}/${REPO}/blob/main/README.md#notes`, `copied ${got}`);
+    assert(await evaluate(`!document.querySelector('#menu .menunote')`), 'a public repository said to be private');
   }, ['repository']);
 
   // 5a' --------------------------------------------------------------

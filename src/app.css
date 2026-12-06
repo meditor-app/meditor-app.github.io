@@ -198,6 +198,7 @@ a { color: var(--link); }
 }
 .menu button { border-color: transparent; background: none; justify-content: flex-start; white-space: nowrap; }
 .menu button:hover:not(:disabled), .menu button:focus-visible { background: var(--panel); border-color: transparent; }
+.menu .menunote { margin: 2px 0 0; padding: 6px 8px 4px; max-width: 280px; border-top: 1px solid var(--rule-soft); font-size: 12px; line-height: 1.4; color: var(--ink-soft); }
 #download .ico { display: none; }
 /* a Markdown file's download opens a menu (also: web page, print) */
 #download .caret { display: none; font-size: 10px; color: var(--ink-faint); margin-left: -1px; }
@@ -495,6 +496,11 @@ a.minor:hover { color: var(--accent); }
 .panehead button.flat { border: none; background: none; min-height: 22px; padding: 0 4px; }
 .panehead button.flat:hover { color: var(--accent); }
 #historyBtn .ico { width: 14px; height: 14px; display: block; }
+#share { gap: 4px; }
+#share .ico { width: 13px; height: 13px; display: block; flex: none; }
+/* its label only where the pane has room for it beside the file's name */
+#share .sharelbl { display: none; }
+@media (min-width: 1400px) { #share .sharelbl { display: inline; } }
 
 /* Its size is the panel's, never its content's: so the browser lays out again only the block
    that changed in a long page (src/ui/preview.js replaces only those), not the whole page.
@@ -1985,6 +1991,7 @@ a.minor:hover { color: var(--accent); }
   #quickOpen, #download { min-width: 40px; justify-content: center; }
   #download .ico { display: block; }
   #download[aria-haspopup] .caret { display: none; }
+  #share { min-width: 32px; justify-content: center; } /* (share: a finger's target) */
 }
 @media (max-width: 400px) {
   .toolbar { column-gap: 4px; }

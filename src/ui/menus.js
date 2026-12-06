@@ -9,7 +9,10 @@ import { $, el } from './context.js';
 
 export let menuFor = null;
 
-/** Opens the menu of `items` ({label, title, disabled, run}) under `button`, or closes it if open. */
+/**
+ * Opens the menu of `items` ({label, title, disabled, run}, or {note}: a line of text) under
+ * `button`, or closes it if open.
+ */
 export function openMenu(button, items, viaKeyboard = false) {
   const m = $('menu');
   if (menuFor === button && !m.hidden) {
@@ -18,6 +21,11 @@ export function openMenu(button, items, viaKeyboard = false) {
   }
   closeMenu(false);
   m.replaceChildren(...items.map((it) => {
+    if (it.note) {
+      const p = el('p', 'menunote', it.note);
+      p.setAttribute('role', 'none');
+      return p;
+    }
     const b = el('button', '', it.label);
     b.type = 'button';
     b.setAttribute('role', 'menuitem');
