@@ -92,6 +92,8 @@ test('stored tabs are read back checked: no duplicates, no junk, the one in fron
   // only what a tab is, nothing more
   assert.deepEqual(storedTab({ loc: { ...loc('a.md'), sha: 'x' } }), { loc: loc('a.md') });
   assert.deepEqual(storedTab({ local: 'f-1', name: 'notes.md', x: 1 }), { local: 'f-1', name: 'notes.md' });
+  assert.deepEqual(storedTab({ local: 'f-1', name: 'a.py', shared: true }), { local: 'f-1', name: 'a.py', shared: true });
+  assert.deepEqual(storedTab({ local: 'f-1', name: 'a.py', shared: 'yes' }), { local: 'f-1', name: 'a.py' });
   assert.equal(storedTab({ loc: { owner: 'o', name: 'r', path: 'a.md' } }), null, 'a branch is needed');
   // at most 50
   assert.equal(readTabs({ tabs: Array.from({ length: 80 }, (_, i) => ({ loc: loc(`${i}.md`) })) }).tabs.length, 50);

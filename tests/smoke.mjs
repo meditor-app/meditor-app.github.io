@@ -648,7 +648,7 @@ async function main() {
       return r.blocks >= 4 && r.code && r.tasks === 2 ? r : null;
     })()`);
     assert(r.checked === 1, `${r.checked} task boxes ticked, not 1`);
-    assert(await evaluate(`document.getElementById('share').hidden && document.getElementById('viewOnGh').hidden`), 'the scratchpad offers a link to share');
+    assert(await evaluate(`!document.getElementById('share').hidden && document.getElementById('viewOnGh').hidden`), 'the scratchpad offers no link with its text, or one to GitHub');
     await waitFor('the scratchpad to be stored', `(localStorage.getItem('meditor:scratch') || '').includes('Smoke heading')`);
   }, ['boot']); // (in the page boot opened)
 
@@ -1430,6 +1430,93 @@ async function main() {
   }, ['repository']);
 
   // 5c ---------------------------------------------------------------
+  await check('shared text: the scratchpad’s, as a link with its text, opens in a tab of its own, inert; the address cleaned; kept over a reload', async () => {
+    const src = `document.getElementById('src')`;
+    const front = `document.querySelector('#tabList .tab.front .nm')?.textContent`;
+    const tabNames = `[...document.querySelectorAll('#tabList .tab .nm')].map((n) => n.textContent).join(' ')`;
+    const text = '# Shared smoke\n\nŽluťoučký kůň 🐎\n\n<img src="#" onerror="window.smokeXss = 1">\n\n[bad](javascript:window.smokeXss=2) <a href="javascript:window.smokeXss=3">worse</a>\n';
+    await navigate(`${origin}/?shared`);
+    await waitFor('the page', `document.getElementById('tabList').children.length > 0`);
+    await evaluate(`location.hash && (location.hash = '')`);
+    await waitFor('the scratchpad', `!location.hash.slice(1) && document.getElementById('tabScratch').hidden && !${src}.readOnly && document.getElementById('preview').textContent`);
+    // (the scratchpad no longer a file's, which leaving the page with changes would ask about:
+    // once the file kept for it, if any, is its again)
+    await waitFor('the scratchpad’s file', `!localStorage.getItem('meditor:local') || document.getElementById('docPath').textContent !== 'scratchpad'`);
+    await evaluate(`document.getElementById('download').click()`);
+    await waitFor('the download menu', `!document.getElementById('menu').hidden`);
+    await evaluate(`(() => { const f = [...document.querySelectorAll('#menu button')].find((b) => b.textContent.startsWith('forget ')); if (f) f.click(); else document.getElementById('download').click(); })()`);
+    await waitFor('the scratchpad, no file’s', `document.getElementById('docPath').textContent === 'scratchpad' && document.getElementById('menu').hidden`);
+    await typeInEditor(text, { replace: true });
+    await waitFor('the scratchpad stored', `localStorage.getItem('meditor:scratch')?.includes('Shared smoke')`);
+    await evaluate(`Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: (t) => { window.smokeCopied = t; return Promise.resolve(); } })`);
+    await evaluate(`window.smokeCopied = null; document.getElementById('share').click()`);
+    await waitFor('the share menu', `!document.getElementById('menu').hidden`);
+    const labels = await evaluate(`[...document.querySelectorAll('#menu button')].map((b) => b.textContent)`);
+    assert(labels.length === 1 && /^link with this text \(\d+ characters\)$/.test(labels[0]), `the menu has ${labels.join(', ')}`);
+    await evaluate(`document.querySelector('#menu button').click()`);
+    await waitFor('the link copied', `window.smokeCopied && document.getElementById('toast').textContent.includes('with the text in it')`);
+    const link = await evaluate('window.smokeCopied');
+    assert(link.startsWith(`${origin}/#text=t1.`) && link.endsWith('&name=scratchpad.md'), `copied ${link}`);
+    // opened: a tab of its own, the address names it instead; the scratchpad as it was
+    const opened = async () => {
+      await cdp.send('Page.navigate', { url: 'about:blank' });
+      await cdp.send('Page.navigate', { url: link });
+      return waitFor('the shared text in a tab', `/^#local=[\\w-]+$/.test(location.hash) && ${front} === 'scratchpad.md' && ${src}.value === ${JSON.stringify(text)}
+        && document.querySelector('#preview h1')?.textContent.includes('Shared smoke') && document.getElementById('banner').textContent.includes('Shared with a link') && location.hash`);
+    };
+    const hash = await opened();
+    assert((await evaluate(tabNames)).split(' ').includes('scratchpad'), `the tabs are ${await evaluate(tabNames)}`);
+    assert(await evaluate(`localStorage.getItem('meditor:scratch').includes('Shared smoke') && document.querySelector('#tabList .tab.front').classList.contains('changed')`), 'the scratchpad changed, or the shared text is not unsaved');
+    // untrusted: rendered as any document, inert
+    const inert = await evaluate(`(() => {
+      const p = document.getElementById('preview');
+      return !p.querySelector('[onerror], [onload], script') && ![...p.querySelectorAll('a')].some((a) => /^javascript:/i.test(a.getAttribute('href') || '')) && window.smokeXss === undefined;
+    })()`);
+    assert(inert, 'the shared text’s HTML is not inert');
+    // a reload: the same tab, not a second copy
+    const n = await evaluate(`document.querySelectorAll('#tabList .tab').length`);
+    await evaluate('window.smokeOld = true');
+    await cdp.send('Page.reload');
+    await waitFor('the shared text again', `!window.smokeOld && document.readyState === 'complete' && location.hash === ${JSON.stringify(hash)} && ${src}.value === ${JSON.stringify(text)} && document.getElementById('banner').textContent.includes('Shared with a link')`);
+    assert(await evaluate(`document.querySelectorAll('#tabList .tab').length`) === n, `a reload opened another tab: ${await evaluate(tabNames)}`);
+    // the same link again: its tab
+    assert(await opened() === hash, 'the same link opened a second tab');
+    assert(await evaluate(`document.querySelectorAll('#tabList .tab').length`) === n, 'the same link opened another tab');
+    // its kind follows its name, as a repository file's: a .py is Python source, no page; a .jimd a deck
+    const linkOf = (text, name) => evaluate(`import('./src/sharetext.js').then((m) => m.textLink(location.origin + '/', { text: ${JSON.stringify(text)}, name: ${JSON.stringify(name)} })).then((l) => l.url)`);
+    const py = await linkOf('def f():\n    return "x"  # done\n', 'tool.py');
+    await cdp.send('Page.navigate', { url: py });
+    await waitFor('tool.py as Python', `${front} === 'tool.py' && document.body.classList.contains('codefile') && !document.getElementById('preview').childElementCount
+      && document.querySelector('#srcHlText .pl-k')?.textContent === 'def' && document.querySelector('button[data-view]').disabled`);
+    const deck = await linkOf('# One\n\ntext\n', 'talk2.jimd');
+    await cdp.send('Page.navigate', { url: deck });
+    await waitFor('talk2.jimd as a deck', `${front} === 'talk2.jimd' && !document.body.classList.contains('codefile') && document.getElementById('renderer').value === 'jimbeamer'`);
+    // after a reload, a shared tab not shown yet still says it is one
+    await evaluate(`[...document.querySelectorAll('#tabList .tab')].find((t) => t.querySelector('.nm').textContent === 'tool.py').querySelector('.tabname').click()`);
+    await waitFor('tool.py in front', `${front} === 'tool.py'`);
+    await evaluate('window.smokeOld = true');
+    await cdp.send('Page.reload');
+    await waitFor('tool.py again', `!window.smokeOld && document.readyState === 'complete' && ${front} === 'tool.py' && document.body.classList.contains('codefile')`);
+    const title = await evaluate(`[...document.querySelectorAll('#tabList .tab')].find((t) => t.querySelector('.nm').textContent === 'talk2.jimd').querySelector('.tabname').title`);
+    assert(title === 'talk2.jimd, shared with a link', `the tab not shown yet says ${title}`);
+    for (const name of ['tool.py', 'talk2.jimd']) {
+      await evaluate(`[...document.querySelectorAll('#tabList .tab')].find((t) => t.querySelector('.nm').textContent === ${JSON.stringify(name)}).querySelector('.tabx').click()`);
+      await waitFor('the question', `document.getElementById('closeDlg').open`);
+      await evaluate(`document.getElementById('closeDiscard').click()`);
+      await waitFor(`${name}’s tab gone`, `!document.getElementById('closeDlg').open && !${tabNames}.split(' ').includes(${JSON.stringify(name)})`);
+    }
+    // a damaged link: said, and the address cleaned
+    await cdp.send('Page.navigate', { url: `${origin}/?shared#text=t1.!!&name=x.md` });
+    await waitFor('the word', `document.getElementById('toast').textContent.includes('Could not open the shared text') && !location.hash.includes('text=')`);
+    // closed: asked first (its text is only here)
+    await evaluate(`[...document.querySelectorAll('#tabList .tab')].find((t) => t.querySelector('.nm').textContent === 'scratchpad.md').querySelector('.tabx').click()`);
+    await waitFor('the question', `document.getElementById('closeDlg').open && document.getElementById('closeName').textContent === 'scratchpad.md'`);
+    await evaluate(`document.getElementById('closeDiscard').click()`);
+    await waitFor('its tab gone', `!document.getElementById('closeDlg').open && !${tabNames}.split(' ').includes('scratchpad.md')`);
+    await settle(); // (the tab now in front, read)
+  }, ['boot']);
+
+  // 5d ---------------------------------------------------------------
   await check('errors: an uncaught error and a rejected promise show a notice; the diagnostics list them and copy a report without secrets', async () => {
     await navigate(`${origin}/`);
     await waitFor('the scratchpad', `document.getElementById('docPath').textContent === 'scratchpad'`);

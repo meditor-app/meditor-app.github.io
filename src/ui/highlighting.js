@@ -3,8 +3,8 @@
 
 import { retokenize, rangesByLine, lineHtml, syntaxFor } from '../mdsyntax.js';
 import { isDeck, fileLanguage } from '../filetypes.js';
-import { $, state } from './context.js';
-import { docName, src } from './document.js';
+import { $ } from './context.js';
+import { docName, typedPath, src } from './document.js';
 import { find } from './findbar.js';
 
 // ---------------------------------------------------------------- highlighting
@@ -52,7 +52,8 @@ export function drawSource() {
   // the file's language, by its name, or a script's by its #! line; plain text has none
   const text = src().value;
   const nl = text.indexOf('\n');
-  let lang = state.loc ? fileLanguage(state.loc.path, text.slice(0, nl < 0 ? 200 : Math.min(nl, 200))) : 'markdown';
+  const path = typedPath();
+  let lang = path ? fileLanguage(path, text.slice(0, nl < 0 ? 200 : Math.min(nl, 200))) : 'markdown';
   if (lang === 'markdown' && isDeck(docName(), text)) lang = 'jimbeamer';
   const syntax = syntaxFor(lang);
   if (syntax !== hl.syntax) {

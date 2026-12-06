@@ -155,7 +155,8 @@ function askClose(d) {
     $('closeSave').textContent = d.local.handle ? 'save, then close' : 'download, then close';
     $('closeText').textContent = d.local.handle
       ? `${d.local.name} has changes not saved to it. Closed without saving, they are lost.`
-      : `${d.local.name} has changes that are only here (this browser cannot save to the file): download them, or they are lost.`;
+      : d.local.shared ? `${d.local.name} was shared with a link, and is kept only here: download it to keep it (closed, it goes into the bin, under draft history…).`
+        : `${d.local.name} has changes that are only here (this browser cannot save to the file): download them, or they are lost.`;
     let choice = 'cancel';
     const pick = (c) => () => { choice = c; dlg.close(); };
     const save = pick('save');
@@ -259,6 +260,9 @@ export function onTabKey(e) {
 
 // ---------------------------------------------------------------- the strip
 
+/** `d` is a text shared with a link (its tab not read yet: as stored), not saved as a file since. */
+const isShared = (d) => d.kind === 'local' && (d.local ? !!d.local.shared : !!d.localShared);
+
 /** What a tab says: its name, where it is (when another has the same name), and its tooltip. */
 function labels() {
   // (the scratchpad not read yet: the file kept for it, if any, as the hint names it)
@@ -276,18 +280,18 @@ function labels() {
         const twin = tabs.items.some((x) => x !== d && x.kind === 'repo' && basename(x.loc.path) === n && dirname(x.loc.path) === dir);
         // its directory; at the top, its repository; the same path elsewhere: its repository and branch
         where = twin ? `${d.loc.name}@${d.loc.ref}${dir ? `/${dir}` : ''}` : dir || d.loc.name;
-      } else where = d.kind === 'scratch' ? 'scratchpad' : 'this computer';
+      } else where = d.kind === 'scratch' ? 'scratchpad' : isShared(d) ? 'shared' : 'this computer';
     }
     const title = d.kind === 'repo' ? `${d.loc.owner}/${d.loc.name} @ ${d.loc.ref} : ${d.loc.path}`
       : d.kind === 'scratch' ? (d.local ? `${d.local.name}, in the scratchpad` : 'the scratchpad: kept in this browser only')
-        : `${n}, on this computer`;
+        : isShared(d) ? `${n}, shared with a link` : `${n}, on this computer`;
     return { d, name: n, where, title };
   });
 }
 
 /** Whether the tab of `d` shows the ● of changes not committed (or not saved to its file). */
 function marked(d) {
-  if (d.ta) return isDirty(d) || localDirty(d);
+  if (d.ta) return isDirty(d) || localDirty(d) || (!!d.local?.shared && d.ta.value !== d.local.known.text);
   if (d.kind === 'local') return !!localTabDraft(d);
   return d.kind === 'repo' && store.get(draftKey(d.loc)) !== null;
 }
@@ -389,7 +393,9 @@ export function initTabs() {
 
 // ---------------------------------------------------------------- kept over a reload
 
-const stored = (d) => (d.kind === 'repo' ? { loc: d.loc } : d.kind === 'local' ? { local: d.localId, name: d.local?.name ?? d.localName } : { scratch: true });
+const stored = (d) => (d.kind === 'repo' ? { loc: d.loc }
+  : d.kind === 'local' ? { local: d.localId, name: d.local?.name ?? d.localName, ...(isShared(d) ? { shared: true } : {}) }
+    : { scratch: true });
 
 /** Keeps the tabs, and which is in front, for a reload of this window, and for the next start. */
 export function saveTabs() {
@@ -410,7 +416,7 @@ export function restoreTabs() {
   const { tabs: list, active: i } = readTabs(v);
   for (const t of list) {
     tabs.add(t.scratch ? newDoc({ kind: 'scratch' })
-      : t.local ? newDoc({ kind: 'local', localId: t.local, localName: t.name })
+      : t.local ? newDoc({ kind: 'local', localId: t.local, localName: t.name, localShared: !!t.shared })
         : newDoc({ kind: 'repo', loc: t.loc }), tabs.items.at(-1) ?? null);
   }
   const front = list[i];

@@ -23,6 +23,7 @@ import { saveDraftNow } from './keepdrafts.js';
 import { SCRATCH } from '../tabs.js';
 import { go, routing, showBanner, hideBanner, showDoc } from './navigation.js';
 import { activateDoc, dropDoc, renderTabs } from './tabs.js';
+import { showSharedBanner } from './sharedtext.js';
 
 // ---------------------------------------------------------------- local files
 //
@@ -66,11 +67,14 @@ import { activateDoc, dropDoc, renderTabs } from './tabs.js';
 // there are unsaved changes; the unsaved text goes into the bin all the same). A tab whose
 // record is gone (closed in another window, which began with the same tabs) is closed, its
 // unsaved text put into the bin; one whose record cannot be read just now stays.
+//
+// A text opened from a link (src/ui/sharedtext.js) is such a tab too, with no file (no handle;
+// its record says `shared`), and all its text unsaved: a draft, which closing asks about.
 const SCRATCH_FILE = 'scratch'; // (the key of its record in IDB.files)
 const LOCAL_SHA = 'local'; // (the "version" a local file's tab's draft is of: always the same)
 
 /** Keeps what a local file's tab knows of its file (its record in IndexedDB). */
-function keepLocalTab(d) {
+export function keepLocalTab(d) {
   if (!d.local) return Promise.resolve();
   return idbDo('readwrite', (s) => s.put(localRecord(d.local), d.localId), IDB.files).catch(() => {});
 }
@@ -107,7 +111,7 @@ export function forgetLocalTab(d) {
 }
 
 /** Shows the text of the local file's tab in front (`d`): its draft, else the file's as last read or saved. */
-function fillLocalTab(d) {
+export function fillLocalTab(d) {
   state.doc = { base: d.local.known.text, sha: LOCAL_SHA, isNew: false };
   const opened = drafts.openFile(localDraftKey(d.localId), state.doc);
   setText(opened.text);
@@ -151,8 +155,9 @@ export async function loadLocalTab(d) {
     return;
   }
   activateDoc(d, { show: false });
-  setLocal({ id: d.localId, name: rec.name, handle: rec.handle || null, format: rec.format, known: rec.known });
+  setLocal({ id: d.localId, name: rec.name, handle: rec.handle || null, format: rec.format, known: rec.known, ...(rec.shared ? { shared: rec.shared } : {}) });
   fillLocalTab(d);
+  if (rec.shared) showSharedBanner();
   if (rec.handle) status(shortcutText(`${rec.name}, as before: Ctrl+S saves it there (the browser may ask you to allow it again).`, IS_MAC));
 }
 
@@ -183,9 +188,9 @@ export function dropLocal() {
   updateCommitButton();
 }
 
-const newLocalId = () => (crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+export const newLocalId = () => (crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 const keptHint = () => asHint(store.get(K.local));
-const localRecord = (l) => ({ id: l.id, name: l.name, handle: l.handle, format: l.format, known: l.known });
+const localRecord = (l) => ({ id: l.id, name: l.name, handle: l.handle, format: l.format, known: l.known, ...(l.shared ? { shared: l.shared } : {}) });
 
 /**
  * Keeps `local` as the scratchpad's file for the next visit, and for the other tabs: the
@@ -445,6 +450,7 @@ export async function saveAs() {
     else d.local = l;
     savedLocalTab(d, text);
     if (active === d) showDoc();
+    if (active === d && dLocal?.shared) hideBanner(); // (no longer a text kept only here)
     renderTabs();
     status(shortcutText(`Saved as ${handle.name}: its tab is that file now, and Ctrl+S saves it there.`, IS_MAC));
     return true;

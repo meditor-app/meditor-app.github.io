@@ -209,8 +209,16 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   the *GitHub link* — and, with the caret further down, links to that line (meditor puts the
   caret there; GitHub's link goes to the heading above it, in a Markdown file). On a phone or
   tablet the system's share sheet takes the link instead. A private repository's links work
-  only for those who can read it, and the menu says so. The scratchpad and local files have
-  no link to share.
+  only for those who can read it, and the menu says so.
+- **Share the text itself**: *link with this text* in the same menu, for any document (the
+  scratchpad, a local file, a new file, your unsaved edits), puts the text, compressed, in
+  the link's `#` part, which the browser never sends to a server. Whoever opens it gets the
+  text in a tab of its own (never over anything open), kept in their browser until they
+  *save as…* or *download* it, with a button that opens the repository's file it came from
+  beside it. The menu says how long the link is: some chat apps and mail cut links longer
+  than about 8 000 characters, and browsers will not open ones over 2 MB. Anyone with the
+  link can read the text, even from a private repository. A README of 40 kB makes a link of
+  about 23 000 characters.
 - **Commit** with *commit…* (`Ctrl+S`): see the changes, write a message, and commit straight
   to the branch, or to a new branch with a pull request opened for you. If the file changed on
   GitHub meanwhile, GitHub refuses the commit rather than lose that change; *merge with
@@ -326,7 +334,8 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   browsers have no such dialog: there Ctrl+S downloads the scratchpad.
 - The address names the file in front (`#repo=owner/name&ref=main&path=README.md`), so it
   can be bookmarked or shared, and the back button goes back to the tab before. `&line=12`
-  after it opens the file with the caret on line 12.
+  after it opens the file with the caret on line 12. `#text=…` is a shared text (see above):
+  it opens in a tab, and the address then names that tab (`#local=…`).
 - **When something goes wrong**: an error nobody expected shows a notice that stays until
   you dismiss it. Its *details…* (or the version at the right of the status bar, or
   *diagnostics…* in the sign-in dialog) lists the errors recorded in this tab, and *copy
@@ -483,6 +492,7 @@ same files are what GitHub Pages serves.
 | `worker/relay.js` | the sign-in relay (Cloudflare Worker) |
 | `src/links.js` | the address fragment, GitHub URLs, relative links inside a document |
 | `src/sharelink.js` | the links the share menu hands out: in meditor (and to a line), on GitHub (and to a line or heading) |
+| `src/sharetext.js` | a link with the text in it: deflated, base64url, in the fragment (`#text=t1.…`); decoding capped at 5 MB |
 | `src/edit.js` | the formatting commands, as pure functions on text + selection; what a paste of a URL does |
 | `src/htmlmd.js` | pasted HTML (a web page, Google Docs, Word) → Markdown, with its own small HTML parser |
 | `src/table.js` | GFM tables: finding the one at the cursor, padding its columns, moving between cells, rows and columns |
@@ -525,6 +535,7 @@ same files are what GitHub Pages serves.
 | `src/ui/fileops.js` | renaming, moving, deleting files, and new ones |
 | `src/ui/download.js` | download, and export as a web page or print |
 | `src/ui/share.js` | the share menu: a link copied, or handed to the share sheet |
+| `src/ui/sharedtext.js` | a text shared with a link, opened in a tab of its own (a local file's tab with no file) |
 | `src/ui/localfiles.js` | files on this computer, opened into the scratchpad (or a tab of their own) and saved back |
 | `src/ui/view.js`, `src/ui/install.js` | the panels, their sizes, the theme; installing as an app |
 | `src/app.css` | the look, shared with [quedit](https://quantum.fit.vut.cz/quedit/) |
