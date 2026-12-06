@@ -190,7 +190,6 @@ export function dropDoc(d, { keep = true } = {}) {
   forgetPreview(d);
   for (const p of d.pending.values()) URL.revokeObjectURL(p.url);
   if (d.kind === 'local') forgetLocalTab(d);
-
   dropSource(d);
   renderTabs();
   saveTabs();
@@ -297,7 +296,9 @@ export function renderTabs() {
   for (const { d, name, where, title } of labels()) {
     const front = d === tabs.active;
     const box = document.createElement('div');
-    box.className = `tab${front ? ' front' : ''}${marked(d) ? ' changed' : ''}`;
+    // (the scratchpad alone: nothing to close it for)
+    const only = tabs.size === 1 && d.kind === 'scratch';
+    box.className = `tab${front ? ' front' : ''}${marked(d) ? ' changed' : ''}${only ? ' only' : ''}`;
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'tabname';
@@ -322,7 +323,7 @@ export function renderTabs() {
   const n = tabs.size;
   $('tabs').classList.toggle('single', n < 2);
   $('tabScratch').hidden = !!tabs.find(SCRATCH);
-  $('tabClose').disabled = !tabs.active;
+  $('tabClose').disabled = !tabs.active || (n === 1 && tabs.active.kind === 'scratch');
   tabEls.get(tabs.active)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   saveTabs(); // (a document's key may have changed: renamed, committed to another branch)
 }

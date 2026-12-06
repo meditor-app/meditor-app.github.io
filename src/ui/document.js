@@ -94,8 +94,15 @@ export function makeSource(d) {
   for (const fn of sourceHooks) fn(d.ta);
 }
 
+const dropHooks = [];
+/** Runs `fn(textarea)` as a document's textarea goes (its tab is closed). */
+export function onDropSource(fn) {
+  dropHooks.push(fn);
+}
+
 /** Lets go of `d`'s textarea (its tab is closed). */
 export function dropSource(d) {
+  if (d.ta) for (const fn of dropHooks) fn(d.ta);
   d.wrap?.remove();
   d.ta = d.wrap = d.hlBox = d.hlText = null;
   d.loaded = false;

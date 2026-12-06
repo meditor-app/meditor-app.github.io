@@ -7,7 +7,7 @@ import {
 } from '../history.js';
 import { diffHtml } from './commit.js';
 import { $, K, store, drafts, state, toast, status, el } from './context.js';
-import { WELCOME, src, docId } from './document.js';
+import { WELCOME, src, docId, local } from './document.js';
 import { setText } from './editor.js';
 import { IDB, idbDo } from './idb.js';
 import { saveDraftNow } from './keepdrafts.js';
@@ -187,7 +187,7 @@ export async function openHistory() {
   saveDraftNow();
   $('signinDlg').close();
   const desc = describeKey(docId());
-  $('historyDoc').textContent = desc ? desc.path : '';
+  $('historyDoc').textContent = desc ? desc.path : local?.name ?? '';
   await renderHistory();
   if (!$('historyDlg').open) $('historyDlg').showModal();
 }

@@ -253,6 +253,8 @@ a { color: var(--link); }
 .tab .tabx .cross { visibility: hidden; }
 .tab:is(.front, :hover) .tabx .cross, .tab .tabx:focus-visible .cross { visibility: visible; }
 .tab .tabx:hover { background: var(--rule-soft); color: var(--ink); }
+.tab.only .tabx { display: none; }
+.tab.only .tabname { padding-right: 10px; }
 .tabadd { flex: none; align-self: center; margin: 4px 0 0 2px; border: none; background: none; min-height: 24px; padding: 0 7px; color: var(--ink-faint); font-size: 14px; }
 .tabadd:hover { color: var(--accent); }
 .tabselect, .tabclose { display: none; }

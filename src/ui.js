@@ -18,7 +18,7 @@ import {
 import { nextBrokenLink } from './ui/brokenlinks.js';
 import { commitSet, openCommitDialog, showDiff, doCommit } from './ui/commit.js';
 import { $, IS_MAC, keyInfo, K, store, drafts, state, narrow, phone, toast, busy } from './ui/context.js';
-import { renderer, setRenderer, eachSource, local } from './ui/document.js';
+import { renderer, setRenderer, eachSource, onDropSource, local } from './ui/document.js';
 import { onDownloadClick } from './ui/download.js';
 import { exportDrafts, importDrafts, doImport } from './ui/draftexport.js';
 import { pruneKept, openHistory } from './ui/drafthistory.js';
@@ -144,6 +144,7 @@ export async function boot() {
     }, { passive: true });
     resized.observe(ta);
   });
+  onDropSource((ta) => resized.unobserve(ta));
   $('highlight').addEventListener('change', (e) => {
     hl.on = e.target.checked;
     savePrefs();
