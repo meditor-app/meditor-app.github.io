@@ -13,7 +13,7 @@ import { SCRATCH, locKey, localKey } from '../tabs.js';
 import { localTitle } from '../localfile.js';
 import { checkOtherDevices } from './backups.js';
 import { updateCommitButton } from './commit.js';
-import { $, IS_MAC, K, drafts, state, toast, status, busy, draftWarning } from './context.js';
+import { $, IS_MAC, K, drafts, state, toast, status, busy, draftWarning, phone } from './context.js';
 import { active, tabs, newDoc, WELCOME, isMdDoc, draftKey, src, local } from './document.js';
 import { toBin, draftsToLose, restoreBinned, openHistory } from './drafthistory.js';
 import { setText, updateDirty, updateStats } from './editor.js';
@@ -24,6 +24,8 @@ import { syncLocal, loadLocalTab } from './localfiles.js';
 import { mergeDraft } from './merge.js';
 import { forgetImages, clearPending, loadPending } from './paste.js';
 import { renderPreview } from './preview.js';
+import { goToLine } from './quickswitch.js';
+import { showShare } from './share.js';
 import { activateDoc, dropDoc } from './tabs.js';
 import { rememberRecent } from './recent.js';
 import { renderTree, renderBranches } from './tree.js';
@@ -42,8 +44,28 @@ export function go(loc, replace = false) {
 export let routing = Promise.resolve();
 export function route() {
   // one navigation at a time, in order
-  routing = routing.then(() => applyLocation(parseFragment(location.hash))).catch((e) => console.error(e));
+  routing = routing.then(async () => {
+    const want = parseFragment(location.hash);
+    await applyLocation(want);
+    if (want?.line) toLine(want);
+  }).catch((e) => console.error(e));
   return routing;
+}
+
+/**
+ * A link's line (#…&line=12), once its file is open: the caret goes there (and the panels
+ * scroll to it), and the address names the file alone, as for any file open.
+ */
+function toLine(want) {
+  const loc = state.loc;
+  if (!loc || !sameRepo(loc, want) || loc.path !== want.path || (want.ref && want.ref !== loc.ref)) return;
+  history.replaceState(null, '', formatFragment(loc));
+  goToLine(want.line - 1, { focus: !phone.matches });
+  // and the rendered page, once it shows the text (unless the caret has moved on meanwhile)
+  const at = src().selectionStart;
+  renderPreview().then(() => {
+    if (state.loc === loc && src().selectionStart === at) goToLine(want.line - 1, { focus: false });
+  });
 }
 
 // a branch list asked for one repository must not land in another (#31)
@@ -322,6 +344,7 @@ export function showDoc({ preview = true } = {}) {
   const gh = $('viewOnGh');
   gh.hidden = !loc || state.doc.isNew;
   if (loc) gh.href = githubUrl(loc, loc.path);
+  showShare();
   document.title = loc ? `${basename(loc.path)} · ${loc.owner}/${loc.name} — meditor` : local ? localTitle(local.name) : 'meditor';
   showDocKind();
   renderTree();
