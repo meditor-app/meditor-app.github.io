@@ -446,7 +446,7 @@ async function navigate(url) {
 async function key(k, { ctrl = false, shift = false } = {}) {
   const map = {
     Enter: [13, 'Enter', '\r'], p: [80, 'KeyP', 'p'], s: [83, 'KeyS', 's'], z: [90, 'KeyZ', 'z'], ArrowLeft: [37, 'ArrowLeft', ''], ArrowRight: [39, 'ArrowRight', ''],
-    PageUp: [33, 'PageUp', ''], PageDown: [34, 'PageDown', ''],
+    PageUp: [33, 'PageUp', ''], PageDown: [34, 'PageDown', ''], ArrowDown: [40, 'ArrowDown', ''], End: [35, 'End', ''], Escape: [27, 'Escape', ''],
   };
   const [code, phys, text] = map[k];
   const modifiers = (ctrl ? 2 : 0) | (shift ? 8 : 0);
@@ -1651,7 +1651,7 @@ async function main() {
   });
 
   // 6 ----------------------------------------------------------------
-  await check('phone width (360 px, touch): nothing wider than the screen', async () => {
+  await check('phone width (360 px, touch): nothing wider than the screen; the source\u2019s settings in a menu, the name with room', async () => {
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 740, deviceScaleFactor: 2, mobile: true });
     await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
     await navigate(`${origin}/?phone#repo=${OWNER}/${REPO}&ref=main&path=README.md`);
@@ -1687,6 +1687,76 @@ async function main() {
     })()`);
     assert(!tabs.list && tabs.sel && tabs.n >= 2, `the tabs on a phone: ${JSON.stringify(tabs)}`);
     assert(tabs.chosen.includes('README.md') && tabs.right <= 360.5, `the list: ${JSON.stringify(tabs)}`);
+
+    // the source's header: the name has room (a long one, cut short); find, history and the
+    // settings are in a menu
+    const head = await evaluate(`(() => {
+      const p = document.getElementById('docPath');
+      const was = p.textContent;
+      p.textContent = 'docs/guides/getting-started/installing-on-a-phone.md';
+      const name = p.getBoundingClientRect().width;
+      p.textContent = was;
+      const shown = (id) => !!document.getElementById(id).offsetParent;
+      const h = document.querySelector('.editorpane .panehead');
+      const hb = h.getBoundingClientRect();
+      const out = [...h.children].filter((c) => c.offsetParent).map((c) => c.getBoundingClientRect())
+        .filter((b) => b.width && (b.right > hb.right + 0.5 || b.left < hb.left - 0.5)).length;
+      return {
+        name, over: h.scrollWidth - h.clientWidth, out,
+        more: shown('srcMore'), share: shown('share'),
+        hidden: ['findOpen', 'historyBtn', 'highlight', 'substitute', 'lineNumbers'].filter((id) => !shown(id) && !document.getElementById(id).closest('label')?.offsetParent).length,
+      };
+    })()`);
+    log(`    the document's name: ${Math.round(head.name)} px wide at 360 px`);
+    assert(head.name >= 120, `the document's name has ${head.name} px`);
+    assert(head.over <= 0 && !head.out, `the source's header overflows: ${JSON.stringify(head)}`);
+    assert(head.more && head.share && head.hidden === 5, `the source's header on a phone: ${JSON.stringify(head)}`);
+    // by keyboard: Enter opens it on its first item; the settings ticked as they are
+    await evaluate(`document.getElementById('srcMore').focus()`);
+    await key('Enter');
+    const menu = () => evaluate(`(() => {
+      const m = document.getElementById('menu');
+      return { open: !m.hidden, focus: document.activeElement.textContent, expanded: document.getElementById('srcMore').getAttribute('aria-expanded'),
+        items: [...m.querySelectorAll('button')].map((b) => b.getAttribute('role') + ':' + b.textContent + (b.hasAttribute('aria-checked') ? '=' + b.getAttribute('aria-checked') : '')) };
+    })()`);
+    let m = await menu();
+    assert(m.open && m.expanded === 'true' && m.focus === 'find and replace', `the menu, opened by Enter: ${JSON.stringify(m)}`);
+    assert(m.items.join() === 'menuitem:find and replace,menuitem:draft history,menuitemcheckbox:colours=true,menuitemcheckbox:autocorrect=true,menuitemcheckbox:line numbers=true', `its items: ${m.items.join()}`);
+    await key('End');
+    m = await menu();
+    assert(m.focus === 'line numbers', `End goes to ${m.focus}`);
+    // line numbers off through it: the gutter goes, the pref is kept, the menu stays, unticked
+    await key('Enter');
+    const after = await evaluate(`(() => ({
+      gutter: getComputedStyle(document.querySelector('#srcWrap .lngutter')).display, box: document.getElementById('lineNumbers').checked,
+      pref: JSON.parse(localStorage.getItem('meditor:prefs')).lineNumbers,
+    }))()`);
+    assert(after.gutter === 'none' && !after.box && after.pref === false, `line numbers off from the menu: ${JSON.stringify(after)}`);
+    m = await menu();
+    assert(m.open && m.items[4] === 'menuitemcheckbox:line numbers=false', `after it, the menu: ${JSON.stringify(m)}`);
+    // colours: a tap
+    const tap = await evaluate(`(() => { const b = [...document.querySelectorAll('#menu button')].find((x) => x.textContent === 'colours').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [tap] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await waitFor('colours off from the menu', `!document.getElementById('highlight').checked && JSON.parse(localStorage.getItem('meditor:prefs')).highlight === false && document.getElementById('srcHl').hidden`);
+    m = await menu();
+    assert(m.items[2] === 'menuitemcheckbox:colours=false', `colours in the menu: ${m.items[2]}`);
+    // both back on; Esc closes it, back to its button
+    await evaluate(`[...document.querySelectorAll('#menu button')].filter((b) => b.getAttribute('aria-checked') === 'false').forEach((b) => b.click())`);
+    await key('Escape');
+    m = await menu();
+    assert(!m.open && m.expanded === 'false', `Esc: ${JSON.stringify(m)}`);
+    assert(await evaluate(`document.activeElement.id === 'srcMore' && document.getElementById('highlight').checked && document.getElementById('lineNumbers').checked`), 'Esc: the settings not back on, or the focus not on the button');
+    // find, from the menu
+    await evaluate(`document.getElementById('srcMore').click()`);
+    await evaluate(`[...document.querySelectorAll('#menu button')].find((b) => b.textContent === 'find and replace').click()`);
+    await waitFor('the find bar, from the menu', `!document.getElementById('findBar').hidden && document.getElementById('menu').hidden`);
+    await evaluate(`document.getElementById('findClose').click()`);
+    // the rendered panel's header fits too
+    await evaluate(`document.querySelector('button[data-view="preview"]').click()`);
+    const ph = await evaluate(`(() => { const h = document.querySelector('.previewpane .panehead'); return h.offsetParent ? h.scrollWidth - h.clientWidth : 'hidden'; })()`);
+    assert(ph === 0 || ph < 0, `the rendered panel's header overflows by ${ph} px`);
+    await evaluate(`document.querySelector('button[data-view="edit"]').click()`);
     await evaluate(`(() => {
       const sel = document.getElementById('tabSelect');
       sel.selectedIndex = [...sel.options].findIndex((o) => o.textContent.includes('long.md'));
@@ -1695,6 +1765,11 @@ async function main() {
     await waitFor('long.md, chosen from the list', `document.getElementById('docPath').textContent.includes('docs/long.md') && document.getElementById('tabSelect').value.includes('long.md')`);
     await cdp.send('Emulation.clearDeviceMetricsOverride');
     await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    // wide again: the plain checkboxes, no menu button
+    await waitFor('desktop width', `!matchMedia('(max-width: 900px)').matches`);
+    const wide = await evaluate(`(() => ({ more: !!document.getElementById('srcMore').offsetParent,
+      boxes: ['highlight', 'substitute', 'lineNumbers', 'findOpen', 'historyBtn'].filter((id) => document.getElementById(id).offsetParent).length }))()`);
+    assert(!wide.more && wide.boxes === 5, `on a desktop, the source's header: ${JSON.stringify(wide)}`);
   });
 
   // 2 ---------------------------------------------------------------- (last: it takes the page over)

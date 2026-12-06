@@ -4,14 +4,17 @@ import { $, el } from './context.js';
 
 // ---------------------------------------------------------------- menus
 //
-// A small menu under a toolbar button (the table button in a table, download): its items are
-// buttons. Arrows move between them, Esc or a click elsewhere closes it.
+// A small menu under a toolbar button (the table button in a table, download, share, the
+// source's settings on a phone): its items are buttons. Arrows move between them, Esc or a
+// click elsewhere closes it. A checkable one (a setting) is ticked or not, and stays open
+// when picked, its tick following the setting.
 
 export let menuFor = null;
 
 /**
- * Opens the menu of `items` ({label, title, disabled, run}, or {note}: a line of text) under
- * `button`, or closes it if open.
+ * Opens the menu of `items` ({label, title, disabled, run}; {label, title, checked, run}: a
+ * setting, `checked` a function that says whether it is on; {separator: true}; or {note}: a
+ * line of text) under `button`, or closes it if open.
  */
 export function openMenu(button, items, viaKeyboard = false) {
   const m = $('menu');
@@ -26,18 +29,35 @@ export function openMenu(button, items, viaKeyboard = false) {
       p.setAttribute('role', 'none');
       return p;
     }
+    if (it.separator) {
+      const hr = el('div', 'menusep');
+      hr.setAttribute('role', 'separator');
+      return hr;
+    }
     const b = el('button', '', it.label);
     b.type = 'button';
-    b.setAttribute('role', 'menuitem');
     if (it.title) b.title = it.title;
     b.disabled = !!it.disabled;
     b.addEventListener('mousedown', (e) => e.preventDefault()); // keep the editor's selection
-    b.addEventListener('click', () => {
-      closeMenu(false);
-      it.run();
-    });
+    if (it.checked) {
+      b.setAttribute('role', 'menuitemcheckbox');
+      b.classList.add('check');
+      const tick = () => b.setAttribute('aria-checked', String(!!it.checked()));
+      tick();
+      b.addEventListener('click', () => {
+        it.run();
+        tick();
+      });
+    } else {
+      b.setAttribute('role', 'menuitem');
+      b.addEventListener('click', () => {
+        closeMenu(false);
+        it.run();
+      });
+    }
     return b;
   }));
+  m.classList.toggle('checks', items.some((it) => it.checked)); // (a column for the ticks)
   m.hidden = false;
   menuFor = button;
   button.setAttribute('aria-expanded', 'true');

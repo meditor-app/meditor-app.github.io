@@ -43,6 +43,7 @@ const SHELL = [
   'src/ui/scrollsync.js',
   'src/ui/share.js',
   'src/ui/sharedtext.js',
+  'src/ui/srcmenu.js',
   'src/ui/steps.js',
   'src/ui/suggest.js',
   'src/ui/tabs.js',
