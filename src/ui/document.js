@@ -52,6 +52,8 @@ export const tabs = new TabList(docKey);
 // not yet read, the one in front is `blank`, in no tab: the textarea index.html has, which
 // the others' are copied from.
 export const blank = newDoc({ kind: 'blank', ta: $('src'), wrap: $('srcWrap'), hlBox: $('srcHl'), hlText: $('srcHlText') });
+// (what is typed there would be no document's: it takes nothing)
+blank.ta.readOnly = true;
 
 /** The document in front. */
 export let active = blank;
@@ -86,6 +88,7 @@ export function makeSource(d) {
   d.hlText = wrap.querySelector('.srchltext');
   d.ta = wrap.querySelector('textarea');
   d.ta.value = '';
+  d.ta.readOnly = false;
   d.hlBox.hidden = true;
   d.hlText.replaceChildren();
   d.hlText.removeAttribute('style');
