@@ -30,7 +30,7 @@ import { find, searchText } from './findbar.js';
 import { hlState, setHlState, fitHl, scrollHl } from './highlighting.js';
 import { saveDraftNow, offerIncoming } from './keepdrafts.js';
 import { download } from './download.js';
-import { saveLocal, forgetLocalTab } from './localfiles.js';
+import { saveLocal, forgetLocalTab, localTabDraft } from './localfiles.js';
 import { go, routing, showDoc, stashBanner, unstashBanner } from './navigation.js';
 import { stashPreview, showPreview, forgetPreview } from './preview.js';
 import { sync } from './scrollsync.js';
@@ -124,6 +124,12 @@ export function showTab(d, focus = true) {
  * a file on this computer with changes not saved to it asks first.
  */
 export async function closeDoc(d) {
+  // (a local file's tab not read yet, with unsaved text stored: read first, then asked)
+  if (d.kind === 'local' && !d.ta && localTabDraft(d)) {
+    showTab(d);
+    await routing;
+    if (active !== d || !d.ta) return; // (it could not be read: it stays)
+  }
   if (d.kind === 'local' && d.ta && d.local && d.ta.value !== d.local.known.text) {
     const choice = await askClose(d);
     if (choice === 'cancel') return;
@@ -168,10 +174,11 @@ function askClose(d) {
 
 /**
  * Takes the tab of `d` away. `keep` false: its draft is not stored as it goes (its file was
- * deleted). The tab after it (or before) comes to the front if it was in front; with none
- * left, the scratchpad.
+ * deleted). `forget` false: a local file's tab is not forgotten (its record is gone already).
+ * The tab after it (or before) comes to the front if it was in front; with none left, the
+ * scratchpad.
  */
-export function dropDoc(d, { keep = true } = {}) {
+export function dropDoc(d, { keep = true, forget = true } = {}) {
   if (!tabs.items.includes(d)) return;
   const wasActive = d === active;
   if (wasActive && !keep) {
@@ -189,7 +196,7 @@ export function dropDoc(d, { keep = true } = {}) {
   }
   forgetPreview(d);
   for (const p of d.pending.values()) URL.revokeObjectURL(p.url);
-  if (d.kind === 'local') forgetLocalTab(d);
+  if (d.kind === 'local' && forget) forgetLocalTab(d);
   dropSource(d);
   renderTabs();
   saveTabs();
@@ -281,6 +288,7 @@ function labels() {
 /** Whether the tab of `d` shows the ● of changes not committed (or not saved to its file). */
 function marked(d) {
   if (d.ta) return isDirty(d) || localDirty(d);
+  if (d.kind === 'local') return !!localTabDraft(d);
   return d.kind === 'repo' && store.get(draftKey(d.loc)) !== null;
 }
 

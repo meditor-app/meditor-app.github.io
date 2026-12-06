@@ -574,7 +574,12 @@ async function main() {
         const write = w.write.bind(w);
         const close = w.close.bind(w);
         w.write = (d) => { chunks.push(d); return write(d); };
-        w.close = async () => { await close(); disk.text = await new Blob(chunks).text(); disk.writes++; };
+        w.close = async () => {
+          if (disk.slow) await new Promise((r) => setTimeout(r, disk.slow)); // (a slow disk: smokeDisk.slow ms)
+          await close();
+          disk.text = await new Blob(chunks).text();
+          disk.writes++;
+        };
         return w;
       };
       const dir = () => navigator.storage.getDirectory();
@@ -1037,14 +1042,92 @@ async function main() {
     }
     await waitFor('opened.md restored, unsaved', `location.hash === '#local=${id}' && document.getElementById('src').value.endsWith('Not saved yet.\\n') && document.getElementById('docPath').textContent.includes('opened.md') && !document.getElementById('dirty').hidden && document.getElementById('commit').textContent === 'save'`);
     assert(await evaluate(tabNames) === 'notes.md opened.md', `the tabs after a reload are ${await evaluate(tabNames)}`);
-    // closed: asked first; closed without saving, it is forgotten
-    await evaluate(`document.querySelector('#tabList .tab.front .tabx').click()`);
+    // reloaded with the scratchpad in front: opened.md's tab is not read, but marked, and
+    // closing it asks all the same (it is read first)
+    const tabOf = (name) => `[...document.querySelectorAll('#tabList .tab')].find((t) => t.querySelector('.nm').textContent === ${JSON.stringify(name)})`;
+    const reload = async () => {
+      leaving.accept = true;
+      try {
+        await cdp.send('Page.reload');
+        await waitFor('the page to load again', `document.readyState === 'complete' && document.getElementById('tabList').children.length > 0`);
+      } finally {
+        leaving.accept = false;
+      }
+      // (asking was what the page meant to do; Chrome lets it only after a click of a person's)
+      for (let i = problems.length - 1; i >= 0; i--) if (/Blocked attempt to show a 'beforeunload'/.test(problems[i])) problems.splice(i, 1);
+    };
+    await evaluate(`${tabOf('notes.md')}.querySelector('.tabname').click()`);
+    await waitFor('the scratchpad in front', `location.hash === '' && document.getElementById('docPath').textContent.includes('notes.md')`);
+    await reload();
+    await waitFor('the scratchpad, opened.md’s tab marked', `location.hash === '' && document.getElementById('docPath').textContent.includes('notes.md') && ${tabOf('opened.md')}?.classList.contains('changed')`);
+    await evaluate(`${tabOf('opened.md')}.querySelector('.tabx').click()`);
     await waitFor('the question', `document.getElementById('closeDlg').open && document.getElementById('closeName').textContent === 'opened.md'`);
     await evaluate(`document.getElementById('closeDiscard').click()`);
     await waitFor('the scratchpad, alone', `!document.getElementById('closeDlg').open && ${tabNames} === 'notes.md' && document.getElementById('docPath').textContent.includes('notes.md')`);
     await waitFor('opened.md forgotten', `${keptTab(id)}.then((k) => !k && !localStorage.getItem('meditor:file:${id}'))`);
     assert(await evaluate(`smokeDisk.read('opened.md')`) === '# Notes from disk\nSaved from the dialog’s file.\n', 'opened.md was written');
+    // its unsaved text is not lost: in the bin, as the scratchpad's
+    const binned = `new Promise((ok) => {
+      const r = indexedDB.open('meditor');
+      r.onupgradeneeded = () => r.transaction.abort();
+      r.onsuccess = () => {
+        const db = r.result;
+        const q = db.transaction('bin').objectStore('bin').getAll();
+        q.onsuccess = () => { db.close(); ok(q.result.map((e) => e.key + ' ' + e.why + ' ' + JSON.stringify(e.text)).join('\\n')); };
+        q.onerror = () => { db.close(); ok(''); };
+      };
+      r.onerror = () => ok('');
+    })`;
+    await waitFor('its text in the bin', `${binned}.then((b) => /meditor:scratch opened\\.md: its tab was closed .*Not saved yet/.test(b))`);
+
+    // a tab whose record is gone (closed in another window) goes, its unsaved text into the bin
+    const openIt = async (what) => {
+      await evaluate(`window.showOpenFilePicker = async () => [await smokeDisk.file('opened.md')]`); // (a reload took it)
+      await evaluate(`document.getElementById('openRepo').click()`);
+      await waitFor('the open… dialog', `document.getElementById('repoDlg').open`);
+      await evaluate(`document.getElementById('repoLocal').click()`);
+      await waitFor(what, `!document.getElementById('repoDlg').open && document.getElementById('docPath').textContent.includes('opened.md') && location.hash.startsWith('#local=')`);
+      return evaluate(`location.hash.slice('#local='.length)`);
+    };
+    const id2 = await openIt('opened.md in a new tab');
+    assert(id2 !== id, 'the same id again');
+    await typeInEditor('Second try.\n');
+    await waitFor('its draft', `(localStorage.getItem('meditor:file:${id2}') || '').includes('Second try.')`);
+    await evaluate(`${tabOf('notes.md')}.querySelector('.tabname').click()`);
+    await waitFor('the scratchpad in front', `location.hash === ''`);
+    await reload();
+    await waitFor('the scratchpad, opened.md’s tab not read', `location.hash === '' && ${tabOf('opened.md')}`);
+    await evaluate(`new Promise((ok) => { const r = indexedDB.open('meditor'); r.onsuccess = () => { const tx = r.result.transaction('files', 'readwrite'); tx.objectStore('files').delete(${JSON.stringify(id2)}); tx.oncomplete = () => { r.result.close(); ok(); }; }; })`);
+    await evaluate(`${tabOf('opened.md')}.querySelector('.tabname').click()`);
+    await waitFor('its tab gone, said so', `!${tabOf('opened.md')} && document.getElementById('toast').textContent.includes('in the bin')`);
+    await waitFor('its text in the bin', `${binned}.then((b) => /closed in another window .*Second try/.test(b))`);
+    assert(!(await evaluate(`localStorage.getItem('meditor:file:${id2}')`)), 'its draft is still stored');
+
+    // a file whose tab is not read yet, opened again: that tab, not another
+    const id3 = await openIt('opened.md in a new tab');
+    await evaluate(`${tabOf('notes.md')}.querySelector('.tabname').click()`);
+    await waitFor('the scratchpad in front', `location.hash === ''`);
+    await reload();
+    await waitFor('the scratchpad, opened.md’s tab not read', `location.hash === '' && ${tabOf('opened.md')}`);
+    assert(await openIt('opened.md in its tab') === id3, 'opened in another tab');
+    assert(await evaluate(tabNames) === 'notes.md opened.md', `the tabs are ${await evaluate(tabNames)}`);
+
+    // save as… from it, and another tab put in front while it is written: the tab saved
+    // from is the new file's, the scratchpad stays notes.md's
+    await evaluate(`window.showSaveFilePicker = async () => smokeDisk.file('saved-as.md'); smokeDisk.slow = 600;`);
+    await evaluate(`document.getElementById('download').click()`);
+    await evaluate(`[...document.querySelectorAll('#menu button')].find((b) => b.textContent === 'save as…').click()`);
+    await sleep(100);
+    await evaluate(`${tabOf('notes.md')}.querySelector('.tabname').click()`);
+    await waitFor('saved-as.md written', `smokeDisk.read('saved-as.md').then((t) => t.includes('Saved from the dialog’s file.')).catch(() => false)`);
+    await evaluate(`smokeDisk.slow = 0`);
+    await waitFor('its tab named saved-as.md, the scratchpad still notes.md', `${tabNames} === 'notes.md saved-as.md' && document.getElementById('docPath').textContent.includes('notes.md')`);
+    await waitFor('saved-as.md kept under its tab', `${keptTab(id3)}.then((k) => k && k.name === 'saved-as.md')`);
+    assert(await evaluate(`${keptFile}.then((k) => k && k.name)`) === 'notes.md', 'the scratchpad’s file is no longer notes.md');
+    await evaluate(`${tabOf('saved-as.md')}.querySelector('.tabx').click()`);
+    await waitFor('the scratchpad, alone', `${tabNames} === 'notes.md'`);
   }, ['save as']);
+
 
 
   // 3f ---------------------------------------------------------------

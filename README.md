@@ -301,7 +301,9 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   asks first. In other browsers, download the result.
   A file opened while the scratchpad holds one already gets a **tab of its own**, which
   saves back the same way, and is there after a reload with any unsaved changes (kept as
-  its draft); closing it with unsaved changes asks first, and closed, it is forgotten.
+  its draft); closing it with unsaved changes asks first, and closed, it is forgotten (its
+  unsaved text, if any, goes into the bin of *draft history…*, from where *restore* puts it
+  into the scratchpad).
   The scratchpad stays the file's when you reload the page, restart the app, or open a
   repository and come back, until you open another file into it, save it as another, or
   choose *forget* in the download menu (▾); after a restart the browser asks again, at the
