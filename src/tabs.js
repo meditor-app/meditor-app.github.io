@@ -89,6 +89,7 @@ export class TabList {
 // ---------------------------------------------------------------- kept over a reload
 //
 // What is stored of a tab: {loc} for a repository's file, {scratch: true}, or {local: id, name}
+// (and `shared: true`, a text shared with a link)
 // for a file on this computer (its handle and text are kept under that id: src/ui/localfiles.js).
 
 const MAX_TABS = 50;
@@ -98,7 +99,9 @@ export function storedTab(v) {
   if (!v || typeof v !== 'object') return null;
   if (v.scratch === true) return { scratch: true };
   if (typeof v.local === 'string' && /^[\w-]{1,80}$/.test(v.local)) {
-    return typeof v.name === 'string' && v.name.length <= 255 ? { local: v.local, name: v.name } : { local: v.local };
+    const t = typeof v.name === 'string' && v.name.length <= 255 ? { local: v.local, name: v.name } : { local: v.local };
+    if (v.shared === true) t.shared = true;
+    return t;
   }
   const l = v.loc;
   if (l && isOwner(l.owner) && isRepoName(l.name) && isSafeRef(l.ref) && isSafePath(l.path)) {

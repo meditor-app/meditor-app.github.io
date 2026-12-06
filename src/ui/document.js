@@ -140,8 +140,15 @@ request.
 > \`Enter\` continues a list.
 `;
 
+/**
+ * The name the open document's kind is told by (filetypes.js), as a repository file's is: its
+ * path; a shared text's name (src/ui/sharedtext.js); null for the scratchpad and the files on
+ * this computer, which are Markdown whatever their name (.md or .txt, as the dialogs offer).
+ */
+export const typedPath = () => (state.loc ? state.loc.path : local?.shared ? local.name : null);
+
 /** The open document is Markdown (the scratchpad is): rendered beside its source, with the toolbar. */
-export const isMdDoc = () => !state.loc || isMarkdown(state.loc.path);
+export const isMdDoc = () => { const p = typedPath(); return !p || isMarkdown(p); };
 
 /** The open document's name: its path, or the local file's in the scratchpad (if any). */
 export const docName = () => (state.loc ? state.loc.path : local?.name ?? null);

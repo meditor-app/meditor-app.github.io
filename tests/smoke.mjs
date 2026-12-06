@@ -1470,6 +1470,29 @@ async function main() {
     // the same link again: its tab
     assert(await opened() === hash, 'the same link opened a second tab');
     assert(await evaluate(`document.querySelectorAll('#tabList .tab').length`) === n, 'the same link opened another tab');
+    // its kind follows its name, as a repository file's: a .py is Python source, no page; a .jimd a deck
+    const linkOf = (text, name) => evaluate(`import('./src/sharetext.js').then((m) => m.textLink(location.origin + '/', { text: ${JSON.stringify(text)}, name: ${JSON.stringify(name)} })).then((l) => l.url)`);
+    const py = await linkOf('def f():\n    return "x"  # done\n', 'tool.py');
+    await cdp.send('Page.navigate', { url: py });
+    await waitFor('tool.py as Python', `${front} === 'tool.py' && document.body.classList.contains('codefile') && !document.getElementById('preview').childElementCount
+      && document.querySelector('#srcHlText .pl-k')?.textContent === 'def' && document.querySelector('button[data-view]').disabled`);
+    const deck = await linkOf('# One\n\ntext\n', 'talk2.jimd');
+    await cdp.send('Page.navigate', { url: deck });
+    await waitFor('talk2.jimd as a deck', `${front} === 'talk2.jimd' && !document.body.classList.contains('codefile') && document.getElementById('renderer').value === 'jimbeamer'`);
+    // after a reload, a shared tab not shown yet still says it is one
+    await evaluate(`[...document.querySelectorAll('#tabList .tab')].find((t) => t.querySelector('.nm').textContent === 'tool.py').querySelector('.tabname').click()`);
+    await waitFor('tool.py in front', `${front} === 'tool.py'`);
+    await evaluate('window.smokeOld = true');
+    await cdp.send('Page.reload');
+    await waitFor('tool.py again', `!window.smokeOld && document.readyState === 'complete' && ${front} === 'tool.py' && document.body.classList.contains('codefile')`);
+    const title = await evaluate(`[...document.querySelectorAll('#tabList .tab')].find((t) => t.querySelector('.nm').textContent === 'talk2.jimd').querySelector('.tabname').title`);
+    assert(title === 'talk2.jimd, shared with a link', `the tab not shown yet says ${title}`);
+    for (const name of ['tool.py', 'talk2.jimd']) {
+      await evaluate(`[...document.querySelectorAll('#tabList .tab')].find((t) => t.querySelector('.nm').textContent === ${JSON.stringify(name)}).querySelector('.tabx').click()`);
+      await waitFor('the question', `document.getElementById('closeDlg').open`);
+      await evaluate(`document.getElementById('closeDiscard').click()`);
+      await waitFor(`${name}’s tab gone`, `!document.getElementById('closeDlg').open && !${tabNames}.split(' ').includes(${JSON.stringify(name)})`);
+    }
     // a damaged link: said, and the address cleaned
     await cdp.send('Page.navigate', { url: `${origin}/?shared#text=t1.!!&name=x.md` });
     await waitFor('the word', `document.getElementById('toast').textContent.includes('Could not open the shared text') && !location.hash.includes('text=')`);

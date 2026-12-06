@@ -260,6 +260,9 @@ export function onTabKey(e) {
 
 // ---------------------------------------------------------------- the strip
 
+/** `d` is a text shared with a link (its tab not read yet: as stored), not saved as a file since. */
+const isShared = (d) => d.kind === 'local' && (d.local ? !!d.local.shared : !!d.localShared);
+
 /** What a tab says: its name, where it is (when another has the same name), and its tooltip. */
 function labels() {
   // (the scratchpad not read yet: the file kept for it, if any, as the hint names it)
@@ -277,11 +280,11 @@ function labels() {
         const twin = tabs.items.some((x) => x !== d && x.kind === 'repo' && basename(x.loc.path) === n && dirname(x.loc.path) === dir);
         // its directory; at the top, its repository; the same path elsewhere: its repository and branch
         where = twin ? `${d.loc.name}@${d.loc.ref}${dir ? `/${dir}` : ''}` : dir || d.loc.name;
-      } else where = d.kind === 'scratch' ? 'scratchpad' : d.local?.shared ? 'shared' : 'this computer';
+      } else where = d.kind === 'scratch' ? 'scratchpad' : isShared(d) ? 'shared' : 'this computer';
     }
     const title = d.kind === 'repo' ? `${d.loc.owner}/${d.loc.name} @ ${d.loc.ref} : ${d.loc.path}`
       : d.kind === 'scratch' ? (d.local ? `${d.local.name}, in the scratchpad` : 'the scratchpad: kept in this browser only')
-        : d.local?.shared ? `${n}, shared with a link` : `${n}, on this computer`;
+        : isShared(d) ? `${n}, shared with a link` : `${n}, on this computer`;
     return { d, name: n, where, title };
   });
 }
@@ -390,7 +393,9 @@ export function initTabs() {
 
 // ---------------------------------------------------------------- kept over a reload
 
-const stored = (d) => (d.kind === 'repo' ? { loc: d.loc } : d.kind === 'local' ? { local: d.localId, name: d.local?.name ?? d.localName } : { scratch: true });
+const stored = (d) => (d.kind === 'repo' ? { loc: d.loc }
+  : d.kind === 'local' ? { local: d.localId, name: d.local?.name ?? d.localName, ...(isShared(d) ? { shared: true } : {}) }
+    : { scratch: true });
 
 /** Keeps the tabs, and which is in front, for a reload of this window, and for the next start. */
 export function saveTabs() {
@@ -411,7 +416,7 @@ export function restoreTabs() {
   const { tabs: list, active: i } = readTabs(v);
   for (const t of list) {
     tabs.add(t.scratch ? newDoc({ kind: 'scratch' })
-      : t.local ? newDoc({ kind: 'local', localId: t.local, localName: t.name })
+      : t.local ? newDoc({ kind: 'local', localId: t.local, localName: t.name, localShared: !!t.shared })
         : newDoc({ kind: 'repo', loc: t.loc }), tabs.items.at(-1) ?? null);
   }
   const front = list[i];

@@ -14,7 +14,7 @@ import { fileLanguage } from '../filetypes.js';
 import { scheduleLinkCheck } from './brokenlinks.js';
 import { updateCommitButton } from './commit.js';
 import { $, IS_MAC, keyInfo, drafts, state, phone } from './context.js';
-import { active, blank, tabs, eachSource, isMdDoc, src, sel, isDirty, local, localDirty } from './document.js';
+import { active, blank, tabs, eachSource, isMdDoc, typedPath, src, sel, isDirty, local, localDirty } from './document.js';
 import { find, closeFind, searchText } from './findbar.js';
 import { drawSource } from './highlighting.js';
 import { saveDraftNow } from './keepdrafts.js';
@@ -326,7 +326,7 @@ export function onKeyDown(e) {
     // in a table: to the next (previous) cell, unless several lines are selected
     const s = sel();
     const cell = md && !s.text.slice(s.start, s.end).includes('\n') ? nextCell(s, e.shiftKey) : null;
-    applyEdit(cell || indent(s, e.shiftKey, md ? null : indentUnit(ta.value, fileLanguage(state.loc.path) === 'make')));
+    applyEdit(cell || indent(s, e.shiftKey, md ? null : indentUnit(ta.value, fileLanguage(typedPath()) === 'make')));
     return;
   }
   if (e.key === 'Enter' && !mod && !e.shiftKey && !e.altKey && !e.isComposing) {
