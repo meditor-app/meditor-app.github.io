@@ -12,6 +12,7 @@ import { listDrafts, commitRows, commitMessage, baseProblem, commitList } from '
 import { saveButton } from '../localfile.js';
 import { auth, installUrl, openSignin } from './account.js';
 import { $, IS_MAC, store, drafts, state, toast, status, busy, draftWarning } from './context.js';
+import { report } from './errors.js';
 import { draftKey, src, isDirty, local, localDirty } from './document.js';
 import { updateDirty } from './editor.js';
 import { idbDo } from './idb.js';
@@ -233,7 +234,7 @@ async function toggleRowDiff(row, pre, btn) {
     else pre.innerHTML = diffHtml(f ? f.text : '', row.text, row.images, row.path);
   } catch (e) {
     row.file = null;
-    pre.textContent = e.message;
+    pre.textContent = report(e, 'reading the file for the diff').message;
   }
 }
 
@@ -398,6 +399,7 @@ export async function doCommit() {
     toast(note, 9000);
     showDoc();
   } catch (e) {
+    report(e, 'committing');
     $('commitProgress').hidden = true;
     err.textContent = e.message;
     err.hidden = false;
@@ -417,7 +419,7 @@ export async function doCommit() {
     const other = conflict && chosen.find((r) => !r.open && r.path === conflict);
     if (conflict && openIn && conflict === loc.path) {
       err.append(' Merge your changes into GitHub’s version, or load that version and keep your text as it is (committing it would undo the changes made on GitHub):');
-      for (const [label, fn, cls] of [['merge with GitHub’s version', mergeLatest, 'primary'], ['load the latest version', reloadKeepingText]]) {
+      for (const [label, fn, cls] of [['merge with GitHub’s version', () => mergeLatest().catch((x) => report(x, 'merging with GitHub’s version', { notice: true })), 'primary'], ['load the latest version', reloadKeepingText]]) {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.textContent = label;

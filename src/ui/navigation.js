@@ -16,6 +16,7 @@ import { localTitle } from '../localfile.js';
 import { checkOtherDevices } from './backups.js';
 import { updateCommitButton } from './commit.js';
 import { $, IS_MAC, K, drafts, state, toast, status, busy, draftWarning, phone } from './context.js';
+import { report } from './errors.js';
 import { active, tabs, newDoc, WELCOME, isMdDoc, draftKey, src, local } from './document.js';
 import { toBin, draftsToLose, restoreBinned, openHistory } from './drafthistory.js';
 import { setText, updateDirty, updateStats } from './editor.js';
@@ -57,7 +58,7 @@ export function route() {
     }
     await applyLocation(want);
     if (want?.line) toLine(want);
-  }).catch((e) => console.error(e));
+  }).catch((e) => report(e, 'opening the address', { notice: true }));
   return routing;
 }
 
@@ -120,6 +121,7 @@ async function applyLocation(want) {
     r = await loadLocation(state.gh, { repo: state.repo, tree: state.tree, loc: state.loc, notText, isOpen }, want, busy);
   } catch (e) {
     // a file that is not text (or too large) opens on GitHub instead: say so, with a link
+    if (!(e instanceof NotTextError)) report(e, `opening ${want.path || 'a repository'}`);
     if (e instanceof NotTextError) {
       state.notText.set(notTextKey(e.loc), e.notText);
       toast(`${escapeHtml(notTextReason(e.loc.path, e.size, e.notText))} <a href="${escapeHtml(githubUrl(e.loc, e.loc.path))}" target="_blank" rel="noopener">Open it on GitHub ↗</a>`, 10000);

@@ -22,6 +22,9 @@
 <!-- In <head> so that it is fetched at once (a module script still runs only once the page
      is parsed): ui.js sets the chosen theme the moment it runs, so as a rule before the page is
      first drawn. Only an inline script could promise that, and the policy above forbids it. -->
+<!-- First, as a graph of its own: what goes wrong from here on is recorded, even if the page
+     fails to start (src/ui/errors.js). -->
+<script type="module" src="src/ui/errors.js"></script>
 <script type="module" src="src/main.js"></script>
 </head>
 <body>
@@ -199,8 +202,9 @@
     <!-- the open repository's drafts: kept in this browser only, or backed up to GitHub (ui.js, "backups") -->
     <button id="backupBtn" type="button" class="backupstate" hidden>drafts</button>
     <span id="stats" class="stats"></span>
-    <!-- the commit the site was deployed from: stamped by pages.yml, shown by ui.js -->
-    <a id="build" class="build" data-sha="__MEDITOR_COMMIT__" data-date="__MEDITOR_DATE__" target="_blank" rel="noopener"></a>
+    <!-- the commit the site was deployed from (stamped by pages.yml), and the errors recorded:
+         it opens the diagnostics (src/ui/errors.js) -->
+    <button id="build" type="button" class="build" aria-label="diagnostics" data-sha="__MEDITOR_COMMIT__" data-date="__MEDITOR_DATE__"><span id="buildText"></span><span id="buildErrors" class="builderrors" hidden></span></button>
   </footer>
 </div>
 
@@ -250,6 +254,7 @@
     </section>
     <div class="actions">
       <button type="button" id="signout" class="danger" hidden>sign out</button>
+      <button type="button" id="diagOpen" title="the errors recorded in this tab, and a report to copy into an issue">diagnostics…</button>
       <span class="spacer"></span>
       <button type="button" data-close>close</button>
     </div>
@@ -458,6 +463,37 @@
   <p id="quickNote" class="help quicknote" aria-live="polite"></p>
   <p class="help quickkeys" aria-hidden="true"><kbd>↑</kbd> <kbd>↓</kbd> choose · <kbd>Enter</kbd> go · <kbd>Esc</kbd> close · <kbd>#</kbd> headings</p>
 </dialog>
+
+<!-- what went wrong, and what was recorded of it (src/ui/errors.js): nothing is sent anywhere -->
+<dialog id="diagDlg" class="dlg wide" aria-labelledby="diagTitle">
+  <div class="diag">
+    <h2 id="diagTitle">Diagnostics</h2>
+    <p class="help">The errors recorded in this tab since it was opened, newest first. They stay in
+      this browser: <i>copy diagnostics</i> copies a report to paste into
+      <a href="https://github.com/meditor-app/meditor/issues" target="_blank" rel="noopener">an issue</a>,
+      with your sign-in and tokens taken out, and none of your documents’ text.</p>
+    <p class="help">meditor <a id="diagBuild" class="mono" target="_blank" rel="noopener"></a></p>
+    <ul id="diagList" class="diaglist"></ul>
+    <p id="diagEmpty" class="help">No errors recorded.</p>
+    <details id="diagReportBox" class="diagreport">
+      <summary>what is copied</summary>
+      <pre id="diagReport"></pre>
+    </details>
+    <p id="diagNote" class="help" role="status"></p>
+    <div class="actions">
+      <button type="button" id="diagClear">clear</button>
+      <span class="spacer"></span>
+      <button type="button" id="diagClose">close</button>
+      <button type="button" id="diagCopy" class="primary">copy diagnostics</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- an error nobody caught: until dismissed (src/ui/errors.js) -->
+<div id="errNotice" class="errnotice" role="alert" hidden>
+  <span class="errline"><b>Something went wrong:</b> <span id="errText"></span></span>
+  <span class="errbtns"><span id="errCount" class="errcount"></span><button type="button" id="errDetails">details…</button><button type="button" id="errDismiss">dismiss</button></span>
+</div>
 
 <div id="toast" class="toast" role="alert" hidden></div>
 </body>

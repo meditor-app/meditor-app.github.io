@@ -5,7 +5,6 @@
 import { escapeHtml } from './markdown.js';
 import { GitHub } from './github.js';
 import { AUTH_KEY, keepSignIn } from './auth.js';
-import { buildLabel } from './config.js';
 import { findShortcut, commandHeld, quickOpenShortcut } from './find.js';
 import { LOCAL_ACCEPT, launchPick } from './localfile.js';
 import {
@@ -18,8 +17,9 @@ import {
 import { nextBrokenLink } from './ui/brokenlinks.js';
 import { commitSet, openCommitDialog, showDiff, doCommit } from './ui/commit.js';
 import { $, IS_MAC, keyInfo, K, store, drafts, state, narrow, phone, toast, busy } from './ui/context.js';
-import { renderer, setRenderer, eachSource, onDropSource, local } from './ui/document.js';
+import { renderer, setRenderer, eachSource, onDropSource, local, active, tabs, isDeckDoc } from './ui/document.js';
 import { onDownloadClick } from './ui/download.js';
+import { report, started, setDocumentInfo } from './ui/errors.js';
 import { onShareClick } from './ui/share.js';
 import { exportDrafts, importDrafts, doImport } from './ui/draftexport.js';
 import { pruneKept, openHistory } from './ui/drafthistory.js';
@@ -52,18 +52,19 @@ import {
 
 // ---------------------------------------------------------------- boot
 
-/** The status bar's label of the commit the site was deployed from (pages.yml stamps it). */
-function showBuild() {
-  const a = $('build');
-  const b = buildLabel(a.dataset.sha, a.dataset.date);
-  a.textContent = b.text;
-  a.title = b.title;
-  if (b.href) a.href = b.href;
-  else a.removeAttribute('href');
+/** What the diagnostics report says of the open document: its kind (a repository file's name is redacted there like the rest). */
+function documentInfo() {
+  const d = active;
+  const what = d.kind === 'repo' && d.loc ? `repository file ${d.loc.owner}/${d.loc.name} @ ${d.loc.ref}: ${d.loc.path}`
+    : d.kind === 'local' ? 'a file on this computer, in a tab of its own'
+      : d.kind === 'scratch' ? `the scratchpad${local ? ` (a file on this computer${local.handle ? '' : ', without a handle'})` : ''}`
+        : d.kind;
+  const deck = d.kind !== 'blank' && isDeckDoc() ? ', a jimbeamer deck' : '';
+  return `${what}${deck}; rendered by ${renderer()}; ${tabs.items.length} tab(s); ${state.user ? `signed in (${auth.kind === 'app' ? 'GitHub App' : 'token'})` : 'signed out'}`;
 }
 
 export async function boot() {
-  showBuild();
+  setDocumentInfo(documentInfo);
   initTheme();
   initInstall();
   initSplits();
@@ -240,6 +241,7 @@ export async function boot() {
         go(state.loc || null, true);
       }
     } catch (err) {
+      report(err, 'signing in with a token');
       $('signinError').textContent = err.status === 401 ? 'GitHub did not accept this token.' : err.message;
       $('signinError').hidden = false;
     } finally {
@@ -248,7 +250,7 @@ export async function boot() {
   });
   $('ghSignin').addEventListener('click', () => {
     signInWithGitHub().catch((err) => {
-      $('signinError').textContent = err.message;
+      $('signinError').textContent = report(err, 'signing in with GitHub').message;
       $('signinError').hidden = false;
     });
   });
@@ -259,18 +261,18 @@ export async function boot() {
   $('keepAsk').addEventListener('click', askKeep);
   $('historyOpen').addEventListener('click', openHistory);
   $('historyBtn').addEventListener('click', openHistory);
-  $('exportDrafts').addEventListener('click', () => exportDrafts().catch((e) => toast(escapeHtml(e.message), 8000)));
+  $('exportDrafts').addEventListener('click', () => exportDrafts().catch((e) => toast(escapeHtml(report(e, 'exporting the drafts').message), 8000)));
   $('importOpen').addEventListener('click', () => $('importFile').click());
   $('importFile').addEventListener('change', (e) => {
     const f = e.target.files?.[0];
     e.target.value = '';
-    if (f) importDrafts(f).catch((err) => toast(escapeHtml(err.message), 8000));
+    if (f) importDrafts(f).catch((err) => toast(escapeHtml(report(err, 'reading drafts to import').message), 8000));
   });
   $('importForm').addEventListener('submit', (e) => {
     e.preventDefault();
     $('importGo').disabled = true;
     doImport().catch((err) => {
-      $('importError').textContent = err.message;
+      $('importError').textContent = report(err, 'importing drafts').message;
       $('importError').hidden = false;
     }).finally(() => { $('importGo').disabled = false; });
   });
@@ -405,6 +407,7 @@ export async function boot() {
     try {
       await useCredentials();
     } catch (e) {
+      report(e, 'checking the sign-in');
       if (!keepSignIn(e)) {
         auth.save(null);
         toast('Your GitHub sign-in has expired; please sign in again.');
@@ -430,9 +433,10 @@ export async function boot() {
       if (!pick) return;
       pick.handles.forEach((handle, i) => {
         const note = i === pick.handles.length - 1 ? pick.note : '';
-        launched = launched.then(() => openLocal({ handle }, note)).catch((e) => console.warn(e));
+        launched = launched.then(() => openLocal({ handle }, note)).catch((e) => report(e, 'opening a file the app was launched with', { notice: true }));
       });
     });
   }
-  setTimeout(() => pruneKept().catch(() => {}), 10000);
+  setTimeout(() => pruneKept().catch((e) => report(e, 'pruning the draft history')), 10000);
+  started();
 }

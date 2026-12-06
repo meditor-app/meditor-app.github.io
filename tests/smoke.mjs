@@ -391,6 +391,18 @@ async function check(name, fn, needs = []) {
 
 function assert(ok, msg) { if (!ok) throw new Error(msg); }
 
+/** Takes out of `problems` those a check caused on purpose (matching `re`); returns how many. */
+function expectProblems(re) {
+  let n = 0;
+  for (let i = problems.length - 1; i >= 0; i--) {
+    if (re.test(problems[i])) {
+      problems.splice(i, 1);
+      n++;
+    }
+  }
+  return n;
+}
+
 async function evaluate(expression) {
   const r = await cdp.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
   if (r.exceptionDetails) throw new Error(`in the page: ${r.exceptionDetails.exception?.description || r.exceptionDetails.text}`);
@@ -1503,6 +1515,60 @@ async function main() {
     await waitFor('its tab gone', `!document.getElementById('closeDlg').open && !${tabNames}.split(' ').includes('scratchpad.md')`);
     await settle(); // (the tab now in front, read)
   }, ['boot']);
+
+  // 5d ---------------------------------------------------------------
+  await check('errors: an uncaught error and a rejected promise show a notice; the diagnostics list them and copy a report without secrets', async () => {
+    await navigate(`${origin}/`);
+    await waitFor('the scratchpad', `document.getElementById('docPath').textContent === 'scratchpad'`);
+    await settle();
+    // a token in a message, a sign-in on its way (its state and verifier), an OAuth code in a URL
+    const TOKEN = 'ghu_SmokeFakeToken0123456789abcdefghijKL';
+    const SECRETS = [TOKEN, 'smoke-verifier-5678abcd', 'smoke-state-1234', 'smokecode123'];
+    await evaluate(`(() => {
+      Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: (t) => { window.smokeCopied = t; return Promise.resolve(); } });
+      window.smokeCopied = null;
+      sessionStorage.setItem('meditor:signin', JSON.stringify({ state: 'smoke-state-1234', verifier: 'smoke-verifier-5678abcd', redirect: location.origin + '/', hash: '' }));
+      const boom = () => { throw new Error('smoke: uncaught with ${TOKEN}'); };
+      setTimeout(boom, 0);
+      setTimeout(boom, 5); // the same again: counted, not listed twice
+      setTimeout(() => { Promise.reject(new Error('smoke: rejected at https://example.invalid/?code=smokecode123&state=smoke-state-1234')); }, 10);
+      // noise, not recorded
+      setTimeout(() => { throw new Error('ResizeObserver loop completed with undelivered notifications.'); }, 15);
+      setTimeout(() => { Promise.reject(new DOMException('The user aborted a request.', 'AbortError')); }, 20);
+    })()`);
+    await sleep(300);
+    // what the page reported to the console is expected here, nothing else
+    const expected = expectProblems(/smoke: uncaught|smoke: rejected|ResizeObserver loop|aborted a request/);
+    assert(expected >= 4, `the page did not report the thrown errors (${expected})`);
+    await waitFor('the error notice', `!document.getElementById('errNotice').hidden && document.getElementById('errText').textContent.startsWith('smoke: ')`);
+    const notice = await evaluate(`({ text: document.getElementById('errNotice').textContent, count: document.getElementById('errCount').textContent, badge: document.getElementById('buildErrors').textContent })`);
+    assert(!notice.text.includes(TOKEN) && notice.text.includes('[redacted]'), `the notice says ${notice.text}`);
+    assert(/\+1 more/.test(notice.count), `the notice counts ${notice.count}`);
+    assert(notice.badge === '⚠ 2', `the build label says ${notice.badge}`);
+    await evaluate(`document.getElementById('errDetails').click()`);
+    await waitFor('the diagnostics', `document.getElementById('diagDlg').open && document.getElementById('errNotice').hidden`);
+    const listed = await evaluate(`[...document.querySelectorAll('#diagList > li')].map((li) => li.textContent)`);
+    assert(listed.length === 2, `the diagnostics list ${listed.length} errors:\n${listed.join('\n')}`);
+    assert(listed.some((t) => t.includes('×2') && t.includes('smoke: uncaught')) && listed.some((t) => t.includes('smoke: rejected')), listed.join('\n'));
+    await evaluate(`document.getElementById('diagCopy').click()`);
+    await waitFor('the report copied', 'window.smokeCopied');
+    const text = await evaluate('window.smokeCopied');
+    for (const x of SECRETS) assert(!text.includes(x), `the report holds ${x}:\n${text}`);
+    // the build: "dev build" here, the commit (and its date) where pages.yml stamped it, as in CI
+    assert(/\nbuild: (?:dev build|[0-9a-f]{7,40}\b)/.test(text), `the report's build:\n${text}`);
+    for (const x of ['meditor diagnostics', 'browser: Mozilla/', 'display: browser', 'online: yes', 'smoke: uncaught', 'smoke: rejected', '(×2, first']) {
+      assert(text.includes(x), `the report lacks "${x}":\n${text}`);
+    }
+    assert(/\ndocument: (?:the scratchpad|repository file octo\/notes @ main: [^\n]+); rendered by /.test(text), `the report's document:\n${text}`);
+    assert(!/ResizeObserver|aborted a request/.test(text), `noise in the report:\n${text}`);
+    // the same from the status bar, once closed
+    await evaluate(`document.getElementById('diagClose').click()`);
+    await waitFor('the diagnostics closed', `!document.getElementById('diagDlg').open`);
+    await evaluate(`document.getElementById('build').click()`);
+    await waitFor('the diagnostics again', `document.getElementById('diagDlg').open && document.querySelectorAll('#diagList > li').length === 2`);
+    await evaluate(`document.getElementById('diagClear').click(); document.getElementById('diagClose').click(); sessionStorage.removeItem('meditor:signin')`);
+    assert(await evaluate(`document.getElementById('buildErrors').hidden`), 'the count stayed after clearing');
+  });
 
   // 6 ----------------------------------------------------------------
   await check('phone width (360 px, touch): nothing wider than the screen', async () => {

@@ -8,6 +8,7 @@ import { RenderQueue } from '../renderqueue.js';
 import { MARKDOWN_EXT } from '../github.js';
 import { formatFragment, resolveRef, githubUrl, rawUrl } from '../links.js';
 import { $, PIXEL, state, status } from './context.js';
+import { report } from './errors.js';
 import { active, docKey, isMdDoc, isDeckDoc, renderer, setRenderer, src } from './document.js';
 import { renderTimer } from './editor.js';
 import { notTextKey, notTextReason } from './navigation.js';
@@ -71,8 +72,15 @@ function startWorker() {
   queue = new RenderQueue((msg) => w.postMessage(msg));
   w.addEventListener('message', (e) => fromWorker(e.data));
   // a module worker the browser cannot run, a module of it that does not load
-  w.addEventListener('error', (e) => { e.preventDefault(); giveUpWorker(); });
-  w.addEventListener('messageerror', giveUpWorker);
+  w.addEventListener('error', (e) => {
+    e.preventDefault();
+    report(new Error(`the render worker failed${e.message ? `: ${e.message}` : ''}`), 'rendering');
+    giveUpWorker();
+  });
+  w.addEventListener('messageerror', () => {
+    report(new Error('a message from the render worker could not be read'), 'rendering');
+    giveUpWorker();
+  });
   return worker;
 }
 
@@ -92,7 +100,10 @@ function fromWorker(msg) {
   const job = queue?.receive(msg);
   // (not if the page shows newer text already, or another renderer's page)
   if (job && job.at >= shownAt && renderer() === job.kind) {
-    if (msg.error) status(`meditor could not render this: ${msg.error}`, 'warn');
+    if (msg.error) {
+      report(new Error(msg.error), 'rendering (in the worker)');
+      status(`meditor could not render this: ${msg.error}`, 'warn');
+    }
     else show(job, msg.blocks ? { blocks: msg.blocks } : { html: msg.html }, 'worker');
   }
   queue?.settle(msg.seq);
@@ -149,6 +160,7 @@ export async function renderPreview(now = false) {
       const rate = state.gh.rate;
       $('renderNote').textContent = rate ? `${rate.remaining} renders left this hour` : '';
     } catch (e) {
+      report(e, 'rendering with GitHub');
       if (seq !== renderSeq) return;
       $('renderNote').textContent = '';
       status(`GitHub could not render it: ${e.message}. Showing meditor's rendering.`, 'warn');
@@ -166,6 +178,7 @@ export async function renderPreview(now = false) {
     res = renderJob(job);
   } catch (e) {
     // a renderer bug must not leave a stale preview looking current
+    report(e, 'rendering');
     status(`meditor could not render this: ${e.message}`, 'warn');
     return;
   }

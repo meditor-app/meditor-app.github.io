@@ -336,6 +336,12 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   can be bookmarked or shared, and the back button goes back to the tab before. `&line=12`
   after it opens the file with the caret on line 12. `#text=…` is a shared text (see above):
   it opens in a tab, and the address then names that tab (`#local=…`).
+- **When something goes wrong**: an error nobody expected shows a notice that stays until
+  you dismiss it. Its *details…* (or the version at the right of the status bar, or
+  *diagnostics…* in the sign-in dialog) lists the errors recorded in this tab, and *copy
+  diagnostics* copies a report for an issue: the errors, meditor's version, the browser, the
+  kind of document open, with tokens, sign-in codes and the like taken out. Nothing is sent
+  anywhere.
 
 ## Installing it as an app
 
@@ -449,7 +455,9 @@ Needed once, by whoever deploys meditor. Until it is done the page offers tokens
 
 Report bugs and suggest features in the
 [issue tracker](https://github.com/meditor-app/meditor/issues). For a rendering problem,
-include the Markdown that renders wrongly (and how GitHub renders it, if different).
+include the Markdown that renders wrongly (and how GitHub renders it, if different); for
+anything else that went wrong, paste what *copy diagnostics* copies (see *When something goes
+wrong*).
 Security problems (anything that lets a document or another site get at your GitHub
 sign-in) are better reported privately, through
 [a security advisory](https://github.com/meditor-app/meditor/security/advisories/new).
@@ -500,6 +508,7 @@ same files are what GitHub Pages serves.
 | `src/localfile.js` | files from your computer: the kinds opened, saving back, a launch's files |
 | `src/render-worker.js`, `src/renderjob.js`, `src/renderqueue.js` | the preview rendered off the page's thread: the worker, the job (the HTML cut into its top-level blocks, and which of them an edit changed), one job at a time with the newest waiting |
 | `src/ui.js` | `boot()`: starts the page and wires its controls; with `src/ui/`, the only modules that touch the DOM |
+| `src/errorlog.js`, `src/ui/errors.js` | what went wrong: the last 50 errors, in memory only, and `redact()`, which takes tokens and secrets out of text; the listeners for uncaught errors (loaded before the rest of the page), `report()` for those caught, the error notice and the diagnostics dialog |
 | `src/ui/context.js` | what the page's modules share: the state, local storage, the drafts, the status bar, toasts |
 | `src/tabs.js`, `src/ui/tabs.js` | tabs: the open documents as a list (what is kept of it, the keys that switch tabs); the tab strip, switching (what each tab keeps), closing, keeping them over a reload |
 | `src/undo.js` | undo and redo, a history per open document (the browser's is one for the whole page) |

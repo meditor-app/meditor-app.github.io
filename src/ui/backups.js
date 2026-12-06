@@ -4,6 +4,7 @@ import { escapeHtml } from '../markdown.js';
 import { merge3, draftLabel } from '../diff.js';
 import { Backups, backupRef, backupPolicy, warningText } from '../backup.js';
 import { $, store, onDraftStored, state, status, busy } from './context.js';
+import { report } from './errors.js';
 import { draftKey, src } from './document.js';
 import { setText } from './editor.js';
 import { idbDo } from './idb.js';
@@ -33,10 +34,22 @@ export const backups = new Backups({
   images: async (key) => Promise.all((await imagesOf(key)).map(async (r) => (
     { path: r.path, rel: r.rel, type: r.blob.type, bytes: new Uint8Array(await r.blob.arrayBuffer()) }))),
   online: () => navigator.onLine !== false,
-  onStatus: () => showBackupStatus(),
+  onStatus: (repo, s) => {
+    noteBackupFailure(repo, s);
+    showBackupStatus();
+  },
   nav: navigator,
 });
 onDraftStored((key) => backups.changedKey(key));
+
+/** A backup that failed (it is retried) is recorded; its retries only if they fail differently. */
+const backupFailed = new Map(); // repository: the error its backup last failed with
+function noteBackupFailure(repo, s) {
+  const error = s?.state === 'failed' ? String(s.error || 'failed') : '';
+  if (s?.state === 'running') return; // (a retry: its outcome tells)
+  if (error && error !== backupFailed.get(repo)) report(new Error(error), `backing up the drafts of ${repo}`);
+  backupFailed.set(repo, error);
+}
 
 /** The open repository's backups can be offered: signed in, and it can be pushed to. */
 const canBackUp = () => !!state.repo && !!state.user && state.repo.canPush;
@@ -126,6 +139,7 @@ async function listOtherDevices(fresh = false) {
   try {
     devices = await backups.devices(repo.owner, repo.name, { fresh });
   } catch (e) {
+    report(e, 'listing the other devices’ backups');
     if (state.repo !== repo || !$('backupDlg').open) return;
     box.hidden = false;
     list.replaceChildren();
@@ -191,6 +205,7 @@ async function listOtherDevices(fresh = false) {
 }
 
 function showBackupError(e) {
+  report(e, 'changing the backups');
   $('backupError').textContent = e.message || String(e);
   $('backupError').hidden = false;
 }
@@ -335,6 +350,7 @@ async function importDeviceImages(loc, o) {
       if (state.loc === loc) state.pending.set(i.path, pendingEntry(blob, i.rel));
     }
   } catch (e) {
+    report(e, 'fetching the images of another device’s draft');
     status(`The images of that draft could not all be fetched: ${e.message}`, 'warn');
   }
   if (state.loc === loc) renderPreview(true);

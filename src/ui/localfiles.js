@@ -11,6 +11,7 @@ import {
 } from '../localfile.js';
 import { updateCommitButton } from './commit.js';
 import { IS_MAC, K, store, drafts, state, toast, status } from './context.js';
+import { report } from './errors.js';
 import {
   active, tabs, newDoc, localDraftKey, isDeckDoc, src, local, localGen, setLocal, localDirty,
 } from './document.js';
@@ -129,6 +130,7 @@ export async function loadLocalTab(d) {
   try {
     rec = await idbDo('readonly', (s) => s.get(d.localId), IDB.files);
   } catch (e) {
+    report(e, 'reading what this browser keeps of a file');
     // (it may answer next time: the tab, and its unsaved text, stay)
     status(`Could not read what this browser keeps of ${d.localName || 'the file'}: ${e?.message || e}. Try again.`, 'bad');
     return;
@@ -302,6 +304,7 @@ export async function openLocal({ handle = null, file = null }, note = '') {
     }
     read = await readLocal(file);
   } catch (e) {
+    report(e, 'opening a file from this computer');
     status(`Could not read ${name}: ${e.message}`, 'bad');
     return;
   }
@@ -370,7 +373,7 @@ export async function pickLocal() {
   try {
     handles = await showOpenFilePicker({ id: 'meditor-local', types: LOCAL_TYPES });
   } catch (e) {
-    if (e.name !== 'AbortError') status(`Could not open a file: ${e.message}`, 'bad');
+    if (e.name !== 'AbortError') status(`Could not open a file: ${report(e, 'picking a file to open').message}`, 'bad');
     return;
   }
   if (handles?.[0]) openLocal({ handle: handles[0] });
@@ -420,7 +423,7 @@ export async function saveAs() {
   try {
     handle = await showSaveFilePicker(saveOptions(name));
   } catch (e) {
-    if (e.name !== 'AbortError') status(`Could not save: ${e.message}`, 'bad');
+    if (e.name !== 'AbortError') status(`Could not save: ${report(e, 'picking where to save').message}`, 'bad');
     return false;
   }
   if (!d.ta) return false; // (its tab was closed meanwhile)
@@ -432,6 +435,7 @@ export async function saveAs() {
   try {
     lastModified = await writeHandle(handle, text, format);
   } catch (e) {
+    report(e, 'saving a file to this computer (save as)');
     status(`Could not save ${handle.name}: ${e.message}`, 'bad');
     return false;
   }
@@ -539,6 +543,7 @@ async function writeLocal(l, force, d) {
     status(`Saved ${name}.`);
     return true;
   } catch (e) {
+    report(e, 'saving a file to this computer');
     status(`Could not save ${name}: ${e.message}. ${hasSavePicker() ? 'Save it as another file, or download it' : 'Download it'} instead.`, 'bad');
     return false;
   }
