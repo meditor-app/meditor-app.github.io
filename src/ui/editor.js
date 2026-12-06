@@ -11,11 +11,13 @@ import {
 import { commandHeld } from '../find.js';
 import { undoShortcut } from '../undo.js';
 import { fileLanguage } from '../filetypes.js';
+import { lineOf, caretAt } from '../linetops.js';
 import { scheduleLinkCheck } from './brokenlinks.js';
 import { updateCommitButton } from './commit.js';
 import { $, IS_MAC, keyInfo, drafts, state, phone } from './context.js';
 import { active, blank, tabs, eachSource, isMdDoc, typedPath, src, sel, isDirty, local, localDirty } from './document.js';
 import { find, closeFind, searchText } from './findbar.js';
+import { drawGutterSoon, setCaretLine } from './gutter.js';
 import { drawSource } from './highlighting.js';
 import { saveDraftNow } from './keepdrafts.js';
 import { openMenu } from './menus.js';
@@ -242,6 +244,7 @@ export function onTextChanged() {
   sync.linesStale = true;
   if (find.open) searchText(false);
   drawSource();
+  drawGutterSoon();
   updateDirty();
   updateStats();
   scheduleLinkCheck();
@@ -280,21 +283,16 @@ function wordCount(text) {
   return words.n;
 }
 
-/** The lines of `text` up to `end` (1 + its newlines): counted, not split, in a long text. */
-function linesUpTo(text, end) {
-  let n = 1;
-  for (let i = text.indexOf('\n'); i >= 0 && i < end; i = text.indexOf('\n', i + 1)) n++;
-  return n;
-}
-
 export function updateStats() {
   const ta = src();
   const text = ta.value;
-  const at = ta.selectionStart;
-  const line = linesUpTo(text, at);
+  // (the caret's line, as the line numbers emphasise it)
+  const at = caretAt(ta.selectionStart, ta.selectionEnd, ta.selectionDirection);
+  const line = lineOf(text, at);
+  setCaretLine(line);
   const col = at - (at ? text.lastIndexOf('\n', at - 1) : -1);
   const words = isMdDoc() ? `${wordCount(text).toLocaleString()} words · ` : '';
-  $('stats').textContent = `Ln ${line}, Col ${col} · ${words}${linesUpTo(text, text.length).toLocaleString()} lines`;
+  $('stats').textContent = `Ln ${line + 1}, Col ${col} · ${words}${(lineOf(text, text.length) + 1).toLocaleString()} lines`;
 }
 
 export function onKeyDown(e) {

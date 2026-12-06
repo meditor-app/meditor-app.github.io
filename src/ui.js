@@ -28,6 +28,7 @@ import {
 } from './ui/editor.js';
 import { suggestMoveMessage, doFileAction, openNewDialog, createNew } from './ui/fileops.js';
 import { find, openFind, step, initFind } from './ui/findbar.js';
+import { gutter, setLineNumbers, scrollGutter, gutterResized, initGutter } from './ui/gutter.js';
 import { hl, drawSource, fitHl, scrollHl } from './ui/highlighting.js';
 import { lifecycle, closeIdb } from './ui/idb.js';
 import { initInstall } from './ui/install.js';
@@ -81,6 +82,9 @@ export async function boot() {
   $('highlight').checked = hl.on;
   subst.on = prefs.substitute !== false;
   $('substitute').checked = subst.on;
+  gutter.on = prefs.lineNumbers !== false;
+  $('lineNumbers').checked = gutter.on;
+  $('sources').classList.toggle('numbered', gutter.on);
   applySubstitution();
   steps.on = prefs.overlays === 'step';
   $('overlays').checked = steps.on;
@@ -133,16 +137,20 @@ export async function boot() {
   });
 
   // editor (each open document has a textarea of its own: see document.js)
-  const resized = new ResizeObserver(fitHl);
+  const resized = new ResizeObserver((entries) => {
+    fitHl();
+    for (const e of entries) gutterResized(e.target);
+  });
   eachSource((ta) => {
     ta.addEventListener('input', onInput);
     ta.addEventListener('keydown', onKeyDown);
     ta.addEventListener('paste', onPaste);
     ta.addEventListener('dragover', onDragOver);
     ta.addEventListener('drop', onDrop);
-    for (const ev of ['keyup', 'click', 'select']) ta.addEventListener(ev, updateStats);
+    for (const ev of ['keyup', 'click', 'select', 'selectionchange']) ta.addEventListener(ev, updateStats);
     ta.addEventListener('scroll', () => {
       scrollHl();
+      scrollGutter();
       syncFrom('editor');
     }, { passive: true });
     resized.observe(ta);
@@ -153,6 +161,11 @@ export async function boot() {
     savePrefs();
     drawSource();
   });
+  $('lineNumbers').addEventListener('change', (e) => {
+    setLineNumbers(e.target.checked);
+    savePrefs();
+  });
+  initGutter();
   initSubstitution();
   initFind();
   initSuggest();

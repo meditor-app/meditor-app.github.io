@@ -110,6 +110,9 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
     quotes or dashes, no text replacements (macOS's "omw" → "On my way!"), no
     autocorrection, which would corrupt Markdown and LaTeX. Spelling is still underlined,
     and a suggestion picked from the context menu still goes in
+  - *line numbers* in the panel's header (an icon on a phone): each line of the source
+    numbered where it begins, however it wraps, the caret's line (the status bar's *Ln*)
+    picked out; a click on a number selects its line, a drag the lines it passes over
   - *step overlays* in the rendered panel's header, for a jimbeamer deck: on, a frame's
     slides one at a time, as in the PDF; off (the default), all at once, marked where they are
   - *source / both / rendered* choose the panels; *files* hides the file list; drag the gaps
@@ -497,6 +500,7 @@ same files are what GitHub Pages serves.
 | `src/htmlmd.js` | pasted HTML (a web page, Google Docs, Word) → Markdown, with its own small HTML parser |
 | `src/table.js` | GFM tables: finding the one at the cursor, padding its columns, moving between cells, rows and columns |
 | `src/export.js` | the rendered page as a web page of its own: the styles it needs from `app.css`, its links and images |
+| `src/linetops.js` | where the source's lines are drawn, as an edit moves them; the lines in sight |
 | `src/find.js` | find and replace, the keyboard shortcuts, and finding a word of the page in the source |
 | `src/quickopen.js` | the quick switcher (`Ctrl+P`): fuzzy matching of file names, and the outline |
 | `src/backup.js` | backing up drafts to GitHub (optional): the manifest, checking other devices' manifests, when to back up, what to offer |
@@ -520,13 +524,14 @@ same files are what GitHub Pages serves.
 | `src/ui/quickswitch.js` | the quick switcher (`Ctrl+P`) |
 | `src/ui/editor.js` | the editor: edits, what follows each, its keys, the toolbar's commands, autocorrect |
 | `src/ui/highlighting.js` | the source's colours and find marks |
+| `src/ui/gutter.js` | the source's line numbers |
 | `src/ui/findbar.js` | find and replace |
 | `src/ui/suggest.js`, `src/ui/brokenlinks.js` | link completion; the broken links' count |
 | `src/ui/paste.js` | pasting and dropping: images (kept with the draft), links, formatted text |
 | `src/ui/menus.js` | the small menu under a toolbar button |
 | `src/overlays.js`, `src/ui/steps.js` | a deck's overlays stepped through, a frame's slides one at a time: beamer's specifications read, and the preview's stepper |
 | `src/ui/preview.js`, `src/ui/previewevents.js` | rendering the preview (a long document in the render worker), replacing only the blocks that changed; clicks, copies and double-clicks in it |
-| `src/ui/scrollsync.js` | where the source's lines are drawn: scroll sync, the caret kept in sight |
+| `src/ui/scrollsync.js` | where the source's lines are drawn: scroll sync, line numbers, the caret kept in sight |
 | `src/ui/keepdrafts.js` | storing drafts as they are typed, persistent storage, other tabs' drafts |
 | `src/ui/drafthistory.js`, `src/ui/draftexport.js` | the drafts' earlier versions and the bin; their export and import |
 | `src/ui/idb.js` | the IndexedDB database (images, versions, the bin, the files on this computer) |
