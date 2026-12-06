@@ -2,6 +2,7 @@
 // together, and the caret kept in sight.
 
 import { $, state } from './context.js';
+import { changedLines, patchTops } from '../linetops.js';
 import { renderer, src } from './document.js';
 
 // ---------------------------------------------------------------- scroll sync
@@ -13,6 +14,8 @@ import { renderer, src } from './document.js';
 // (an object's properties: the editor, the preview, find and the view let go of them too)
 export const sync = {
   lineTops: null, // where each line of the source is drawn, wrapped (measureLines)
+  lines: null, // the text's lines they were measured for
+  fit: '', // and the textarea's width and padding then (linesFit)
   linesStale: false, // the text changed since lineTops were measured
   previewBlocks: null, // the preview's blocks and where they are (blocks)
   syncLock: 0,
@@ -26,38 +29,38 @@ export function prepareMirror() {
   if (!mirror) {
     mirror = document.createElement('div');
     mirror.setAttribute('aria-hidden', 'true');
-    Object.assign(mirror.style, { position: 'absolute', visibility: 'hidden', left: '-9999px', top: '0' });
+    // (contained: what is laid out in it makes nothing else on the page be laid out again)
+    Object.assign(mirror.style, { position: 'absolute', visibility: 'hidden', left: '-9999px', top: '0', height: '0', overflow: 'hidden', contain: 'strict' });
     document.body.append(mirror);
   }
   const cs = getComputedStyle(ta);
   // the font property by property: with font-variant-ligatures set, the `font` shorthand
   // reads as '' and the copy fell back to the page's size
+  // (only what changed: a style set, even to what it was, has the page's style worked out again)
+  const set = (p, v) => { if (mirror.style[p] !== v) mirror.style[p] = v; };
   for (const p of ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontVariantLigatures', 'letterSpacing', 'paddingLeft', 'paddingRight', 'tabSize', 'whiteSpace', 'overflowWrap', 'wordBreak', 'lineHeight']) {
-    mirror.style[p] = cs[p];
+    set(p, cs[p]);
   }
-  mirror.style.width = `${ta.clientWidth}px`;
-  mirror.style.boxSizing = 'border-box';
+  set('width', `${ta.clientWidth}px`);
+  set('boxSizing', 'border-box');
   return parseFloat(cs.paddingTop) || 0;
 }
 
+/** What the lines' layout depends on: the textarea's width, and its left padding (the line numbers'). */
+const fitKey = () => `${src().clientWidth}|${getComputedStyle(src()).paddingLeft}`;
+
+/** The lines measured still hold: the textarea is as wide and as padded as it was then. */
+export const linesFit = () => !!sync.lineTops && sync.fit === fitKey();
+
 let staleTimer;
-/**
- * Where each line of the source is drawn. `roughly`: lines measured before the last edits will
- * do (for scroll sync while typing, which scrolls the editor at almost every keystroke:
- * measuring thousands of lines each time made typing in a long document lag); they are
- * measured again once typing pauses.
- */
-export function measureLines(roughly = false) {
-  if (sync.lineTops && sync.linesStale && roughly) {
-    clearTimeout(staleTimer);
-    staleTimer = setTimeout(() => { if (sync.linesStale) sync.lineTops = null; }, 300);
-    return sync.lineTops;
-  }
-  if (sync.lineTops && !sync.linesStale) return sync.lineTops;
-  sync.linesStale = false;
-  const ta = src();
+// After an edit that changed no more lines than this (typing), only those are measured again
+// and the others moved: measuring thousands of lines at each keystroke made typing in a long
+// document lag
+const PATCH = 300;
+
+/** Lays `lines` out in the hidden copy: where each is drawn, and where they end (the textarea's top padding added). */
+function layLines(lines) {
   const pad = prepareMirror();
-  const lines = ta.value.split('\n');
   const frag = document.createDocumentFragment();
   for (const l of lines) {
     const d = document.createElement('div');
@@ -65,10 +68,59 @@ export function measureLines(roughly = false) {
     frag.append(d);
   }
   mirror.replaceChildren(frag);
-  sync.lineTops = Array.from(mirror.children, (d) => d.offsetTop + pad);
-  sync.lineTops.push(mirror.scrollHeight + pad);
+  // (not offsetTop, which is rounded: a line's height measured alone, added to the others',
+  // would be a fraction of a pixel off where it is drawn, and an edit's more)
+  const base = mirror.getBoundingClientRect().top - pad;
+  const tops = Array.from(mirror.children, (d) => d.getBoundingClientRect().top - base);
+  tops.push((mirror.lastElementChild?.getBoundingClientRect().bottom ?? base + pad) - base);
   mirror.replaceChildren();
+  return tops;
+}
+
+/**
+ * Where each line of the source is drawn: its first row's top, in the textarea's scrolled
+ * content, and, last, where the text ends (the scroll sync, the line numbers). After an edit,
+ * only the lines it changed are measured again (linetops.js patchTops); after a larger one (a
+ * paste, a replace-all), all of them, unless `roughly`: lines measured before the edits will
+ * do then (for scroll sync), until typing pauses.
+ */
+export function measureLines(roughly = false) {
+  if (sync.lineTops && !sync.linesStale) return sync.lineTops;
+  const lines = src().value.split('\n');
+  if (sync.lineTops && sync.lines && sync.fit === fitKey()) {
+    const { a, oldEnd, newEnd } = changedLines(sync.lines, lines);
+    if (newEnd - a <= PATCH) {
+      const t = layLines(lines.slice(a, newEnd));
+      sync.lineTops = patchTops(sync.lineTops, a, oldEnd, t.slice(1).map((y, i) => y - t[i]));
+      sync.lines = lines;
+      sync.linesStale = false;
+      return sync.lineTops;
+    }
+    if (roughly) {
+      clearTimeout(staleTimer);
+      staleTimer = setTimeout(() => { if (sync.linesStale) sync.lineTops = null; }, 300);
+      return sync.lineTops;
+    }
+  }
+  sync.linesStale = false;
+  sync.lines = lines;
+  sync.lineTops = layLines(lines);
+  sync.fit = fitKey();
   return sync.lineTops;
+}
+
+/** Where the lines of the document in front are drawn, to keep while another is (tabs.js). */
+export function keepLines() {
+  return sync.lineTops && { tops: sync.lineTops, lines: sync.lines, fit: sync.fit };
+}
+
+/** Puts back what keepLines gave, if the textarea is as wide as it was then (its text may have changed: see measureLines). */
+export function takeLines(kept) {
+  const ok = !!kept && kept.fit === fitKey();
+  sync.lineTops = ok ? kept.tops : null;
+  sync.lines = ok ? kept.lines : null;
+  sync.fit = ok ? kept.fit : '';
+  sync.linesStale = ok;
 }
 
 function blocks() {

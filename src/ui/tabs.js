@@ -27,13 +27,14 @@ import {
 } from './document.js';
 import { draftTimer, updateStats } from './editor.js';
 import { find, searchText } from './findbar.js';
+import { drawGutterSoon } from './gutter.js';
 import { hlState, setHlState, fitHl, scrollHl } from './highlighting.js';
 import { saveDraftNow, offerIncoming } from './keepdrafts.js';
 import { download } from './download.js';
 import { saveLocal, forgetLocalTab, localTabDraft } from './localfiles.js';
 import { go, routing, showDoc, stashBanner, unstashBanner } from './navigation.js';
 import { stashPreview, showPreview, forgetPreview } from './preview.js';
-import { sync } from './scrollsync.js';
+import { sync, keepLines, takeLines } from './scrollsync.js';
 import { closeSuggest } from './suggest.js';
 import { renderBranches } from './tree.js';
 
@@ -58,6 +59,7 @@ function leave() {
   d.hl = hlState();
   d.banner = stashBanner();
   d.scroll = { src: d.ta.scrollTop, preview: $('previewScroll').scrollTop, focused: document.activeElement === d.ta };
+  d.lines = keepLines();
   stashPreview();
   d.wrap.classList.add('away');
 }
@@ -86,7 +88,9 @@ export function activateDoc(d, { show = true, focus = false } = {}) {
   if (scroll) d.ta.scrollTop = scroll.src;
   fitHl();
   scrollHl();
-  sync.lineTops = null;
+  takeLines(d.lines);
+  d.lines = null;
+  drawGutterSoon();
   sync.previewBlocks = null;
   if (show && d.loaded) {
     if (find.open) searchText(false);

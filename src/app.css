@@ -398,7 +398,8 @@ a.minor:hover { color: var(--accent); }
 .src, .srchltext {
   margin: 0;
   border: none;
-  padding: 14px 16px 40vh;
+  /* (left: the line numbers' gutter, if shown, and a gap) */
+  padding: 14px 16px 40vh calc(var(--ln-w) + var(--ln-gap));
   font: 13.5px/1.6 var(--mono);
   font-variant-ligatures: none;
   letter-spacing: normal;
@@ -425,6 +426,35 @@ a.minor:hover { color: var(--accent); }
 .srchl { position: absolute; top: 0; left: 0; overflow: hidden; pointer-events: none; user-select: none; -webkit-user-select: none; color: var(--ink); }
 .srchltext { position: relative; box-sizing: border-box; }
 .srcwrap:not(.coloured) .srchl { color: transparent; }
+
+/* The line numbers (src/ui/gutter.js): a gutter over the textarea's left padding, which
+   widens to make room for it (both the textarea's and the copy's: see above). Each number is
+   placed at the top of its line's first row, as the hidden copy measured it (scrollsync.js);
+   only those near the visible part are drawn. --ln-digits: as many as the last line's number
+   takes. Clicks go through it to the textarea (gutter.js: one on a number selects its line). */
+.srcwrap { --ln-w: 0px; --ln-gap: 16px; }
+.sources.numbered .srcwrap { --ln-w: calc(var(--ln-digits, 3) * 1ch + 16px); --ln-gap: 10px; }
+.lngutter {
+  display: none;
+  position: absolute; top: 0; left: 0; bottom: 0;
+  width: var(--ln-w);
+  overflow: hidden;
+  pointer-events: none; user-select: none; -webkit-user-select: none;
+  font: 13.5px/1.6 var(--mono);
+  font-variant-ligatures: none;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--ink-faint);
+  background: var(--panel);
+  border-right: 1px solid var(--rule-soft);
+  contain: strict; /* (its numbers moving lays nothing else out again) */
+}
+.sources.numbered .lngutter { display: block; }
+.lngutter.settling .lnnums { visibility: hidden; } /* (the panel being resized: gutter.js) */
+.lnnums { position: relative; }
+.lnnums > div { position: absolute; left: 0; right: 8px; white-space: nowrap; }
+.lnnums > .cur { color: var(--ink); font-weight: 600; }
+.lntoggle .ico { display: none; width: 14px; height: 14px; flex: none; }
 
 .srchl .mk { color: var(--ink-faint); }
 .srchl .hd { color: var(--accent); }
@@ -722,7 +752,9 @@ a.minor:hover { color: var(--accent); }
 .errnotice .errcount { color: var(--ink-soft); font-size: 12px; white-space: nowrap; }
 .errnotice .errbtns { display: flex; align-items: center; gap: 6px; margin-left: auto; }
 .errnotice button { min-height: 24px; padding: 1px 8px; }
-body:has(#errNotice:not([hidden])) .toast { bottom: calc(96px + env(safe-area-inset-bottom)); }
+/* (its sibling, after it in index.html; not body:has(…), with which any change anywhere on the
+   page had the browser work out the style of every table cell again, at every keystroke) */
+#errNotice:not([hidden]) ~ .toast { bottom: calc(96px + env(safe-area-inset-bottom)); }
 @media (max-width: 640px) {
   .errnotice { left: 8px; right: 8px; max-width: none; }
 }
@@ -1926,7 +1958,7 @@ body:has(#errNotice:not([hidden])) .toast { bottom: calc(96px + env(safe-area-in
   .repolist li button { padding: 11px 12px; }
   .toggle input[type="checkbox"], .choice input[type="radio"], .commitlist input[type="checkbox"] { width: 20px; height: 20px; }
   .commitlist .note { padding-left: 26px; }
-  .src, .srchltext, input[type="text"], input[type="search"], input[type="password"], select, textarea,
+  .src, .srchltext, .lngutter, input[type="text"], input[type="search"], input[type="password"], select, textarea,
   .dlg .field input, .dlg .field textarea, .choice input[type="text"], .branch select, .panehead select { font-size: 16px; }
 }
 
@@ -1987,7 +2019,11 @@ body:has(#errNotice:not([hidden])) .toast { bottom: calc(96px + env(safe-area-in
 
   .previewscroll, .src, .tree, .files .empty { overscroll-behavior: contain; }
   .markdown-body { padding: 16px 16px 30vh; }
-  .src, .srchltext { padding: 12px 12px 30vh; } /* both: see "The source" above */
+  .src, .srchltext { padding: 12px 12px 30vh calc(var(--ln-w) + var(--ln-gap)); } /* both: see "The source" above */
+  /* the line numbers: a narrow gutter */
+  .srcwrap { --ln-gap: 12px; }
+  .sources.numbered .srcwrap { --ln-w: calc(var(--ln-digits, 3) * 0.8ch + 8px); --ln-gap: 6px; }
+  .lnnums > div { right: 4px; font-size: 0.8em; line-height: 2; } /* (2 × 0.8em: the text's 1.6 rows) */
 }
 
 /* The toolbar, where it does not fit on one line (narrow screens, and tablets turned sideways
@@ -2044,6 +2080,13 @@ body:has(#errNotice:not([hidden])) .toast { bottom: calc(96px + env(safe-area-in
   #download .ico { display: block; }
   #download[aria-haspopup] .caret { display: none; }
   #share { min-width: 32px; justify-content: center; } /* (share: a finger's target) */
+  /* line numbers: an icon (accented while they are shown), so that the document's name keeps some room */
+  .editorpane .panehead { gap: 6px; }
+  .lntoggle { position: relative; min-width: 28px; min-height: 32px; justify-content: center; }
+  .lntoggle .ico { display: block; width: 16px; height: 16px; color: var(--ink-faint); border-radius: 3px; }
+  .lntoggle input:checked ~ .ico { color: var(--accent); }
+  .lntoggle input:focus-visible ~ .ico { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .lntoggle input, .lntoggle .lnlbl { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 @media (max-width: 400px) {
   .toolbar { column-gap: 4px; }

@@ -4,8 +4,9 @@
 import { $, K, store, state, narrow, phone } from './context.js';
 import { isMdDoc } from './document.js';
 import { subst } from './editor.js';
+import { gutter } from './gutter.js';
 import { hl } from './highlighting.js';
-import { sync, keepCaretInView } from './scrollsync.js';
+import { sync, keepCaretInView, linesFit } from './scrollsync.js';
 import { steps } from './steps.js';
 
 // The theme chosen with ◐ ('light' or 'dark'; null follows the system), kept in the prefs. It
@@ -68,6 +69,7 @@ export function savePrefs() {
     sync: state.sync,
     highlight: hl.on,
     substitute: subst.on,
+    lineNumbers: gutter.on,
     overlays: steps.on ? 'step' : 'all',
     mdOnly: state.mdOnly,
     theme,
@@ -143,7 +145,7 @@ export function initSplits() {
   }
   new ResizeObserver(() => {
     placeSplits();
-    sync.lineTops = null;
+    if (!linesFit()) sync.lineTops = null; // (the source's lines wrap anew: not when only its height changed)
     sync.previewBlocks = null;
   }).observe(ws);
 }
