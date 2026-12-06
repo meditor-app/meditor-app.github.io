@@ -78,6 +78,21 @@ test('the scroller of the preview is laid out apart from its content, except in 
   assert.match(print, /\.previewscroll \{[^}]*contain: none;/);
 });
 
+test('maths inherits no text-align but its table cells\' own (Safari aligns every token by it)', () => {
+  // WebKit lays out <mi>, <mo>, <mrow> … as blocks and aligns each by the text-align it
+  // inherits: an aligned cell's -webkit-right spread `QubitPos_F` into `QubitPo  s _F` and
+  // pushed the column over the next one
+  const css = read('src/app.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.match(css, /\n\.markdown-body math, \.markdown-body math \* \{ text-align: start; \}/);
+  const reset = css.indexOf('.markdown-body math, .markdown-body math * {');
+  for (const a of ['left', 'right', 'center']) {
+    // (more specific than the reset, so the cell itself keeps its alignment for Chrome)
+    const rule = `.markdown-body math mtd.tex-${a} { text-align: ${a}; text-align: -webkit-${a}; }`;
+    assert.ok(css.includes(rule), rule);
+    assert.ok(css.indexOf(rule) > reset, `${rule} before the reset`);
+  }
+});
+
 test('whatever lays out the source text is set on its highlighted copy too', () => {
   // the coloured copy lies under the textarea and must place every character alike
   // (src/ui/highlighting.js), also where a media query changes the textarea, as on phones
