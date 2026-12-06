@@ -1467,7 +1467,9 @@ async function main() {
     await waitFor('the report copied', 'window.smokeCopied');
     const text = await evaluate('window.smokeCopied');
     for (const x of SECRETS) assert(!text.includes(x), `the report holds ${x}:\n${text}`);
-    for (const x of ['meditor diagnostics', 'build: dev build', 'browser: Mozilla/', 'display: browser', 'online: yes', 'smoke: uncaught', 'smoke: rejected', '(×2, first']) {
+    // the build: "dev build" here, the commit (and its date) where pages.yml stamped it, as in CI
+    assert(/\nbuild: (?:dev build|[0-9a-f]{7,40}\b)/.test(text), `the report's build:\n${text}`);
+    for (const x of ['meditor diagnostics', 'browser: Mozilla/', 'display: browser', 'online: yes', 'smoke: uncaught', 'smoke: rejected', '(×2, first']) {
       assert(text.includes(x), `the report lacks "${x}":\n${text}`);
     }
     assert(/\ndocument: (?:the scratchpad|repository file octo\/notes @ main: [^\n]+); rendered by /.test(text), `the report's document:\n${text}`);
