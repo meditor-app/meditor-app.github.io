@@ -36,6 +36,21 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   keeps the line's indentation. Files that are not text — images, archives, fonts, PDFs,
   anything with NUL bytes or not in UTF-8 — and larger ones are listed, greyed out: clicking
   one does nothing, and the ↗ beside it opens it on github.com in a new tab.
+- **Tabs**: every document you open — from the file list, `Ctrl+P`, the recent files, a link
+  in the rendered page, the *open…* dialog or the address — gets a tab above the panels (one
+  open already comes to the front), so you can edit several at once, from any repositories
+  and branches. Each tab keeps its caret, selection, scroll positions and undo history
+  (`Ctrl+Z`, `Ctrl+Shift+Z`, `Ctrl+Y` are the tab's own), and its rendered page for a while.
+  A ● marks a file with changes not committed (or not saved to its file). Switch with a click,
+  `Ctrl+Tab` / `Ctrl+Shift+Tab` or `Ctrl+PageDown` / `Ctrl+PageUp` (a browser keeps some of
+  these for its own tabs; the installed app gets them all), `Alt+1`…`Alt+9` (`^1`…`^9` on a
+  Mac, also `⌥⌘→` / `⌥⌘←`), 9 being the last. × or a middle click closes a tab (in the
+  installed app also `Ctrl+W`): its draft stays, and the file opens with it again. Closing the
+  last shows the scratchpad (*＋* brings back a closed scratchpad). The tabs are this window's:
+  a reload brings them back (each read again only when shown), and a new window or the app
+  started again begins with the last window's. A file whose draft another window changes
+  meanwhile offers that window's text when its tab is next shown. On a phone the tabs are a
+  list of the open documents above the panel, with × beside it.
 - **Edit** on the left, read on the right. The two panels scroll together (*sync scroll*);
   links between documents of the repository open in the editor, and images from the
   repository show, private ones included. Tick a task box in the rendered page and the
@@ -284,6 +299,11 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   another program changed meanwhile, and says so if the file was moved or deleted (then
   *save as…* saves it elsewhere). A ● marks changes not saved yet, and closing the window
   asks first. In other browsers, download the result.
+  A file opened while the scratchpad holds one already gets a **tab of its own**, which
+  saves back the same way, and is there after a reload with any unsaved changes (kept as
+  its draft); closing it with unsaved changes asks first, and closed, it is forgotten (its
+  unsaved text, if any, goes into the bin of *draft history…*, from where *restore* puts it
+  into the scratchpad).
   The scratchpad stays the file's when you reload the page, restart the app, or open a
   repository and come back, until you open another file into it, save it as another, or
   choose *forget* in the download menu (▾); after a restart the browser asks again, at the
@@ -297,8 +317,8 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   deck); the scratchpad is then that file's, and Ctrl+S saves it there. For a repository's
   file, *save as…* saves a copy on your computer, and the file stays the repository's. Other
   browsers have no such dialog: there Ctrl+S downloads the scratchpad.
-- The address names the open file (`#repo=owner/name&ref=main&path=README.md`), so it can be
-  bookmarked or shared.
+- The address names the file in front (`#repo=owner/name&ref=main&path=README.md`), so it
+  can be bookmarked or shared, and the back button goes back to the tab before.
 
 ## Installing it as an app
 
@@ -328,11 +348,11 @@ that open Markdown files (`.md`, `.markdown`, `.mdx`, jimbeamer's `.jimd`) and t
 
 The first time, Chrome asks whether meditor may open files of that kind (*Allow*; it
 remembers the answer), and the first save whether it may change the file. The file opens
-into the scratchpad, as *open a local file* does, and saves back with **save** or Ctrl+S
-(see *Without a repository* above), also after the app was closed and started again. With meditor already open, the file goes to the open
-window (Chrome 110 and later; older ones open another window): if that window holds a
-local file with unsaved changes, meditor asks whether to save it first. Given several files
-at once, meditor opens the first and says so.
+as *open a local file* does — into the scratchpad, or, if that holds a file already, in a
+tab of its own — and saves back with **save** or Ctrl+S (see *Without a repository* above),
+also after the app was closed and started again. With meditor already open, the file goes
+to the open window (Chrome 110 and later; older ones open another window). Given several
+files at once (`open -a meditor a.md b.md`), meditor opens each in a tab (up to 20).
 
 An app installed before meditor handled files learns of it by itself: when the app starts,
 Chrome reads its manifest again (at most once a day, or after Chrome restarts), and applies
@@ -462,7 +482,9 @@ same files are what GitHub Pages serves.
 | `src/render-worker.js`, `src/renderjob.js`, `src/renderqueue.js` | the preview rendered off the page's thread: the worker, the job (the HTML cut into its top-level blocks, and which of them an edit changed), one job at a time with the newest waiting |
 | `src/ui.js` | `boot()`: starts the page and wires its controls; with `src/ui/`, the only modules that touch the DOM |
 | `src/ui/context.js` | what the page's modules share: the state, local storage, the drafts, the status bar, toasts |
-| `src/ui/document.js` | the open document: which file it is, what it was opened as, its kind, name and draft key |
+| `src/tabs.js`, `src/ui/tabs.js` | tabs: the open documents as a list (what is kept of it, the keys that switch tabs); the tab strip, switching (what each tab keeps), closing, keeping them over a reload |
+| `src/undo.js` | undo and redo, a history per open document (the browser's is one for the whole page) |
+| `src/ui/document.js` | the open documents and the one in front: which file each is, its textarea, what it was opened as, its kind, name and draft key |
 | `src/ui/navigation.js` | the address: opening a repository's file or the scratchpad, showing it, the banner |
 | `src/ui/account.js` | signing in to GitHub and out |
 | `src/ui/repos.js` | the user's repositories in the open… dialog, a repository opened by its URL |
@@ -479,12 +501,12 @@ same files are what GitHub Pages serves.
 | `src/ui/scrollsync.js` | where the source's lines are drawn: scroll sync, the caret kept in sight |
 | `src/ui/keepdrafts.js` | storing drafts as they are typed, persistent storage, other tabs' drafts |
 | `src/ui/drafthistory.js`, `src/ui/draftexport.js` | the drafts' earlier versions and the bin; their export and import |
-| `src/ui/idb.js` | the IndexedDB database (images, versions, the bin, the scratchpad's file) |
+| `src/ui/idb.js` | the IndexedDB database (images, versions, the bin, the files on this computer) |
 | `src/ui/commit.js`, `src/ui/merge.js` | the commit dialog and committing; merging with GitHub's latest version |
 | `src/ui/backups.js` | backups of the drafts on GitHub, and other devices' drafts |
 | `src/ui/fileops.js` | renaming, moving, deleting files, and new ones |
 | `src/ui/download.js` | download, and export as a web page or print |
-| `src/ui/localfiles.js` | files on this computer, opened into the scratchpad and saved back |
+| `src/ui/localfiles.js` | files on this computer, opened into the scratchpad (or a tab of their own) and saved back |
 | `src/ui/view.js`, `src/ui/install.js` | the panels, their sizes, the theme; installing as an app |
 | `src/app.css` | the look, shared with [quedit](https://quantum.fit.vut.cz/quedit/) |
 | `manifest.webmanifest`, `sw.js` | installing as an app, and starting offline |

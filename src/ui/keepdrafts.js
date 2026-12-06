@@ -102,7 +102,17 @@ export function onStorage(e) {
   if (e.key.startsWith(K.draft) && (e.oldValue === null) !== (e.newValue === null)) renderTree();
   let v = null;
   try { v = e.newValue === null ? null : JSON.parse(e.newValue); } catch { return; }
-  const d = drafts.incoming(e.key, v, src().value);
+  offerIncoming(e.key, v);
+}
+
+/**
+ * Another tab stored `v` under `key`: if it is the open document's draft, and newer than what
+ * it shows, it is offered. (Without arguments: what is stored of the open document now, as a
+ * tab is put in front: what another window stored while it was not, see src/ui/tabs.js.)
+ */
+export function offerIncoming(key = drafts.key, v = key && store.get(key)) {
+  if (!key) return;
+  const d = drafts.incoming(key, v, src().value);
   if (!d) return;
   // made on another version of the file: taking it, then committing, would undo a change
   const stale = d.stale ? `, made on another version of it than the one open here (it has changed on GitHub)` : '';

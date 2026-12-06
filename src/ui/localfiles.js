@@ -11,13 +11,17 @@ import {
 } from '../localfile.js';
 import { updateCommitButton } from './commit.js';
 import { IS_MAC, K, store, drafts, state, toast, status } from './context.js';
-import { isDeckDoc, src, local, localGen, setLocal, localDirty } from './document.js';
+import {
+  active, tabs, newDoc, localDraftKey, isDeckDoc, src, local, localGen, setLocal, localDirty,
+} from './document.js';
 import { download } from './download.js';
-import { asStored, keepVersion } from './drafthistory.js';
+import { asStored, keepVersion, toBin, openHistory } from './drafthistory.js';
 import { setText, updateDirty } from './editor.js';
 import { IDB, idbDo } from './idb.js';
 import { saveDraftNow } from './keepdrafts.js';
+import { SCRATCH } from '../tabs.js';
 import { go, routing, showBanner, hideBanner, showDoc } from './navigation.js';
+import { activateDoc, dropDoc, renderTabs } from './tabs.js';
 
 // ---------------------------------------------------------------- local files
 //
@@ -52,9 +56,124 @@ import { go, routing, showBanner, hideBanner, showDoc } from './navigation.js';
 // takes the other tab's text, from the banner that offers it). Tabs that show the scratchpad
 // when a file is kept all have it; saving from one, then from another, asks first in the
 // second (the file has changed on disk since it read it).
+//
+// A file opened while the scratchpad holds one already (or several, from a launch) opens in
+// a tab of its own (a document of kind 'local', src/ui/document.js), kept by its id: its
+// handle, name, format and `known` in IndexedDB (IDB.files, under the id), and its text, when
+// it has changes not saved to the file, as a draft (localDraftKey: drafts.js, with the file's
+// text as last read or saved as its base). Closing the tab forgets both (after asking, if
+// there are unsaved changes; the unsaved text goes into the bin all the same). A tab whose
+// record is gone (closed in another window, which began with the same tabs) is closed, its
+// unsaved text put into the bin; one whose record cannot be read just now stays.
 const SCRATCH_FILE = 'scratch'; // (the key of its record in IDB.files)
+const LOCAL_SHA = 'local'; // (the "version" a local file's tab's draft is of: always the same)
 
-/** Lets go of the local file in this tab (a repository's file is opened; another tab took it). */
+/** Keeps what a local file's tab knows of its file (its record in IndexedDB). */
+function keepLocalTab(d) {
+  if (!d.local) return Promise.resolve();
+  return idbDo('readwrite', (s) => s.put(localRecord(d.local), d.localId), IDB.files).catch(() => {});
+}
+
+/** The unsaved text of a local file's tab, as stored (its draft), or null. */
+export const localTabDraft = (d) => asStored(store.get(localDraftKey(d.localId)));
+
+/**
+ * The unsaved text of a local file's tab whose tab goes goes into the bin first, as the
+ * scratchpad's (the bin's "restore" puts it there, and what the scratchpad holds into the
+ * bin in its place): never lost. Resolves with whether there was any.
+ */
+async function binLocalDraft(d, why) {
+  const draft = localTabDraft(d);
+  if (!draft) return false;
+  const name = d.local?.name || d.localName || 'a file';
+  try {
+    await toBin(K.scratch, draft, `${name}: ${why}`);
+  } catch {
+    return null; // (no IndexedDB: the draft stays where it is)
+  }
+  store.del(localDraftKey(d.localId));
+  return true;
+}
+
+/**
+ * The tab of a file on this computer (opened beside the scratchpad) is closed: it is
+ * forgotten, its unsaved text (if any) into the bin.
+ */
+export function forgetLocalTab(d) {
+  binLocalDraft(d, 'its tab was closed').then((r) => {
+    if (r !== null) idbDo('readwrite', (s) => s.delete(d.localId), IDB.files).catch(() => {});
+  });
+}
+
+/** Shows the text of the local file's tab in front (`d`): its draft, else the file's as last read or saved. */
+function fillLocalTab(d) {
+  state.doc = { base: d.local.known.text, sha: LOCAL_SHA, isNew: false };
+  const opened = drafts.openFile(localDraftKey(d.localId), state.doc);
+  setText(opened.text);
+  d.loaded = true;
+  hideBanner();
+  showDoc();
+  renderTabs();
+}
+
+/**
+ * A local file's tab restored from an earlier visit (or another window) is shown: what is kept
+ * of it is read. Gone (forgotten, in another window), the tab is closed, with a word.
+ */
+export async function loadLocalTab(d) {
+  let rec;
+  try {
+    rec = await idbDo('readonly', (s) => s.get(d.localId), IDB.files);
+  } catch (e) {
+    // (it may answer next time: the tab, and its unsaved text, stay)
+    status(`Could not read what this browser keeps of ${d.localName || 'the file'}: ${e?.message || e}. Try again.`, 'bad');
+    return;
+  }
+  if (!tabs.items.includes(d)) return;
+  if (!rec?.known) {
+    // gone (its tab closed in another window): its tab goes, but its unsaved text, if any,
+    // is put in the bin, never dropped
+    const name = d.localName || 'The file';
+    const binned = await binLocalDraft(d, 'its tab was closed in another window');
+    if (binned === null || !tabs.items.includes(d)) return;
+    dropDoc(d, { forget: false });
+    if (binned) {
+      toast(`${escapeHtml(name)} is no longer kept in this browser (its tab was closed in another window?). Your unsaved changes to it are in the bin.`, 12000, ['draft history…', () => openHistory()]);
+    } else {
+      status(`${name} is no longer kept in this browser (its tab was closed in another window?): open it again from this computer.`, 'warn');
+    }
+    return;
+  }
+  if (d.loaded) {
+    activateDoc(d);
+    return;
+  }
+  activateDoc(d, { show: false });
+  setLocal({ id: d.localId, name: rec.name, handle: rec.handle || null, format: rec.format, known: rec.known });
+  fillLocalTab(d);
+  if (rec.handle) status(shortcutText(`${rec.name}, as before: Ctrl+S saves it there (the browser may ask you to allow it again).`, IS_MAC));
+}
+
+/** Whether the scratchpad holds a file on this computer (in its tab; or kept for it, its tab closed or not read yet). */
+function scratchHasFile() {
+  const s = tabs.find(SCRATCH);
+  return s?.loaded ? !!s.local : !!keptHint();
+}
+
+/** The tab whose file is the one of `handle`, if any (a local file's tab not read yet: by its record). */
+async function tabOfHandle(handle) {
+  if (!handle) return null;
+  for (const d of tabs.items) {
+    let h = d.local?.handle;
+    if (!h && d.kind === 'local' && !d.loaded) {
+      h = (await idbDo('readonly', (s) => s.get(d.localId), IDB.files).catch(() => null))?.handle;
+    }
+    if (h && (await sameEntry(handle, h))) return d;
+  }
+  return null;
+}
+
+/** Lets go of the local file in this tab (another tab took it). */
 export function dropLocal() {
   if (!local) return;
   if (localDirty()) toast(`Your changes to ${escapeHtml(local.name)} were not saved to it; they stay in the scratchpad.`, 8000);
@@ -109,13 +228,13 @@ function forgetKept(hint, record) {
  * scratchpad. `otherTab`: it comes of what another tab did (and is said so).
  */
 export async function syncLocal(otherTab = false) {
-  if (state.loc) return;
+  if (active.kind !== 'scratch') return;
   const hint = keptHint();
   // (this tab's own; or one this tab could not keep, which no other tab knows of)
   if (local ? (hint ? hint.id === local.id : !local.kept) : !hint) return;
   const gen = localGen;
   const record = hint ? await idbDo('readonly', (s) => s.get(SCRATCH_FILE), IDB.files).then((r) => r ?? null, () => undefined) : null;
-  if (gen !== localGen || state.loc) return;
+  if (gen !== localGen || active.kind !== 'scratch') return;
   const r = restoreRule({ hint, record, stored: asStored(store.get(K.scratch)), shown: src().value });
   if (r === 'drop') forgetKept(hint, record);
   // another tab took the scratchpad (or let go of the file): so does this one
@@ -153,17 +272,6 @@ async function readLocal(file) {
   return { text, format, known: { lastModified: file.lastModified, text } };
 }
 
-/** Asks (in the banner) before a local file with unsaved changes gives way to `next`: true to go on. */
-function askLeaveLocal(next) {
-  return new Promise((resolve) => {
-    const name = local.name;
-    showBanner(`${name} has changes not saved to it.`, [
-      [`save, then open ${next}`, async () => { hideBanner(); resolve(await saveLocal()); }, 'primary'],
-      [`open ${next} anyway`, () => { hideBanner(); resolve(true); }],
-      ['cancel', () => { hideBanner(); resolve(false); }],
-    ]);
-  });
-}
 
 /** Whether two handles are of the same file. */
 async function sameEntry(a, b) {
@@ -173,9 +281,10 @@ async function sameEntry(a, b) {
 }
 
 /**
- * Opens a local file into the scratchpad, keeping the text there as an earlier version:
- * `handle` (a FileSystemFileHandle) or `file` (a File, from the file input). `note`: said
- * after it (that a launch gave more files).
+ * Opens a local file: `handle` (a FileSystemFileHandle) or `file` (a File, from the file
+ * input). Into the scratchpad, keeping the text there as an earlier version, if it holds no
+ * file; else into a tab of its own. A file open already is read again in its tab. `note`:
+ * said after it (that a launch gave more files than are opened).
  */
 export async function openLocal({ handle = null, file = null }, note = '') {
   const name = handle?.name || file?.name || 'the file';
@@ -191,9 +300,13 @@ export async function openLocal({ handle = null, file = null }, note = '') {
     status(`Could not read ${name}: ${e.message}`, 'bad');
     return;
   }
+  const open = await tabOfHandle(handle);
+  if (open?.kind === 'local' || (!open && scratchHasFile())) {
+    await openLocalTab(open, { handle, file, read }, note);
+    return;
+  }
   // (the same file again, its version on disk: what is in the editor is kept as a version)
-  if (localDirty() && !(await sameEntry(handle, local.handle)) && !(await askLeaveLocal(file.name))) return;
-  if (state.loc) go(null);
+  if (active.kind !== 'scratch') go(null);
   await routing;
   keepVersion(K.scratch, src().value, `before ${file.name} was opened into it`);
   setLocal({ id: newLocalId(), name: file.name, handle, format: read.format, known: read.known });
@@ -208,6 +321,42 @@ export async function openLocal({ handle = null, file = null }, note = '') {
       : canPickFiles() ? 'Download it when done, or open a repository to commit it there.'
         : shortcutText(noSaveBackText(isBrave()), IS_MAC);
   status(`${file.name} is in the scratchpad now. ${how}${note ? ` ${note}` : ''}`, read.format.utf8 === false || note || (!handle && !canPickFiles()) ? 'warn' : '');
+}
+
+/**
+ * Opens a local file in a tab of its own (`d`: the tab it is open in already, whose text is
+ * then the file's version on disk, undoably; null: a new one).
+ */
+async function openLocalTab(d, { handle, file, read }, note) {
+  if (d) {
+    if (d !== active) {
+      go({ local: d.localId });
+      await routing;
+    }
+    if (active !== d) return;
+    setLocal({ ...d.local, name: file.name, handle, format: read.format, known: read.known });
+    state.doc = { base: read.text, sha: LOCAL_SHA, isNew: false };
+    drafts.rebase(read.text, LOCAL_SHA);
+    setText(read.text, true);
+    saveDraftNow();
+    keepLocalTab(d);
+    hideBanner();
+    showDoc();
+    status(`${file.name} is as on disk now (Ctrl+Z goes back to what was here).${note ? ` ${note}` : ''}`, note ? 'warn' : '');
+    return;
+  }
+  const id = newLocalId();
+  d = tabs.add(newDoc({ kind: 'local', localId: id }));
+  activateDoc(d, { show: false });
+  history.pushState(null, '', `#local=${id}`);
+  setLocal({ id, name: file.name, handle, format: read.format, known: read.known });
+  fillLocalTab(d);
+  keepLocalTab(d);
+  const how = read.format.utf8 === false
+    ? `It is not UTF-8 text: the characters meditor cannot read show as �, and it is not saved back.`
+    : handle ? shortcutText('Ctrl+S saves it back to the file.', IS_MAC)
+      : shortcutText(noSaveBackText(isBrave()), IS_MAC);
+  status(`${file.name} is open in a tab of its own (the scratchpad holds another file). ${how}${note ? ` ${note}` : ''}`, read.format.utf8 === false || note || !handle ? 'warn' : '');
 }
 
 /** "open a local file" where the browser has showOpenFilePicker: a file with a handle. */
@@ -258,7 +407,10 @@ export async function saveAs() {
     return false;
   }
   const loc = state.loc;
-  const name = suggestedName({ local: loc ? null : local, path: loc?.path, deck: isDeckDoc() });
+  // (the tab it is saved from: another may be in front by the time it is written)
+  const d = active;
+  const dLocal = local;
+  const name = suggestedName({ local: loc ? null : dLocal, path: loc?.path, deck: isDeckDoc() });
   let handle;
   try {
     handle = await showSaveFilePicker(saveOptions(name));
@@ -266,10 +418,11 @@ export async function saveAs() {
     if (e.name !== 'AbortError') status(`Could not save: ${e.message}`, 'bad');
     return false;
   }
+  if (!d.ta) return false; // (its tab was closed meanwhile)
   // (the line endings and byte-order mark of the file it came from; always UTF-8)
-  const f = (loc ? state.doc.format : local?.format) || PLAIN_FORMAT;
+  const f = (loc ? d.doc.format : dLocal?.format) || PLAIN_FORMAT;
   const format = { eol: f.eol, bom: f.bom, utf8: true };
-  const text = src().value;
+  const text = d.ta.value;
   let lastModified;
   try {
     lastModified = await writeHandle(handle, text, format);
@@ -281,10 +434,22 @@ export async function saveAs() {
     status(`Saved a copy of ${basename(loc.path)} as ${handle.name} on this computer.`);
     return true;
   }
-  if (state.loc) { // (a repository's file was opened meanwhile)
+  if (d.kind === 'local') {
+    // a local file's tab is the file saved as, from then on (even if another is in front now)
+    const l = { id: d.localId, name: handle.name, handle, format, known: { lastModified, text } };
+    if (active === d) setLocal(l);
+    else d.local = l;
+    savedLocalTab(d, text);
+    if (active === d) showDoc();
+    renderTabs();
+    status(shortcutText(`Saved as ${handle.name}: its tab is that file now, and Ctrl+S saves it there.`, IS_MAC));
+    return true;
+  }
+  if (active !== d) { // (another tab came to the front meanwhile: a copy, the scratchpad stays as it was)
     status(`Saved the scratchpad as ${handle.name}.`);
     return true;
   }
+
   setLocal({ id: newLocalId(), name: handle.name, handle, format, known: { lastModified, text } });
   // (the text stored now, not when the typing pauses: else the hint's `at` would name the
   // draft stored before, of other text, and a tab opened meanwhile would take the file with it)
@@ -302,11 +467,25 @@ let localSaving = null;
  */
 export function saveLocal(force = false) {
   if (!local?.handle || state.loc) return Promise.resolve(false);
-  localSaving ??= writeLocal(local, force).finally(() => { localSaving = null; });
+  localSaving ??= writeLocal(local, force, active).finally(() => { localSaving = null; });
   return localSaving;
 }
 
-async function writeLocal(l, force) {
+/** A local file's tab (`d`) was saved, `text` written: that is its base now, and its draft goes. */
+function savedLocalTab(d, text) {
+  keepLocalTab(d);
+  const doc = { base: text, sha: LOCAL_SHA, isNew: false };
+  if (d === active) {
+    state.doc = doc;
+    drafts.committed(localDraftKey(d.localId), text, LOCAL_SHA);
+  } else {
+    d.doc = doc;
+    if (d.drafts) Object.assign(d.drafts, { base: text, edited: false });
+    store.del(localDraftKey(d.localId));
+  }
+}
+
+async function writeLocal(l, force, d) {
   const { handle, name } = l;
   if (l.format.utf8 === false) {
     status(`${name} is not UTF-8 text, so meditor does not write over the characters it could not read: download it instead.`, 'bad');
@@ -341,12 +520,14 @@ async function writeLocal(l, force) {
         return false;
       }
     }
-    const text = src().value;
+    const text = d.ta.value; // (its own: another tab may be in front by now)
     const lastModified = await writeHandle(handle, text, l.format);
     l.known = { lastModified, text };
-    keepKnown(l);
+    if (d.kind === 'local') savedLocalTab(d, text);
+    else keepKnown(l);
     // what was saved is the scratchpad's draft now, too: a tab opened meanwhile shows it
-    if (!state.loc && local === l) saveDraftNow();
+    if (d.kind === 'scratch' && local === l) saveDraftNow();
+
     updateDirty();
     updateCommitButton();
     status(`Saved ${name}.`);

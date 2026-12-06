@@ -28,6 +28,8 @@ export const K = {
   recent: 'meditor:recent',
   repos: 'meditor:repos',
   local: 'meditor:local', // the scratchpad's file on this computer (localfile.js asHint)
+  localDraft: 'meditor:file:', // + id: the text of a file on this computer open in a tab of its own
+  tabs: 'meditor:tabs', // the open tabs (src/ui/tabs.js)
 };
 export const PIXEL = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
 
@@ -59,11 +61,9 @@ export const state = {
   gh: new GitHub(null),
   user: null,
   repos: null,
-  repo: null, // slimRepo of the open repository
-  branches: [],
-  tree: null, // { truncated, entries }
+  // (loc, doc, pending, and repo, tree and branches: the open document's, see document.js;
+  // repo: slimRepo of its repository, tree: its file list { truncated, entries, ref })
   open: new Set(), // expanded directories
-  // (loc, doc and pending: the open document's, see document.js)
   renderer: 'local', // how Markdown is rendered: 'local', 'github' or 'jimbeamer' (slides, or a document)
   deckRenderer: 'jimbeamer', // and a jimbeamer deck (each kind keeps the choice made for it)
   view: 'split', // what is shown: edit, split or preview

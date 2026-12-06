@@ -4,13 +4,14 @@ import { escapeHtml } from '../markdown.js';
 import { formatFragment, dirname, basename, joinPath, removeRecent, renameRecent } from '../links.js';
 import { newFilePath } from '../filetypes.js';
 import { $, K, store, drafts, state, toast, status, busy, draftWarning } from './context.js';
-import { draftKey, isDirty } from './document.js';
+import { active, draftKey, isDirty } from './document.js';
 import { asStored, moveFileVersions, toBin } from './drafthistory.js';
 import { draftTimer } from './editor.js';
 import { saveDraftNow } from './keepdrafts.js';
-import { go, openScratch, showDoc } from './navigation.js';
+import { go, showDoc } from './navigation.js';
 import { forgetImages, movePending } from './paste.js';
 import { rememberRecent } from './recent.js';
+import { dropDoc, dropFileTab, renderTabs } from './tabs.js';
 import { renderTree } from './tree.js';
 
 // ---------------------------------------------------------------- rename, move, delete
@@ -172,14 +173,16 @@ export async function doFileAction() {
     drafts.rename(draftKey(state.loc));
     saveDraftNow();
     showDoc();
+    renderTabs();
     if (state.doc.isNew) status(`${to} is new: it will be created when you commit it.`, 'warn');
   } else if (isOpen) {
-    // nothing to show any more: leave it without keeping a draft of it, and open another file
+    // nothing to show any more: its tab goes without keeping a draft of it, and another file opens
     clearTimeout(draftTimer);
-    state.loc = null;
-    openScratch();
+    dropDoc(active, { keep: false });
     go({ owner: repo.owner, name: repo.name, ref }, true);
   } else {
+    // (open in a tab not in front: it goes; moved, its draft is under the new name)
+    dropFileTab(loc);
     renderTree();
   }
 }

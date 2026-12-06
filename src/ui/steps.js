@@ -42,6 +42,19 @@ export function noteSteps(root, fresh, doc) {
   remember(all);
 }
 
+/**
+ * The preview shows a document's page again as it was left (tabs): the slides chosen are
+ * that page's, and stepping is set as it is now.
+ */
+export function restoreSteps(root, doc) {
+  const deck = root.querySelector('.jb-deck');
+  $('overlaysBox').hidden = !deck;
+  shownDoc = doc;
+  const all = deckFrames(root);
+  remember(all);
+  if (root.classList.contains('jb-stepping') !== (steps.on && !!deck)) applySteps();
+}
+
 /** Stepping turned on or off: every frame set at its slide, or shown all at once again. */
 export function applySteps() {
   const root = $('preview');
@@ -186,7 +199,7 @@ function currentFrame() {
 }
 
 export function initSteps() {
-  $('preview').addEventListener('click', (e) => {
+  $('previewScroll').addEventListener('click', (e) => {
     const b = e.target.closest?.('.jb-stepper button[data-step]');
     if (b) stepBy(b.closest('.jb-frame'), +b.dataset.step);
   });

@@ -334,3 +334,39 @@ test('the browser is asked to keep the drafts once, then a week later or as an i
   assert.equal(shouldAskPersist({ last: { at: t + 5000 }, now: t, installed: false }), true);
   assert.equal(shouldAskPersist({ last: { at: 'x' }, now: t, installed: false }), true);
 });
+
+test('tabs: each document keeps its session (key, base, edits not yet saved), swapped in when its tab is in front', () => {
+  const s = storage();
+  const d = new Drafts(s, now);
+  const Y = 'meditor:draft:o/r@main:Y.md';
+  d.openFile(X, fileX);
+  d.edit();
+  assert.equal(d.session.key, X);
+  assert.equal(d.session.edited, true);
+  // to another tab: X is saved first, as the page does
+  d.save('x draft');
+  const xs = d.session;
+  assert.equal(xs.edited, false);
+  d.session = null;
+  assert.equal(d.key, null);
+  assert.equal(d.session, null);
+  d.openFile(Y, { base: 'y\n', sha: 's9', isNew: false });
+  d.edit();
+  d.save('y draft');
+  const ys = d.session;
+  // back to X: saving writes X's draft, on X's version
+  d.session = xs;
+  assert.equal(d.key, X);
+  assert.equal(d.base, 'base\n');
+  d.edit();
+  d.save('x again');
+  assert.equal(s.get(X).text, 'x again');
+  assert.equal(s.get(X).sha, 's1');
+  assert.equal(s.get(Y).text, 'y draft');
+  d.session = ys;
+  assert.equal(d.sha, 's9');
+  // another tab's draft of X, while Y is in front, is not offered here; with X in front it is
+  assert.equal(d.incoming(X, { text: 'other', sha: 's1', at: 1e12 }, 'y draft'), null);
+  d.session = d.session && { ...xs, seen: s.get(X).at };
+  assert.ok(d.incoming(X, { text: 'other', sha: 's1', at: 1e12 }, 'x again'));
+});

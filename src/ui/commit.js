@@ -21,6 +21,7 @@ import { mergeLatest, conflictsLeft, nextConflict } from './merge.js';
 import { go, routing, notTextReason, when, showBanner, hideBanner, showDoc } from './navigation.js';
 import { imagesOf, forgetImages, imagesToCommit } from './paste.js';
 import { rememberRecent } from './recent.js';
+import { committedElsewhere, renderTabs } from './tabs.js';
 import { renderTree, renderBranches } from './tree.js';
 
 // ---------------------------------------------------------------- committing
@@ -288,11 +289,15 @@ async function filesToCommit(chosen) {
  * with their images. The open document, if it went in, now has what was committed as its
  * base; returns its images that went in (path -> pending entry), or null.
  */
-function settleCommitted(files, blobs, openImgs) {
+function settleCommitted(files, blobs, openImgs, elsewhere = false) {
   for (const f of files) {
     drafts.committed(f.row.key, f.text, blobs[f.path], f.row.at);
     forgetImages(f.row.key);
+    // (a file open in a tab not in front: what went in is its base now; or, committed to
+    // another branch, it is as on GitHub again, and its tab goes)
+    if (!f.row.open) committedElsewhere(f.row.key, f.text, blobs[f.path], f.format, elsewhere);
   }
+  renderTabs();
   const open = files.find((f) => f.row.open);
   if (!open) return null;
   const committed = new Map(openImgs.map((i) => [i.path, i]));
@@ -350,7 +355,7 @@ export async function doCommit() {
       r = { commit: p.commit, blobs: { [f.path]: p.sha } };
     }
     if (made) prBranchMade = null;
-    const committed = settleCommitted(files, r.blobs, openImgs);
+    const committed = settleCommitted(files, r.blobs, openImgs, branch !== loc.ref);
     $('commitDlg').close();
     if (openIn) hideBanner();
     const others = files.length - (openIn ? 1 : 0);
@@ -471,7 +476,7 @@ async function propose({ files, images, openImgs, title, body, message }) {
     created: () => { forkBranchMade = key; },
   }));
   forkBranchMade = null;
-  const committed = settleCommitted(files, r.blobs, openImgs);
+  const committed = settleCommitted(files, r.blobs, openImgs, true);
   $('commitDlg').close();
   const link = (url, label) => `<a href="${escapeHtml(url)}" target="_blank" rel="noopener">${escapeHtml(label)}</a>`;
   let note = `Committed ${link(r.commit.html_url, r.commit.sha.slice(0, 7))}${files.length > 1 ? ` (${files.length} files)` : ''} to ${escapeHtml(branch)} in your fork ${escapeHtml(r.fork.full)}.`;
