@@ -906,7 +906,12 @@ a.minor:hover { color: var(--accent); }
 /* tables: aligned columns (right, left, right … with 2em between the pairs), matrices (1em
    between columns), cases (1em before the conditions); TeX's row spacing */
 .markdown-body math mtd { padding: 0.12em 0.5em; }
-/* (Chrome aligns a cell's maths only by the -webkit- values, Firefox by columnalign) */
+/* (Chrome aligns a cell's maths only by the -webkit- values, Firefox and Safari by columnalign.
+   Safari lays out each <mi>, <mo>, <mrow> … as a block and aligns it in its box by the
+   text-align it inherits: a -webkit- value (a cell's here, an HTML <td align>'s,
+   <center>'s) pulls letters apart and out of their column. So none in the maths but the
+   cells' own.) */
+.markdown-body math, .markdown-body math * { text-align: start; }
 .markdown-body math mtd.tex-left { text-align: left; text-align: -webkit-left; }
 .markdown-body math mtd.tex-right { text-align: right; text-align: -webkit-right; }
 .markdown-body math mtd.tex-center { text-align: center; text-align: -webkit-center; }
