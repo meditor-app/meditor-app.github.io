@@ -9,6 +9,7 @@
 
 import { GitHub } from '../github.js';
 import { Drafts } from '../drafts.js';
+import { report } from './errors.js';
 
 export const $ = (id) => document.getElementById(id);
 export const IS_MAC = /mac|iphone|ipad/i.test(navigator.userAgentData?.platform || navigator.platform || '');
@@ -117,6 +118,7 @@ export async function busy(label, fn) {
     return await fn();
   } catch (e) {
     status(e.message || String(e), 'bad');
+    report(e, label);
     throw e;
   } finally {
     state.loading--;

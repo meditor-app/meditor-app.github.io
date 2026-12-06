@@ -5,6 +5,7 @@ import { exportCss, exportTitle, exportBody, standaloneHtml, exportFileName } fr
 import { shortcutText } from '../find.js';
 import { suggestedName } from '../localfile.js';
 import { $, IS_MAC, PIXEL, state, status } from './context.js';
+import { report } from './errors.js';
 import { active, isMdDoc, isDeckDoc, src, local } from './document.js';
 import { forgetLocal, hasSavePicker, saveAs } from './localfiles.js';
 import { openMenu } from './menus.js';
@@ -36,7 +37,7 @@ export function onDownloadClick(e) {
   }
   if (md) {
     items.push(
-      { label: 'web page (.html)', title: 'the rendered page as one HTML file, images included, to open in any browser', run: () => exportHtml().catch((err) => status(`Could not export the page: ${err.message}`, 'warn')) },
+      { label: 'web page (.html)', title: 'the rendered page as one HTML file, images included, to open in any browser', run: () => exportHtml().catch((err) => status(`Could not export the page: ${report(err, 'exporting the page').message}`, 'warn')) },
       { label: 'print or PDF…', title: 'print the rendered page, or save it as a PDF (in the print dialog)', run: printPage },
     );
   }

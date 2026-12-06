@@ -356,7 +356,7 @@ test('the page carries the commit it was deployed from, stamped by pages.yml', a
   const sha = '2e075e66ebf74512df7a7a18b77fb54556e789f9';
   assert.deepEqual(buildLabel(sha, '2026-12-03'), {
     text: '2e075e6 · 2026-12-03',
-    title: `meditor as deployed from commit ${sha} of 2026-12-03: open it on GitHub`,
+    title: `meditor as deployed from commit ${sha} of 2026-12-03`,
     href: `https://github.com/meditor-app/meditor-app.github.io/commit/${sha}`,
   });
   assert.equal(buildLabel(sha, '').text, '2e075e6');

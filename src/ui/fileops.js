@@ -4,6 +4,7 @@ import { escapeHtml } from '../markdown.js';
 import { formatFragment, dirname, basename, joinPath, removeRecent, renameRecent } from '../links.js';
 import { newFilePath } from '../filetypes.js';
 import { $, K, store, drafts, state, toast, status, busy, draftWarning } from './context.js';
+import { report } from './errors.js';
 import { active, draftKey, isDirty } from './document.js';
 import { asStored, moveFileVersions, toBin } from './drafthistory.js';
 import { draftTimer } from './editor.js';
@@ -122,6 +123,7 @@ export async function doFileAction() {
         () => state.gh.commitChanges(repo.owner, repo.name, ref, { message, changes }));
     }
   } catch (e) {
+    report(e, act === 'move' ? 'moving a file' : 'deleting a file');
     // renames and deletes go straight to the branch: there is no pull request to offer here
     err.textContent = e.body?.protected
       ? `GitHub refused to change ${ref}, a protected branch: ${String(e.body.message).trim().replace(/\.$/, '')}. Rename or delete the file through a pull request on GitHub instead.`

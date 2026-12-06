@@ -540,8 +540,10 @@ a.minor:hover { color: var(--accent); }
 .status.bad { color: var(--bad); }
 .status a { color: inherit; }
 .stats { font-variant-numeric: tabular-nums; color: var(--ink-faint); }
-.statusbar .build { flex: none; font-family: var(--mono); font-size: 11px; color: var(--ink-faint); text-decoration: none; }
-.statusbar a.build[href]:hover { color: var(--link); text-decoration: underline; }
+/* the deployed commit: a button that opens the diagnostics, with the count of errors recorded */
+.statusbar .build { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 0; padding: 0 4px; border: none; background: none; font-family: var(--mono); font-size: 11px; color: var(--ink-faint); }
+.statusbar .build:hover:not(:disabled) { color: var(--link); text-decoration: underline; }
+.statusbar .builderrors { font-family: var(--sans); font-weight: 600; color: var(--bad); }
 .statusbar .brokenlinks { flex: none; min-height: 0; padding: 0 4px; border: none; background: none; color: var(--bad); font-size: 12px; text-decoration: underline; text-underline-offset: 2px; }
 .statusbar .brokenlinks:hover:not(:disabled) { text-decoration-thickness: 2px; }
 
@@ -696,6 +698,51 @@ a.minor:hover { color: var(--accent); }
   max-width: min(90vw, 560px);
 }
 .toast a { color: inherit; }
+
+/* an error nobody caught (src/ui/errors.js): it stays until dismissed; a toast goes above it */
+.errnotice {
+  position: fixed;
+  right: 12px;
+  bottom: calc(28px + env(safe-area-inset-bottom));
+  z-index: 19;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+  max-width: min(calc(100vw - 24px), 520px);
+  padding: 8px 10px 8px 12px;
+  background: var(--plate);
+  color: var(--ink);
+  border: 1px solid var(--bad);
+  border-left-width: 4px;
+  border-radius: 8px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25);
+  font-size: 13px;
+}
+/* (two lines at most: details… shows the rest) */
+.errnotice .errline { flex: 1 1 14em; min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.errnotice b { color: var(--bad); font-weight: 600; }
+.errnotice .errcount { color: var(--ink-soft); font-size: 12px; white-space: nowrap; }
+.errnotice .errbtns { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.errnotice button { min-height: 24px; padding: 1px 8px; }
+body:has(#errNotice:not([hidden])) .toast { bottom: calc(96px + env(safe-area-inset-bottom)); }
+@media (max-width: 640px) {
+  .errnotice { left: 8px; right: 8px; max-width: none; }
+}
+
+/* the diagnostics dialog */
+.dlg .diag { display: flex; flex-direction: column; gap: 10px; }
+.dlg .diag p { margin: 0; }
+.dlg .diag a.mono:not([href]) { color: inherit; }
+.diaglist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 46vh; overflow: auto; }
+.diaglist:empty { display: none; }
+.diaglist li { padding: 6px 8px; border: 1px solid var(--rule-soft); border-radius: 8px; background: var(--plate); min-width: 0; }
+.diaghead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 12px; color: var(--ink-soft); }
+.diagtime { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.diagkind { font-weight: 600; color: var(--bad); }
+.diagkind.caught { color: var(--warning); }
+.diagcount { font-weight: 600; }
+.diagaction { min-width: 0; overflow-wrap: anywhere; }
+.diagmsg { margin-top: 2px; font: 12.5px var(--mono); overflow-wrap: anywhere; white-space: pre-wrap; }
+.diagstack summary, .diagreport summary { cursor: pointer; color: var(--ink-soft); font-size: 12px; }
+.diagstack pre, .diagreport pre { margin: 4px 0 0; padding: 6px 8px; max-height: 30vh; overflow: auto; font: 11.5px/1.45 var(--mono); background: var(--code-bg); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* ---- the rendered page --------------------------------------------------- */
 
