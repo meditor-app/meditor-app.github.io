@@ -1,5 +1,6 @@
-// Navigation: the address names what is open; going there opens it (a repository's file, or
-// the scratchpad), shows it, and says what there is to say of it in the banner.
+// Navigation: the address names what is open; going there opens it (a repository's file, the
+// scratchpad, a file on this computer in a tab, a text shared with a link), shows it, and says
+// what there is to say of it in the banner.
 
 import { escapeHtml } from '../markdown.js';
 import { PLAIN_FORMAT } from '../github.js';
@@ -10,6 +11,7 @@ import { formatSize } from '../images.js';
 import { newFileText } from '../drafts.js';
 import { loadLocation, latest, sameRepo, NotTextError } from '../nav.js';
 import { SCRATCH, locKey, localKey } from '../tabs.js';
+import { parseTextFragment } from '../sharetext.js';
 import { localTitle } from '../localfile.js';
 import { checkOtherDevices } from './backups.js';
 import { updateCommitButton } from './commit.js';
@@ -26,6 +28,7 @@ import { forgetImages, clearPending, loadPending } from './paste.js';
 import { renderPreview } from './preview.js';
 import { goToLine } from './quickswitch.js';
 import { showShare } from './share.js';
+import { openShared } from './sharedtext.js';
 import { activateDoc, dropDoc } from './tabs.js';
 import { rememberRecent } from './recent.js';
 import { renderTree, renderBranches } from './tree.js';
@@ -46,6 +49,12 @@ export function route() {
   // one navigation at a time, in order
   routing = routing.then(async () => {
     const want = parseFragment(location.hash);
+    // a text shared with a link (#text=…): a tab of its own
+    const shared = !want && parseTextFragment(location.hash);
+    if (shared) {
+      await openShared(shared);
+      return;
+    }
     await applyLocation(want);
     if (want?.line) toLine(want);
   }).catch((e) => console.error(e));
@@ -339,6 +348,7 @@ export function showDoc({ preview = true } = {}) {
   $('docPath').textContent = loc ? `‎${loc.path}` : local ? `‎${local.name}` : 'scratchpad';
   $('docPath').title = loc ? `${loc.owner}/${loc.name} @ ${loc.ref} : ${loc.path}`
     : !local ? 'kept in this browser only'
+      : local.shared ? 'shared with a link, kept in this browser only: save it as a file, or download it, to keep it'
       : local.handle ? shortcutText('a file on this computer, opened into the scratchpad: Ctrl+S saves it there', IS_MAC)
         : 'a file on this computer, opened into the scratchpad: download it to keep your changes';
   const gh = $('viewOnGh');

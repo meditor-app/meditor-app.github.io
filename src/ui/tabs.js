@@ -155,7 +155,8 @@ function askClose(d) {
     $('closeSave').textContent = d.local.handle ? 'save, then close' : 'download, then close';
     $('closeText').textContent = d.local.handle
       ? `${d.local.name} has changes not saved to it. Closed without saving, they are lost.`
-      : `${d.local.name} has changes that are only here (this browser cannot save to the file): download them, or they are lost.`;
+      : d.local.shared ? `${d.local.name} was shared with a link, and is kept only here: download it to keep it (closed, it goes into the bin, under draft history…).`
+        : `${d.local.name} has changes that are only here (this browser cannot save to the file): download them, or they are lost.`;
     let choice = 'cancel';
     const pick = (c) => () => { choice = c; dlg.close(); };
     const save = pick('save');
@@ -276,18 +277,18 @@ function labels() {
         const twin = tabs.items.some((x) => x !== d && x.kind === 'repo' && basename(x.loc.path) === n && dirname(x.loc.path) === dir);
         // its directory; at the top, its repository; the same path elsewhere: its repository and branch
         where = twin ? `${d.loc.name}@${d.loc.ref}${dir ? `/${dir}` : ''}` : dir || d.loc.name;
-      } else where = d.kind === 'scratch' ? 'scratchpad' : 'this computer';
+      } else where = d.kind === 'scratch' ? 'scratchpad' : d.local?.shared ? 'shared' : 'this computer';
     }
     const title = d.kind === 'repo' ? `${d.loc.owner}/${d.loc.name} @ ${d.loc.ref} : ${d.loc.path}`
       : d.kind === 'scratch' ? (d.local ? `${d.local.name}, in the scratchpad` : 'the scratchpad: kept in this browser only')
-        : `${n}, on this computer`;
+        : d.local?.shared ? `${n}, shared with a link` : `${n}, on this computer`;
     return { d, name: n, where, title };
   });
 }
 
 /** Whether the tab of `d` shows the ● of changes not committed (or not saved to its file). */
 function marked(d) {
-  if (d.ta) return isDirty(d) || localDirty(d);
+  if (d.ta) return isDirty(d) || localDirty(d) || (!!d.local?.shared && d.ta.value !== d.local.known.text);
   if (d.kind === 'local') return !!localTabDraft(d);
   return d.kind === 'repo' && store.get(draftKey(d.loc)) !== null;
 }
