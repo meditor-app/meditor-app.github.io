@@ -7,6 +7,7 @@ import { GITHUB_APP } from '../config.js';
 import { backups } from './backups.js';
 import { updateCommitButton } from './commit.js';
 import { $, K, state, toast } from './context.js';
+import { report } from './errors.js';
 import { saveDraftNow, showKeepState } from './keepdrafts.js';
 import { repoList, forgetRepos } from './repos.js';
 import { renderTree } from './tree.js';
@@ -78,6 +79,7 @@ export async function finishSignIn() {
     } catch (e) {
       // A code GitHub would not take leaves things as they were. After it, an outage keeps the
       // new token (boot tries the user check again); GitHub refusing it revokes it.
+      report(e, 'signing in with GitHub');
       if (issued && !keepSignIn(e)) auth.signOut();
       toast(escapeHtml(e.message), 8000);
     }
@@ -118,6 +120,7 @@ export async function accountChanged() {
   try {
     await useCredentials();
   } catch (e) {
+    report(e, 'following a sign-in from another tab');
     if (keepSignIn(e)) state.gh = new GitHub(auth);
   }
 }

@@ -10,7 +10,7 @@ export const GITHUB_APP = {
   relay: 'https://meditor-auth.ondra-lengal.workers.dev',
 };
 
-// meditor's own repository: the status bar links the commit the site was deployed from there
+// meditor's own repository: the diagnostics (from the status bar) link the commit the site was deployed from there
 export const SOURCE_REPO = 'meditor-app/meditor-app.github.io';
 
 /**
@@ -26,7 +26,7 @@ export function buildLabel(sha, date) {
   const day = /^\d{4}-\d{2}-\d{2}$/.test(date || '') ? date : '';
   return {
     text: day ? `${sha.slice(0, 7)} · ${day}` : sha.slice(0, 7),
-    title: `meditor as deployed from commit ${sha}${day ? ` of ${day}` : ''}: open it on GitHub`,
+    title: `meditor as deployed from commit ${sha}${day ? ` of ${day}` : ''}`,
     href: `https://github.com/${SOURCE_REPO}/commit/${sha}`,
   };
 }
