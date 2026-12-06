@@ -139,6 +139,7 @@
         <button id="findOpen" type="button" class="minor flat" title="find and replace in the source (Ctrl+F, Ctrl+H)">find</button>
         <label class="minor toggle" title="colour the Markdown markup, or the code, in the source"><input type="checkbox" id="highlight" checked> colours</label>
         <label class="minor toggle" title="let the system rewrite what you type: smart quotes and dashes, text replacements (macOS), autocorrection. Off, what you type stays as typed; spelling is still underlined"><input type="checkbox" id="substitute" checked> autocorrect</label>
+        <label class="minor toggle lntoggle" title="number the source's lines (a click on a number selects its line)"><input type="checkbox" id="lineNumbers" checked><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 3.5h2M1.5 8h2M1.5 12.5h2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5.5 1v14" fill="none" stroke="currentColor" stroke-width="1" opacity="0.6"/><path d="M8 3.5h6.5M8 8h5M8 12.5h6" fill="none" stroke="currentColor" stroke-width="1.4"/></svg><span class="lnlbl">line numbers</span></label>
       </div>
       <div id="banner" class="banner" hidden></div>
       <div id="findBar" class="findbar" role="search" hidden>
@@ -160,9 +161,10 @@
         </div>
       </div>
       <!-- one .srcwrap per open document (src/ui/document.js copies this one); the one in front has the ids -->
-      <div class="sources">
+      <div id="sources" class="sources numbered">
         <div id="srcWrap" class="srcwrap">
           <div id="srcHl" class="srchl" aria-hidden="true" hidden><div id="srcHlText" class="srchltext"></div></div>
+          <div class="lngutter" aria-hidden="true"><div class="lnnums"></div></div>
           <textarea id="src" class="src" spellcheck="true" aria-label="Markdown source" autocomplete="off" autocapitalize="off" aria-autocomplete="list" aria-controls="suggest" aria-expanded="false"></textarea>
         </div>
         <!-- paths and anchors for the link being typed (ui.js, "link completion") -->

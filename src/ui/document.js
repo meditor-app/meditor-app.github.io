@@ -37,6 +37,9 @@ export function newDoc(fields = {}) {
     wrap: null,
     hlBox: null,
     hlText: null,
+    gutter: null, // its line numbers' gutter (gutter.js)
+    digits: 0, // how many digits the gutter is wide for
+    lines: null, // while another is in front: where its lines are drawn (scrollsync.js keepLines)
     undo: new UndoHistory(),
     ...fields,
   };
@@ -51,7 +54,7 @@ export const tabs = new TabList(docKey);
 // Before any document is open (at boot), and while the one in front is closed and the next
 // not yet read, the one in front is `blank`, in no tab: the textarea index.html has, which
 // the others' are copied from.
-export const blank = newDoc({ kind: 'blank', ta: $('src'), wrap: $('srcWrap'), hlBox: $('srcHl'), hlText: $('srcHlText') });
+export const blank = newDoc({ kind: 'blank', ta: $('src'), wrap: $('srcWrap'), hlBox: $('srcHl'), hlText: $('srcHlText'), gutter: $('srcWrap').querySelector('.lngutter') });
 // (what is typed there would be no document's: it takes nothing)
 blank.ta.readOnly = true;
 
@@ -93,6 +96,12 @@ export function makeSource(d) {
   d.hlText.replaceChildren();
   d.hlText.removeAttribute('style');
   d.hlBox.removeAttribute('style');
+  wrap.removeAttribute('style');
+  d.gutter = wrap.querySelector('.lngutter');
+  d.gutter.firstElementChild.replaceChildren();
+  d.gutter.firstElementChild.removeAttribute('style');
+  d.gutter.firstElementChild.y = undefined;
+  d.digits = 0;
   blank.wrap.parentNode.append(wrap);
   for (const fn of sourceHooks) fn(d.ta);
 }
@@ -107,7 +116,7 @@ export function onDropSource(fn) {
 export function dropSource(d) {
   if (d.ta) for (const fn of dropHooks) fn(d.ta);
   d.wrap?.remove();
-  d.ta = d.wrap = d.hlBox = d.hlText = null;
+  d.ta = d.wrap = d.hlBox = d.hlText = d.gutter = null;
   d.loaded = false;
 }
 

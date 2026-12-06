@@ -801,6 +801,86 @@ async function main() {
     assert(a[0] === null && a[1] === null, `on again, the attributes are ${a}`);
   }, ['scratchpad']);
 
+  // 3c'' -------------------------------------------------------------
+  await check('line numbers: each at its line’s first row, as it scrolls, changes and narrows to a phone; a click selects a line; the toggle hides them, and is kept', async () => {
+    const long = 'a line that wraps, ' + 'and wraps again, '.repeat(14) + 'to its end.';
+    await typeInEditor(Array.from({ length: 150 }, (_, i) => (i % 5 === 2 ? `${i + 1} ${long}` : `line ${i + 1}`)).join('\n'), { replace: true });
+    const frames = () => evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+    // the numbers in sight against where the highlighted copy (laid out like the textarea)
+    // draws each line's first row: number k on line k's, within a pixel, and none missing
+    const aligned = async (what) => {
+      await waitFor(`the numbers ${what}`, `!document.querySelector('.lngutter.settling')`);
+      await frames();
+      const r = await evaluate(`(() => {
+        const ta = document.getElementById('src');
+        const view = ta.getBoundingClientRect();
+        const rows = [...document.querySelectorAll('#srcHlText > div > div')].map((d) => d.getBoundingClientRect().top);
+        const nums = [...document.querySelectorAll('#srcWrap .lnnums > div')].map((n) => ({ k: +n.textContent, top: n.getBoundingClientRect().top }))
+          .filter((n) => n.top >= view.top && n.top < view.bottom);
+        const bad = nums.filter((n) => !(Math.abs(n.top - rows[n.k - 1]) <= 1)).map((n) => n.k + ': ' + n.top + ' vs ' + rows[n.k - 1]);
+        const want = rows.map((t, i) => (t >= view.top && t < view.bottom ? i + 1 : 0)).filter(Boolean);
+        const missing = want.filter((k) => !nums.some((n) => n.k === k));
+        const cur = document.querySelector('#srcWrap .lnnums > .cur')?.textContent;
+        const ln = document.getElementById('stats').textContent.match(/Ln (\\d+)/)[1];
+        const g = document.querySelector('#srcWrap .lngutter');
+        return { n: nums.length, first: nums[0]?.k, bad, missing, cur, ln, width: g.getBoundingClientRect().width, shown: getComputedStyle(g).display !== 'none' };
+      })()`);
+      assert(r.shown && r.n >= 5, `${what}: ${r.n} numbers in sight`);
+      assert(!r.bad.length, `${what}: numbers off their lines: ${r.bad.slice(0, 5).join('; ')}`);
+      assert(!r.missing.length, `${what}: lines without a number: ${r.missing.slice(0, 10).join(', ')}`);
+      assert(!r.cur || r.cur === r.ln, `${what}: number ${r.cur} emphasised, the caret on line ${r.ln}`);
+      return r;
+    };
+    await evaluate(`document.getElementById('src').scrollTop = 0`);
+    let r = await aligned('at the top');
+    assert(r.first === 1, `at the top, the first number is ${r.first}`);
+    await evaluate(`(() => { const t = document.getElementById('src'); t.scrollTop = t.scrollHeight / 2; })()`);
+    r = await aligned('scrolled half way');
+    assert(r.first > 40, `scrolled half way, the first number is ${r.first}`);
+
+    // a click on a number selects its line; Ln follows the caret (at the next line's start)
+    const box = await evaluate(`(() => {
+      const n = [...document.querySelectorAll('#srcWrap .lnnums > div')].find((d) => +d.textContent === ${r.first + 3});
+      const b = n.getBoundingClientRect();
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+    })()`);
+    for (const type of ['mousePressed', 'mouseReleased']) await cdp.send('Input.dispatchMouseEvent', { type, x: box.x, y: box.y, button: 'left', clickCount: 1 });
+    const picked = await evaluate(`(() => { const t = document.getElementById('src'); return t.value.slice(t.selectionStart, t.selectionEnd); })()`);
+    assert(picked === `line ${r.first + 3}\n`, `the click on ${r.first + 3} selected ${JSON.stringify(picked)}`);
+    r = await aligned('a line selected');
+    assert(r.ln === String(r.first + 4), `a line selected, Ln ${r.ln}`);
+
+    // lines added in sight: the numbers below move with them
+    await cdp.send('Input.insertText', { text: `${long}\n\n` });
+    await aligned('two lines typed');
+
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 740, deviceScaleFactor: 2, mobile: true });
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    try {
+      await waitFor('phone width', `matchMedia('(max-width: 640px)').matches && document.getElementById('src').clientWidth < 360`);
+      r = await aligned('at phone width');
+      assert(r.width <= 40, `at phone width, the gutter is ${r.width} px wide`);
+    } finally {
+      await cdp.send('Emulation.clearDeviceMetricsOverride');
+      await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    }
+    await waitFor('desktop width', `!matchMedia('(max-width: 900px)').matches`);
+    await aligned('wide again');
+
+    // off: no gutter, the text where it was without one; kept over a reload
+    const pad = () => evaluate(`parseFloat(getComputedStyle(document.getElementById('src')).paddingLeft)`);
+    const before = await pad();
+    await evaluate(`document.getElementById('lineNumbers').click()`);
+    assert(await evaluate(`getComputedStyle(document.querySelector('#srcWrap .lngutter')).display === 'none'`), 'off, the gutter is shown');
+    assert(await pad() === 16 && before > 30, `the text's left padding: ${before} px with numbers, ${await pad()} without`);
+    assert(JSON.parse(await evaluate(`localStorage.getItem('meditor:prefs')`)).lineNumbers === false, 'off is not stored');
+    await navigate(`${origin}/`);
+    await waitFor('the scratchpad again', `document.getElementById('src').value.startsWith('line 1\\n')`);
+    assert(await evaluate(`!document.getElementById('lineNumbers').checked && getComputedStyle(document.querySelector('#srcWrap .lngutter')).display === 'none'`), 'after a reload, the line numbers are back');
+    await evaluate(`document.getElementById('lineNumbers').click()`);
+    await aligned('on again');
+  }, ['scratchpad']);
+
   // 3d' --------------------------------------------------------------
   await check('overlays: a deck shown all at once by default; stepped through, a frame shows one slide at a time, and keeps it while typing', async () => {
     const deck = '# Steps\n\n- one\n  \\pausex\n- two\n\nSeen \\only<3>{at three} and \\alert<2>{hot}\n';
