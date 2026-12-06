@@ -517,7 +517,6 @@ same files are what GitHub Pages serves.
 | `src/ui/download.js` | download, and export as a web page or print |
 | `src/ui/share.js` | the share menu: a link copied, or handed to the share sheet |
 | `src/ui/localfiles.js` | files on this computer, opened into the scratchpad (or a tab of their own) and saved back |
-
 | `src/ui/view.js`, `src/ui/install.js` | the panels, their sizes, the theme; installing as an app |
 | `src/app.css` | the look, shared with [quedit](https://quantum.fit.vut.cz/quedit/) |
 | `manifest.webmanifest`, `sw.js` | installing as an app, and starting offline |
