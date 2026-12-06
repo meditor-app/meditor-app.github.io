@@ -2,12 +2,13 @@
 // the page opens that file, and the back button walks between files.
 //
 //   #repo=owner/name&ref=branch&path=docs/intro.md
+//   #repo=owner/name&path=docs/intro.md&line=12     (the caret on line 12, as it opens)
 //
 // Plus resolving the links and images inside a document against the file's location.
 
 import { isOwner, isRepoName, isSafePath, isSafeRef } from './github.js';
 
-/** @typedef {{owner: string, name: string, ref?: string, path?: string}} Location */
+/** @typedef {{owner: string, name: string, ref?: string, path?: string, line?: number}} Location */
 
 /**
  * The location a fragment names, or null. A link (also one inside a document) can carry
@@ -31,6 +32,9 @@ export function parseFragment(hash) {
     if (path === null) return null;
     if (path) loc.path = path;
   }
+  // a line of the file (1-based), where the caret goes; anything else is no line
+  const line = p.get('line');
+  if (loc.path && line && /^[1-9]\d{0,6}$/.test(line)) loc.line = Number(line);
   return loc;
 }
 
@@ -41,6 +45,7 @@ export function formatFragment(loc) {
   let s = `#repo=${q(loc.owner)}/${q(loc.name)}`;
   if (loc.ref) s += `&ref=${q(loc.ref)}`;
   if (loc.path) s += `&path=${q(loc.path)}`;
+  if (loc.path && loc.line > 0) s += `&line=${loc.line}`;
   return s;
 }
 

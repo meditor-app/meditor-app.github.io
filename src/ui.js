@@ -20,6 +20,7 @@ import { commitSet, openCommitDialog, showDiff, doCommit } from './ui/commit.js'
 import { $, IS_MAC, keyInfo, K, store, drafts, state, narrow, phone, toast, busy } from './ui/context.js';
 import { renderer, setRenderer, eachSource, onDropSource, local } from './ui/document.js';
 import { onDownloadClick } from './ui/download.js';
+import { onShareClick } from './ui/share.js';
 import { exportDrafts, importDrafts, doImport } from './ui/draftexport.js';
 import { pruneKept, openHistory } from './ui/drafthistory.js';
 import {
@@ -110,6 +111,7 @@ export async function boot() {
   $('openRepo').addEventListener('click', openRepoDialog);
   $('openRepo2').addEventListener('click', openRepoDialog);
   $('download').addEventListener('click', onDownloadClick);
+  $('share').addEventListener('click', onShareClick);
   $('commit').addEventListener('click', () => (!state.loc && local?.handle ? saveLocal() : openCommitDialog()));
   $('localFile').accept = LOCAL_ACCEPT;
   // where the browser has it, a picker that gives a handle, so that the file can be saved back
