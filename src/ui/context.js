@@ -74,6 +74,7 @@ export const state = {
   mdOnly: false, // the file list shows only the Markdown files
   notText: new Map(), // repo path -> why it is not opened (binary, too large), found on opening
   sync: true,
+  vim: false, // vim's key bindings in the source (src/ui/vim.js)
   images: new Map(), // repo image path -> object URL (private repositories)
   loading: 0,
 };

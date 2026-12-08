@@ -8,8 +8,8 @@
 //
 // What is here: normal, insert, visual (v, V) and replace (R, r) modes; counts; the motions
 // h j k l w W b B e E ge gE 0 ^ $ _ + - | gg G f F t T ; , % { } H M L n N * #, / and ?; the
-// operators d c y > < g~ gu gU with motions and the text objects iw aw iW aW is? no, i" a"
-// i' a' i` a`, i( a( ib ab i[ a[ i{ a{ iB aB i< a<, ip ap; dd cc yy >> << D C Y x X s S J
+// operators d c y > < g~ gu gU with motions and the text objects iw aw iW aW, i" a" i' a'
+// i` a`, i( a( ib ab i[ a[ i{ a{ iB aB i< a<, ip ap; dd cc yy >> << D C Y x X s S J
 // gJ ~ r p P gp gP . u Ctrl+R; registers "a–"z ("A–"Z append), "0, "1–"9, "-, "_, and "+
 // "* (the system clipboard); the ex commands :w :q :wq :x :{n} :[range]s :[range]d
 // :[range]y :[range]> :[range]< :noh :set (number, ignorecase, smartcase).
@@ -259,6 +259,10 @@ export class Vim {
     this.prompt = null; // the command line asked for
     this.view = null; // {first, last}: the lines in sight (H, M, L, Ctrl+D, Ctrl+U)
     this.pendingPut = null; // a put from the clipboard, waiting for its text
+    this.lastSub = null; // the last :s, {pat, rep}
+    this.lastInsert = null; // where insert mode was last left (gi)
+    this.replaying = false; // . is replaying a change
+    this.replayingClipboard = false; // a put waiting for the clipboard is done
     this.out = {};
   }
 
@@ -495,7 +499,7 @@ export class Vim {
       if (mv === INCOMPLETE) return INCOMPLETE;
       const r = this.motion(mv, total, op);
       if (!r) throw INVALID;
-      this.operate(op, this.rangeOf(r), reg, total, r);
+      this.operate(op, this.rangeOf(r), reg, total);
       if (op !== 'y') change();
       return true;
     }
@@ -1123,7 +1127,7 @@ export class Vim {
   }
 
   /** Operator `op` on range `r` ({start, end} or {linewise, l1, l2}). */
-  operate(op, r, reg, count, motion = null) {
+  operate(op, r, reg, count) {
     const t = this.text;
     let s;
     let e;

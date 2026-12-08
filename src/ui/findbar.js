@@ -37,7 +37,8 @@ export function openFind(replace) {
   const s = ta.value.slice(ta.selectionStart, ta.selectionEnd);
   const m = find.open && find.matches[find.cur];
   const onMatch = m && m.start === ta.selectionStart && m.end === ta.selectionEnd;
-  if (s && !s.includes('\n') && s.length <= 200 && !onMatch) input.value = find.opts.regex ? escapeRegExp(s) : s;
+  // (vim's normal mode selects the character under its cursor: no query)
+  if (s && !s.includes('\n') && s.length <= 200 && !onMatch && ta.dataset.vim !== 'normal') input.value = find.opts.regex ? escapeRegExp(s) : s;
   find.anchor = ta.selectionStart;
   if (!find.open) {
     find.open = true;

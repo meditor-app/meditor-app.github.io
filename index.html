@@ -140,8 +140,9 @@
         <label class="minor toggle" title="colour the Markdown markup, or the code, in the source"><input type="checkbox" id="highlight" checked> colours</label>
         <label class="minor toggle" title="let the system rewrite what you type: smart quotes and dashes, text replacements (macOS), autocorrection. Off, what you type stays as typed; spelling is still underlined"><input type="checkbox" id="substitute" checked> autocorrect</label>
         <label class="minor toggle" title="number the source's lines (a click on a number selects its line)"><input type="checkbox" id="lineNumbers" checked> line numbers</label>
+        <label class="minor toggle" title="Vim's keys in the source: normal, insert and visual modes, motions, operators, text objects, registers, . and :s, :w, :q (with a keyboard)"><input type="checkbox" id="vim"> vim</label>
         <!-- on a phone, in place of find, history and the three above: a menu of them (src/ui/srcmenu.js) -->
-        <button id="srcMore" type="button" class="minor flat" title="find, draft history, and the source's settings: colours, autocorrect, line numbers" aria-label="more: find, draft history, settings" aria-haspopup="menu" aria-expanded="false"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="8" r="1.5" fill="currentColor"/><circle cx="8" cy="8" r="1.5" fill="currentColor"/><circle cx="13" cy="8" r="1.5" fill="currentColor"/></svg></button>
+        <button id="srcMore" type="button" class="minor flat" title="find, draft history, and the source's settings: colours, autocorrect, line numbers, vim" aria-label="more: find, draft history, settings" aria-haspopup="menu" aria-expanded="false"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="8" r="1.5" fill="currentColor"/><circle cx="8" cy="8" r="1.5" fill="currentColor"/><circle cx="13" cy="8" r="1.5" fill="currentColor"/></svg></button>
       </div>
       <div id="banner" class="banner" hidden></div>
       <div id="findBar" class="findbar" role="search" hidden>
@@ -171,6 +172,14 @@
         </div>
         <!-- paths and anchors for the link being typed (ui.js, "link completion") -->
         <ul id="suggest" class="suggest" role="listbox" aria-label="link suggestions" hidden></ul>
+      </div>
+      <!-- with the vim setting: its mode, the keys of a command being typed, its messages, and its command line (src/ui/vim.js) -->
+      <div id="vimBar" class="vimbar" hidden>
+        <span id="vimMode" class="vimmode"></span>
+        <form id="vimForm" class="vimform" hidden><span id="vimKind" class="vimkind">:</span><input id="vimCmd" type="text" aria-label="vim command line" autocomplete="off" autocapitalize="off" spellcheck="false"></form>
+        <span id="vimMsg" class="vimmsg" aria-live="polite"></span>
+        <span class="spacer"></span>
+        <span id="vimKeys" class="vimkeys"></span>
       </div>
     </section>
 

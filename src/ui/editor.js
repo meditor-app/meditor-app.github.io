@@ -100,13 +100,19 @@ export function applyEdit(r) {
   let s = 0;
   while (s < old.length - p && s < r.text.length - p && old[old.length - 1 - s] === r.text[r.text.length - 1 - s]) s++;
   const ins = r.text.slice(p, r.text.length - s);
+  // (vim's normal mode keeps the textarea read-only: not for its own edits, nor the toolbar's)
+  const locked = ta.readOnly && !!ta.dataset.vim;
+  if (locked) ta.readOnly = false;
   ta.focus();
   ta.setSelectionRange(p, old.length - s);
   let ok = false;
   ownEdit = true; // not a substitution, whatever the selection
   try {
     ok = ins ? document.execCommand('insertText', false, ins) : (p === old.length - s || document.execCommand('delete'));
-  } catch { ok = false; } finally { ownEdit = false; }
+  } catch { ok = false; } finally {
+    ownEdit = false;
+    if (locked) ta.readOnly = true;
+  }
   if (!ok || ta.value !== r.text) {
     ta.value = r.text;
   }

@@ -43,16 +43,29 @@ import { onPreviewClick, onPreviewCopy, onPreviewDblClick } from './ui/previewev
 import { steps, applySteps, initSteps } from './ui/steps.js';
 import { openQuick, initQuick } from './ui/quickswitch.js';
 import { onRecentClick } from './ui/recent.js';
-import { initTabs, restoreTabs, saveTabs, onTabKey, anyLocalDirty, forgetRepos } from './ui/tabs.js';
+import { initTabs, restoreTabs, saveTabs, onTabKey, anyLocalDirty, forgetRepos, closeDoc } from './ui/tabs.js';
 import { refreshRepos, openRepoDialog, renderRepoList, openByUrl } from './ui/repos.js';
 import { sync, syncFrom } from './ui/scrollsync.js';
 import { initSuggest } from './ui/suggest.js';
+import { initVim, setVim } from './ui/vim.js';
 import { renderTree, onTreeClick } from './ui/tree.js';
 import {
   setView, setFilesVisible, closeDrawer, savePrefs, initSplits, initViewport, initTheme,
 } from './ui/view.js';
 
 // ---------------------------------------------------------------- boot
+
+/**
+ * Ctrl+S (and vim's :w): the commit dialog for a repository's file, or the file on this
+ * computer saved (or saved as one). 'dialog', or whether the file was saved.
+ */
+function save() {
+  if (state.loc) {
+    openCommitDialog();
+    return Promise.resolve('dialog');
+  }
+  return (local?.handle ? saveLocal() : saveAs()).then((ok) => ok !== false, () => false); // (or download(), without showSaveFilePicker)
+}
 
 /** What the diagnostics report says of the open document: its kind (a repository file's name is redacted there like the rest). */
 function documentInfo() {
@@ -172,6 +185,8 @@ export async function boot() {
   initFind();
   initSuggest();
   initQuick();
+  initVim({ save, quit: () => { if (tabs.active) closeDoc(tabs.active); } });
+  setVim(prefs.vim === true);
   $('brokenLinks').addEventListener('click', nextBrokenLink);
   $('previewScroll').addEventListener('scroll', () => syncFrom('preview'), { passive: true });
   // (on its scroller: each tab has its own page, the one in front #preview, see preview.js)
@@ -367,9 +382,7 @@ export async function boot() {
     const k = e.key.toLowerCase();
     if (k === 's') {
       e.preventDefault();
-      if (state.loc) openCommitDialog();
-      else if (local?.handle) saveLocal();
-      else saveAs(); // (or download(), without showSaveFilePicker)
+      save();
     } else if (k === 'o') {
       e.preventDefault();
       openRepoDialog();

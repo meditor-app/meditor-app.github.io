@@ -753,3 +753,13 @@ test('vimKey: names of keys, and the shortcuts left to the page', () => {
   assert.equal(k('@', { ctrlKey: true, altKey: true }), '@'); // AltGr
   assert.equal(k('ø', { altKey: true }), null);
 });
+
+test('edge cases: cw on blanks, a multi-line charwise put, gi, e at the end, yanks counted', () => {
+  t('a|   b', 'cwX<Esc>', 'a|Xb');
+  t('|ab\ncd', 'vjyGo<Esc>p', 'ab\ncd\n|ab\nc');
+  t('ab|c', 'ix<Esc>0gix<Esc>', 'abx|xc');
+  t('a|b', 'ee', 'a|b');
+  const p = t('|a\nb\nc', 'y2j', '|a\nb\nc');
+  assert.equal(p.msgs.at(-1), '3 lines yanked');
+  t('|a b', 'wi<CR><Esc>', 'a \n|b');
+});

@@ -383,6 +383,10 @@ body.resizing { user-select: none; -webkit-user-select: none; cursor: col-resize
 a.minor { color: var(--ink-soft); }
 a.minor:hover { color: var(--accent); }
 .toggle { cursor: pointer; }
+/* (the source's header has four settings beside the document's name: room for its name) */
+.editorpane .panehead { gap: 6px; }
+.panehead .toggle { gap: 3px; }
+.panehead .toggle input[type="checkbox"] { margin: 0; }
 
 .banner {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
@@ -515,6 +519,23 @@ a.minor:hover { color: var(--accent); }
   .suggest { left: 4px !important; right: 4px; max-width: none; min-width: 0; max-height: 40vh; }
   .suggest li { padding: 9px 10px; }
 }
+
+/* vim (src/ui/vim.js): in normal mode the character under the cursor is selected, and drawn
+   as a block (where there is none, at the text's end, the caret is drawn as ever) */
+.src[data-vim="normal"]::selection, .src[data-vim="replace"]::selection { color: var(--plate); background: var(--ink); }
+.srcwrap.coloured .src[data-vim="normal"]::selection, .srcwrap.coloured .src[data-vim="replace"]::selection {
+  color: transparent; background: color-mix(in srgb, var(--ink) 45%, transparent);
+}
+/* its line under the source: the mode, the keys typed, messages, the command line */
+.vimbar { display: flex; align-items: center; gap: 10px; min-height: 26px; padding: 2px 10px; background: var(--panel); border-top: 1px solid var(--rule-soft); font: 12px var(--mono); color: var(--ink-soft); }
+.vimmode { flex: none; font-weight: 600; color: var(--accent); white-space: nowrap; }
+.vimmode:empty { display: none; }
+.vimform { flex: 1 1 auto; display: flex; align-items: center; min-width: 0; }
+.vimkind { color: var(--ink); }
+.vimform input { flex: 1 1 auto; min-width: 0; min-height: 22px; margin: 0; padding: 0 2px; border: none; border-radius: 0; background: transparent; font: 12.5px var(--mono); color: var(--ink); outline: none; box-shadow: none; }
+.vimmsg { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vimmsg.bad { color: var(--bad); }
+.vimkeys { flex: none; color: var(--ink-faint); white-space: nowrap; }
 
 /* find and replace, above the source */
 .findbar { display: flex; flex-direction: column; gap: 4px; padding: 5px 8px; background: var(--panel); border-bottom: 1px solid var(--rule-soft); }
@@ -2085,7 +2106,7 @@ a.minor:hover { color: var(--accent); }
   #download .ico { display: block; }
   #download[aria-haspopup] .caret { display: none; }
   #share { min-width: 32px; justify-content: center; } /* (share: a finger's target) */
-  /* the source's header: find, history and its three settings in a menu (#srcMore), so that
+  /* the source's header: find, history and its settings in a menu (#srcMore), so that
      the document's name has room */
   .editorpane .panehead { gap: 6px; }
   .editorpane .panehead .toggle, #findOpen, #historyBtn { display: none; }

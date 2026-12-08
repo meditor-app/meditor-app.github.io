@@ -1,4 +1,4 @@
-// On a phone, the source panel's header has no room for find, draft history and the three
+// On a phone, the source panel's header has no room for find, draft history and the
 // settings beside the document's name: app.css hides them there and shows #srcMore, whose
 // menu has them. Each item clicks the control it stands for, so their own handlers (and the
 // checkboxes' state, which the ticks show) stay the one source of truth.
@@ -20,5 +20,6 @@ export function onSrcMoreClick(e) {
     setting('highlight', 'colours'),
     setting('substitute', 'autocorrect'),
     setting('lineNumbers', 'line numbers'),
+    setting('vim', 'vim keys'),
   ], e.detail === 0);
 }
