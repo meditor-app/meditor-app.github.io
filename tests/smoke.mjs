@@ -1562,6 +1562,8 @@ async function main() {
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
     try {
       await waitFor('1280 px, both panels', `innerWidth === 1280 && !!document.querySelector('.previewpane .panehead').offsetParent && !!document.getElementById('docPath').offsetParent`);
+      // a resize closes any open menu (ui.js): the emulated one may arrive late, so wait until resizes stop
+      await evaluate(`new Promise((done) => { let t; const quiet = () => { clearTimeout(t); t = setTimeout(() => { removeEventListener('resize', quiet); done(); }, 300); }; addEventListener('resize', quiet); quiet(); })`);
       // a long name, in full beside on GitHub, share, history, find and the gear; nothing sticks out
       const head = await evaluate(`(() => {
         const p = document.getElementById('docPath');
@@ -1635,6 +1637,14 @@ async function main() {
       await key('Escape');
       assert(await evaluate(`document.getElementById('menu').hidden`), 'Esc left the menu open');
     } finally {
+      // the settings as they were, whatever failed: the later checks count on them
+      await evaluate(`(() => {
+        for (const [id, on] of [['highlight', true], ['substitute', true], ['lineNumbers', true], ['vim', false], ['syncScroll', true]]) {
+          const b = document.getElementById(id);
+          if (b.checked !== on) b.click();
+        }
+        if (!document.getElementById('menu').hidden) document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      })()`).catch(() => {});
       await cdp.send('Emulation.clearDeviceMetricsOverride');
     }
   }, ['repository']);
