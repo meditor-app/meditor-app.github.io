@@ -1040,6 +1040,10 @@ function table(src, ctx, name, braced) {
     src.i = e < 0 ? src.s.length : braced ? e : e + name.length + 6;
     return unknown(src.s.slice(from, src.i));
   }
+  // (the display's own environment, the first one, numbered: its rows' numbers, taken once,
+  // and before its rows are read, so that a matrix or cases inside a row does not take them)
+  const tags = !braced && ctx.rowTags?.tags ? ctx.rowTags.tags : null;
+  if (tags) ctx.rowTags.tags = null;
   const rows = [];
   let row = [];
   const cellCtx = { ...ctx, style, font: null, depth: ctx.depth + 1 };
@@ -1063,9 +1067,6 @@ function table(src, ctx, name, braced) {
   // a last row that is empty (a trailing \\) is no row
   if (!(row.length === 1 && !row[0].length && rows.length)) rows.push(row);
   const label = env ? '' : rowXml([unknown(`\\begin{${name}}`)], style);
-  // (the display's own environment, the first one, numbered: its rows' numbers, taken once)
-  const tags = !braced && ctx.rowTags?.tags ? ctx.rowTags.tags : null;
-  if (tags) ctx.rowTags.tags = null;
   return mtable(rows, { open, close, align, style, kind, label, tags });
 }
 

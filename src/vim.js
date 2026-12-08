@@ -60,12 +60,36 @@ function firstNonBlank(t, p) {
   return i;
 }
 
+// Characters, not UTF-16 units: an emoji (a surrogate pair) is one character to step over,
+// delete or replace, and the cursor is never between its halves (#117).
+const isHighAt = (t, p) => (t.charCodeAt(p) & 0xfc00) === 0xd800 && (t.charCodeAt(p + 1) & 0xfc00) === 0xdc00;
+/** `p`, or the start of the character `p` is inside of (the second half of a surrogate pair). */
+function charStart(t, p) {
+  return p > 0 && p < t.length && isHighAt(t, p - 1) ? p - 1 : p;
+}
+/** `n` characters on from `p`, not past `lim`. */
+function fwd(t, p, n, lim = t.length) {
+  for (; n > 0 && p < lim; n--) p += isHighAt(t, p) ? 2 : 1;
+  return Math.min(p, lim);
+}
+/** `n` characters back from `p`, not before `lim`. */
+function bwd(t, p, n, lim = 0) {
+  for (; n > 0 && p > lim; n--) p = charStart(t, p - 1);
+  return Math.max(p, lim);
+}
+/** The number of characters in [a, b). */
+function chars(t, a, b) {
+  let n = 0;
+  for (let p = a; p < b; n++) p = fwd(t, p, 1);
+  return n;
+}
+
 /** `p` moved where a normal-mode cursor may be: on a character, not on a line's end (unless the line is empty). */
 function clampCursor(t, p) {
   p = Math.max(0, Math.min(p, t.length));
   const s = lineStart(t, p);
   const e = lineEnd(t, p);
-  return p >= e && e > s ? e - 1 : p;
+  return charStart(t, p >= e && e > s ? e - 1 : p);
 }
 
 const WORD = /[\p{L}\p{N}_]/u;
@@ -301,7 +325,7 @@ export class Vim {
       return [s, e, c < this.anchor ? 'backward' : 'forward'];
     }
     // normal, replace: the character under the cursor (a block)
-    return c < n ? [c, c + 1, 'backward'] : [c, c, 'none'];
+    return c < n ? [c, fwd(t, c, 1), 'backward'] : [c, c, 'none'];
   }
 
   /** What the mode line says: the mode, and the keys of a command not finished. */
@@ -543,14 +567,14 @@ export class Vim {
       case 'x': case '<Del>': case 'X': {
         const s = lineStart(t, c);
         const e = lineEnd(t, c);
-        const r = k === 'X' ? { start: Math.max(s, c - n1), end: c } : { start: c, end: Math.min(e, c + n1) };
+        const r = k === 'X' ? { start: bwd(t, c, n1, s), end: c } : { start: c, end: fwd(t, c, n1, e) };
         if (r.start === r.end) throw INVALID;
         this.operate('d', r, reg, count);
         change();
         return true;
       }
       case 's':
-        this.operate('c', { start: c, end: Math.min(lineEnd(t, c), c + n1) }, reg, count);
+        this.operate('c', { start: c, end: fwd(t, c, n1, lineEnd(t, c)) }, reg, count);
         change();
         return true;
       case 'S': {
@@ -580,7 +604,7 @@ export class Vim {
         change();
         return true;
       case '~': {
-        const e = Math.min(lineEnd(t, c), c + n1);
+        const e = fwd(t, c, n1, lineEnd(t, c));
         if (e === c) throw INVALID;
         this.edit(c, e, swapCase(t.slice(c, e)));
         this.cursor = clampCursor(this.text, e);
@@ -592,14 +616,14 @@ export class Vim {
         let ch = keys[i + 1];
         if (ch === '<CR>') ch = '\n';
         if (!isChar(ch)) throw INVALID;
-        const e = c + n1;
-        if (e > lineEnd(t, c)) throw INVALID;
+        const e = fwd(t, c, n1, lineEnd(t, c));
+        if (chars(t, c, e) < n1) throw INVALID;
         if (ch === '\n') {
           this.edit(c, e, '\n');
           this.cursor = c + 1;
         } else {
           this.edit(c, e, ch.repeat(n1));
-          this.cursor = e - 1;
+          this.cursor = c + ch.length * (n1 - 1);
         }
         change({ keys: keys.slice(i, i + 2) });
         return true;
@@ -718,12 +742,12 @@ export class Vim {
       case 'h': {
         const s = lineStart(t, c);
         if (c === s) return op ? null : { pos: c };
-        return { pos: Math.max(s, c - n1) };
+        return { pos: bwd(t, c, n1, s) };
       }
       case 'l': {
         const e = lineEnd(t, c);
-        if (op) return c >= e ? null : { pos: Math.min(e, c + n1) };
-        return { pos: Math.min(Math.max(lineStart(t, c), e - 1), c + n1) };
+        if (op) return c >= e ? null : { pos: fwd(t, c, n1, e) };
+        return { pos: charStart(t, Math.min(Math.max(lineStart(t, c), e - 1), fwd(t, c, n1, e))) };
       }
       case 'j': case 'gj': case 'g<Down>': {
         const l = line();
@@ -959,7 +983,7 @@ export class Vim {
   /** The cursor goes where motion result `r` says (in visual mode, the selection's moving end). */
   moveTo(r) {
     const t = this.text;
-    this.cursor = this.mode === 'normal' ? clampCursor(t, r.pos) : Math.max(0, Math.min(r.pos, t.length));
+    this.cursor = this.mode === 'normal' ? clampCursor(t, r.pos) : charStart(t, Math.max(0, Math.min(r.pos, t.length)));
     if (r.want !== undefined) this.want = r.want;
     else if (!r.keepWant) this.want = this.col(this.cursor);
     if (r.jump) this.out.jump = true;
@@ -1497,7 +1521,7 @@ export class Vim {
       const e = lineEnd(t, b);
       return [lineStart(t, a), e < t.length ? e + 1 : e];
     }
-    return [a, Math.min(t.length, b + 1)];
+    return [a, fwd(t, b, 1)];
   }
 
   leaveVisual() {
@@ -1591,7 +1615,7 @@ export class Vim {
         record(keys.slice(i, i + 2));
         this.leaveVisual();
         const [rs, re] = [s, e];
-        this.edit(rs, re, t.slice(rs, re).replace(/[^\n]/g, ch));
+        this.edit(rs, re, t.slice(rs, re).replace(/[^\n]/gu, ch));
         this.cursor = clampCursor(this.text, rs);
         return true;
       }
