@@ -425,12 +425,12 @@ async function waitFor(what, expression, ms = WAIT) {
 }
 
 /** Waits until no request of the page has been in flight for `quiet` ms. */
-const inflight = new Map(); // requestId: URL
+const inflight = new Map(); // requestId: { url, loader }
 let lastNet = Date.now();
 async function settle(quiet = 300, ms = WAIT) {
   const until = Date.now() + ms;
   while (inflight.size || Date.now() - lastNet < quiet) {
-    if (Date.now() > until) throw new Error(`the page kept loading: ${[...inflight.values()].join(', ')}`);
+    if (Date.now() > until) throw new Error(`the page kept loading: ${[...inflight.values()].map((r) => r.url).join(', ')}`);
     await sleep(25);
   }
 }
@@ -493,9 +493,15 @@ async function main() {
     lastNet = Date.now();
     // (a worker's script: the page's target sees it asked for, only the worker's sees it arrive)
     if (e.type === 'Script' && e.initiator?.type === 'other') return;
-    inflight.set(e.requestId, e.request.url);
+    inflight.set(e.requestId, { url: e.request.url, loader: e.loaderId });
   });
   const done = (e) => { inflight.delete(e.requestId); lastNet = Date.now(); };
+  // a page navigated away from: what it had asked for is not coming, and (loaded while the
+  // next was on its way) is not always said to have finished or failed
+  cdp.on('Page.frameNavigated', ({ frame }) => {
+    if (frame.parentId) return;
+    for (const [id, r] of inflight) if (r.loader !== frame.loaderId) inflight.delete(id);
+  });
   cdp.on('Network.loadingFinished', done);
   cdp.on('Network.loadingFailed', (e) => {
     done(e);
@@ -858,6 +864,10 @@ async function main() {
     // the numbers in sight against where the highlighted copy (laid out like the textarea)
     // draws each line's first row: number k on line k's, within a pixel, and none missing
     const aligned = async (what) => {
+      // (a frame first: a resize is the ResizeObserver's word, and the gutter's settling begun,
+      // only in the frame after the layout changed; checked before, the numbers are measured
+      // hidden and not yet drawn again)
+      await frames();
       await waitFor(`the numbers ${what}`, `!document.querySelector('.lngutter.settling')`);
       await frames();
       const r = await evaluate(`(() => {
@@ -872,7 +882,7 @@ async function main() {
         const cur = document.querySelector('#srcWrap .lnnums > .cur')?.textContent;
         const ln = document.getElementById('stats').textContent.match(/Ln (\\d+)/)[1];
         const g = document.querySelector('#srcWrap .lngutter');
-        return { n: nums.length, first: nums[0]?.k, bad, missing, cur, ln, width: g.getBoundingClientRect().width, shown: getComputedStyle(g).display !== 'none' };
+        return { n: nums.length, first: nums[0]?.k, bad, missing, cur, ln, width: g.getBoundingClientRect().width, shown: getComputedStyle(g).display !== 'none' && getComputedStyle(g.querySelector('.lnnums')).visibility !== 'hidden' };
       })()`);
       assert(r.shown && r.n >= 5, `${what}: ${r.n} numbers in sight`);
       assert(!r.bad.length, `${what}: numbers off their lines: ${r.bad.slice(0, 5).join('; ')}`);
@@ -880,7 +890,14 @@ async function main() {
       assert(!r.cur || r.cur === r.ln, `${what}: number ${r.cur} emphasised, the caret on line ${r.ln}`);
       return r;
     };
-    await evaluate(`document.getElementById('src').scrollTop = 0`);
+    // (the caret at the start: left at the end of the text typed, the browser may scroll it into
+    // sight after the scroll to the top)
+    await waitFor('the top', `new Promise((ok) => {
+      const t = document.getElementById('src');
+      t.setSelectionRange(0, 0);
+      t.scrollTop = 0;
+      requestAnimationFrame(() => requestAnimationFrame(() => ok(t.scrollTop === 0)));
+    })`);
     let r = await aligned('at the top');
     assert(r.first === 1, `at the top, the first number is ${r.first}`);
     await evaluate(`(() => { const t = document.getElementById('src'); t.scrollTop = t.scrollHeight / 2; })()`);
