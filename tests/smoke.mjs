@@ -334,7 +334,7 @@ function github(req, origin) {
   }
   return [404, { message: 'Not Found (not mocked)' }];
 }
-const api = { calls: [], unmocked: [], made: 0, commit: null };
+const api = { calls: [], unmocked: [], made: 0, commit: null, hold: null }; // (hold: a promise the API's writes wait for)
 // a check that leaves the page with changes it asks about (beforeunload) sets `accept`
 const leaving = { accept: false };
 
@@ -540,6 +540,7 @@ async function main() {
       let body;
       try { body = request.postData ? JSON.parse(request.postData) : undefined; } catch { body = request.postData; }
       const path = decodeURIComponent(url.pathname) + url.search;
+      if (api.hold && request.method !== 'GET') { api.waiting = true; await api.hold; }
       const auth = request.headers.Authorization || request.headers.authorization;
       const [status, json] = auth === 'Bearer smoke-fake-token' ? github({ method: request.method, path, body }, origin)
         : [401, { message: 'Bad credentials' }];
@@ -1506,9 +1507,34 @@ async function main() {
     // the open file is checked; the other draft is offered, to check
     await evaluate(`(() => {
       for (const b of document.querySelectorAll('#commitFiles li input[type=checkbox]')) if (!b.checked) b.click();
-      document.getElementById('commitMsg').value = 'Smoke test commit';
+      const msg = document.getElementById('commitMsg');
+      msg.value = 'Smoke test commit';
+      msg.dispatchEvent(new Event('input'));
+      document.querySelector('input[name="target"][value="pr"]').checked = true;
+      msg.focus();
+    })()`);
+    // Ctrl+S over the dialog leaves it as it is (#122)
+    await key('s', { ctrl: true });
+    const kept = await evaluate(`[document.getElementById('commitDlg').open, document.getElementById('commitMsg').value, document.querySelector('input[name="target"]:checked').value, document.querySelectorAll('#commitFiles li input:checked').length].join('|')`);
+    assert(kept === 'true|Smoke test commit|pr|2', `after Ctrl+S, the dialog (open|message|target|checked) is ${kept}`);
+    // while the commit is under way, neither Escape nor cancel closes the dialog (#115)
+    let release;
+    api.hold = new Promise((r) => { release = r; });
+    await evaluate(`(() => {
+      document.querySelector('input[name="target"][value="direct"]').checked = true;
       document.getElementById('commitGo').click();
     })()`);
+    try {
+      for (const t0 = Date.now(); !api.waiting; await sleep(20)) if (Date.now() - t0 > 10000) throw new Error('the commit never wrote');
+      await key('Escape');
+      await key('Escape');
+      await evaluate(`document.querySelector('#commitDlg [data-close]').click()`);
+      assert(await evaluate(`document.getElementById('commitDlg').open`), 'the dialog closed while the commit was under way');
+    } finally {
+      api.hold = null;
+      api.waiting = false;
+      release();
+    }
     await waitFor('the commit to finish', `!document.getElementById('commitDlg').open && document.getElementById('toast').textContent.includes('Committed')`);
     const calls = api.calls.slice(before).map((c) => ({ ...c, path: c.path.replace(`/repos/${OWNER}/${REPO}`, '') }));
     const seq = calls.map((c) => `${c.method} ${c.path}`);

@@ -928,6 +928,12 @@ test('align and its kin are numbered a row, as amsmath numbers them; their starr
   assert.deepEqual(nums(doc('@multline\na \\\\\nb \\\\\nc\n@end\n')), ['', '', '(1)']);
   // a row break inside braces or an inner environment is not the display's
   assert.deepEqual(nums(doc('@align\na &= \\begin{matrix} 1 \\\\ 2 \\end{matrix} \\\\\nb &= {x \\\\ y}\n@end\n')), ['(1)', '(2)']);
+  // and the numbers are the display's, not the inner environment's (#107)
+  for (const inner of ['pmatrix', 'cases', 'aligned', 'matrix']) {
+    const h = renderDeck(`# F\n\n\\begin{align}\nA &= \\begin{${inner}} 1 \\\\ 2 \\end{${inner}} \\\\\nb &= c\n\\end{align}\n`);
+    assert.deepEqual(h.match(/<mtable class="[^"]*"/g).map((m) => m.includes('tex-numbered')), [true, false], inner);
+    assert.deepEqual(nums(h), ['(1)', '(2)'], inner);
+  }
   // a trailing \\ makes no row, and \\[2pt] and \\* are row breaks
   assert.deepEqual(nums(doc('@align\na \\\\[2pt]\nb \\\\*\nc \\\\\n@end\n')), ['(1)', '(2)', '(3)']);
   // starred: none, and nothing counted

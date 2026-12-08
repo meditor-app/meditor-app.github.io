@@ -763,3 +763,25 @@ test('edge cases: cw on blanks, a multi-line charwise put, gi, e at the end, yan
   assert.equal(p.msgs.at(-1), '3 lines yanked');
   t('|a b', 'wi<CR><Esc>', 'a \n|b');
 });
+
+test('an emoji is one character: never split by a motion, x, r, ~, s or visual mode (#117)', () => {
+  t('|a😀b', 'l', 'a|😀b');
+  t('|a😀b', 'll', 'a😀|b');
+  t('a😀|b', 'h', 'a|😀b');
+  t('|a😀b', 'llx', 'a|😀');
+  t('|a😀b', 'lx', 'a|b');
+  t('|😀b', 'x', '|b');
+  t('a😀|b', 'X', 'a|b');
+  t('|😀b', 'rx', '|xb');
+  t('|😀😀b', '2rx', 'x|xb');
+  t('|😀b', '~', '😀|b');
+  t('|a😀b', 'vlr-', '|--b');
+  t('|a😀b', 'vl', '[a😀]b');
+  t('|a😀b', 'v$d', '|');
+  t('a😀|', '0$', 'a|😀');
+  t('a\n😀b', 'jx', 'a\n|b');
+  const p = new Page('|😀b');
+  assert.deepEqual(p.vim.selection().slice(0, 2), [0, 2]);
+  p.keys('sz<Esc>');
+  assert.equal(p.text, 'zb');
+});

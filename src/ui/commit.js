@@ -62,7 +62,9 @@ async function draftImages(row, strict = false) {
 
 export function openCommitDialog() {
   const loc = state.loc;
-  if (!loc) return;
+  // (open already, or a commit under way: building it again would reset what is typed in it,
+  // and swap the files a running commit settles)
+  if (!loc || $('commitDlg').open || committing) return;
   if (!state.user) {
     toast('Sign in with a GitHub token to commit.');
     openSignin();
@@ -308,7 +310,35 @@ function settleCommitted(files, blobs, openImgs, elsewhere = false) {
   return committed;
 }
 
+// A commit under way: the dialog stays until it is done (#115). Closed, the editor would
+// take new text, and the commit, once done, would settle what is open by then (the draft
+// deleted, another document's base replaced).
+let committing = false;
+
+/** The commit dialog closes (Escape, its cancel button) only when no commit is under way. */
+export function wireCommitDialog() {
+  const dlg = $('commitDlg');
+  dlg.addEventListener('cancel', (e) => { if (committing) e.preventDefault(); });
+  // (Chrome lets a second Escape close a dialog whatever its cancel event says; not its keydown's default)
+  dlg.addEventListener('keydown', (e) => { if (committing && e.key === 'Escape') e.preventDefault(); });
+}
+
+function lockCommit(on) {
+  committing = on;
+  for (const b of $('commitDlg').querySelectorAll('[data-close]')) b.disabled = on;
+}
+
 export async function doCommit() {
+  if (committing) return;
+  lockCommit(true);
+  try {
+    await commitNow();
+  } finally {
+    lockCommit(false);
+  }
+}
+
+async function commitNow() {
   const loc = state.loc;
   const title = $('commitMsg').value.trim();
   const body = $('commitBody').value.trim();
@@ -371,7 +401,8 @@ export async function doCommit() {
         note += ` <a href="${escapeHtml(cmp)}" target="_blank" rel="noopener">Open the pull request on GitHub</a>.`;
       }
       state.branches.push({ name: branch, sha: r.commit.sha });
-      if (openIn) {
+      // (the dialog is closed while the pull request is opened: not if another document is open by then)
+      if (openIn && state.loc === loc) {
         // further commits go to the pull request's branch (the open document's: one left
         // out stays a draft on the branch it was opened on, and the editor with it)
         const next = { ...loc, ref: branch };

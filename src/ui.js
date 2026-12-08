@@ -15,7 +15,7 @@ import {
   backups, showBackupStatus, openBackupDialog, onBackupSwitch, setBackup, deleteOwnBackup,
 } from './ui/backups.js';
 import { nextBrokenLink } from './ui/brokenlinks.js';
-import { commitSet, openCommitDialog, showDiff, doCommit } from './ui/commit.js';
+import { commitSet, openCommitDialog, showDiff, doCommit, wireCommitDialog } from './ui/commit.js';
 import { $, IS_MAC, keyInfo, K, store, drafts, state, narrow, phone, toast, busy } from './ui/context.js';
 import { renderer, setRenderer, eachSource, onDropSource, local, active, tabs, isDeckDoc } from './ui/document.js';
 import { onDownloadClick } from './ui/download.js';
@@ -334,6 +334,7 @@ export async function boot() {
     e.preventDefault();
     doCommit();
   });
+  wireCommitDialog();
   $('showDiff').addEventListener('click', showDiff);
   $('commitMsg').addEventListener('input', () => { if (commitSet) commitSet.msgEdited = true; });
   $('prBranch').addEventListener('focus', () => { document.querySelector('input[name="target"][value="pr"]').checked = true; });
@@ -382,6 +383,12 @@ export async function boot() {
     }
     if (!commandHeld(e, IS_MAC) || e.altKey) return;
     const k = e.key.toLowerCase();
+    // not over a dialog: Ctrl+S would reopen (and so reset) the commit dialog (#122), Ctrl+O
+    // stack a dialog on another; Ctrl+S is still kept from the browser's 'save page'
+    if (document.querySelector('dialog[open]')) {
+      if (k === 's') e.preventDefault();
+      return;
+    }
     if (k === 's') {
       e.preventDefault();
       save();
