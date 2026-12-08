@@ -445,8 +445,8 @@ async function navigate(url) {
 
 async function key(k, { ctrl = false, shift = false } = {}) {
   const map = {
-    Enter: [13, 'Enter', '\r'], p: [80, 'KeyP', 'p'], s: [83, 'KeyS', 's'], z: [90, 'KeyZ', 'z'], ArrowLeft: [37, 'ArrowLeft', ''], ArrowRight: [39, 'ArrowRight', ''],
-    PageUp: [33, 'PageUp', ''], PageDown: [34, 'PageDown', ''], ArrowDown: [40, 'ArrowDown', ''], End: [35, 'End', ''], Escape: [27, 'Escape', ''],
+    Enter: [13, 'Enter', '\r'], p: [80, 'KeyP', 'p'], r: [82, 'KeyR', 'r'], s: [83, 'KeyS', 's'], z: [90, 'KeyZ', 'z'], ArrowLeft: [37, 'ArrowLeft', ''], ArrowRight: [39, 'ArrowRight', ''],
+    PageUp: [33, 'PageUp', ''], PageDown: [34, 'PageDown', ''], ArrowDown: [40, 'ArrowDown', ''], ArrowUp: [38, 'ArrowUp', ''], End: [35, 'End', ''], Escape: [27, 'Escape', ''],
   };
   const [code, phys, text] = map[k];
   const modifiers = (ctrl ? 2 : 0) | (shift ? 8 : 0);
@@ -879,6 +879,102 @@ async function main() {
     assert(await evaluate(`!document.getElementById('lineNumbers').checked && getComputedStyle(document.querySelector('#srcWrap .lngutter')).display === 'none'`), 'after a reload, the line numbers are back');
     await evaluate(`document.getElementById('lineNumbers').click()`);
     await aligned('on again');
+  }, ['scratchpad']);
+
+  // 3c''' ------------------------------------------------------------
+  await check('vim: normal-mode keys edit (dd, p, ciw, u, :2, /word n), :w does what Ctrl+S does; off, typing is plain', async () => {
+    await typeInEditor('one two\nthree four\nfive six\n', { replace: true });
+    await evaluate(`document.getElementById('vim').click()`);
+    assert(await evaluate(`!document.getElementById('vimBar').hidden && JSON.parse(localStorage.getItem('meditor:prefs')).vim === true`), 'on: no mode line, or not stored');
+    // a key as the keyboard sends it: keyDown with its text, which the read-only textarea would not take anyway
+    const vk = async (seq) => {
+      for (const k of seq.match(/<[A-Za-z]+>|./gsu)) {
+        const named = { '<Esc>': ['Escape', 27, ''], '<CR>': ['Enter', 13, '\r'], '<BS>': ['Backspace', 8, ''] }[k];
+        const [key, code, text] = named || [k, /[a-z]/i.test(k) ? k.toUpperCase().charCodeAt(0) : k.charCodeAt(0), k];
+        await cdp.send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key, windowsVirtualKeyCode: code, ...(text ? { text } : {}), modifiers: /^[A-Z:?{}%$^*#"~<>]$/.test(k) ? 8 : 0 });
+        await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key, windowsVirtualKeyCode: code });
+      }
+    };
+    const st = () => evaluate(`(() => { const t = document.getElementById('src'); return {
+      text: t.value, s: t.selectionStart, e: t.selectionEnd, ro: t.readOnly, mode: document.getElementById('vimMode').textContent,
+      keys: document.getElementById('vimKeys').textContent, msg: document.getElementById('vimMsg').textContent }; })()`);
+    await evaluate(`(() => { const t = document.getElementById('src'); t.focus(); t.setSelectionRange(0, 0); })()`);
+    let s = await waitFor('the block cursor', `(() => { const t = document.getElementById('src'); return t.selectionStart === 0 && t.selectionEnd === 1 && t.readOnly; })()`);
+    await vk('2');
+    s = await st();
+    assert(s.keys === '2', `pending keys shown: ${JSON.stringify(s.keys)}`);
+    await vk('<Esc>dd');
+    s = await st();
+    assert(s.text === 'three four\nfive six\n' && s.s === 0 && s.e === 1, `dd: ${JSON.stringify(s)}`);
+    await vk('p');
+    s = await st();
+    assert(s.text === 'three four\none two\nfive six\n' && s.s === 11, `p: ${JSON.stringify(s)}`);
+    await vk('wciw');
+    s = await st();
+    assert(s.mode === '-- INSERT --' && !s.ro && s.s === s.e && s.s === 15 && s.text === 'three four\none \nfive six\n', `ciw: ${JSON.stringify(s)}`);
+    await cdp.send('Input.insertText', { text: 'TWO' });
+    await vk('<Esc>');
+    s = await st();
+    assert(s.text === 'three four\none TWO\nfive six\n' && s.mode === '' && s.ro && s.s === 17 && s.e === 18, `ciw TWO Esc: ${JSON.stringify(s)}`);
+    await screenshot('vim-normal');
+    await vk('u');
+    s = await st();
+    assert(s.text === 'three four\none two\nfive six\n' && s.s === 15, `u (the change and its typing, one step): ${JSON.stringify(s)}`);
+    await key('r', { ctrl: true });
+    s = await st();
+    assert(s.text === 'three four\none TWO\nfive six\n' && await evaluate(`!!document.getElementById('vimBar')`), `Ctrl+R (redo, not a reload): ${JSON.stringify(s)}`);
+    await vk('uu');
+    s = await st();
+    assert(s.text === 'three four\nfive six\n', `u again: ${JSON.stringify(s)}`);
+    await vk(':');
+    assert(await evaluate(`document.activeElement === document.getElementById('vimCmd') && !document.getElementById('vimForm').hidden`), ': opens no command line');
+    await vk('2');
+    await screenshot('vim-command-line');
+    await vk('<CR>');
+    s = await st();
+    assert(s.s === 11 && s.e === 12 && await evaluate(`document.activeElement === document.getElementById('src')`), `:2: ${JSON.stringify(s)}`);
+    await vk('gg/f<CR>');
+    s = await st();
+    assert(s.s === 6, `/f: ${JSON.stringify(s)}`);
+    await vk('n');
+    s = await st();
+    assert(s.s === 11, `n: ${JSON.stringify(s)}`);
+    await vk('n');
+    s = await st();
+    assert(s.s === 6 && /BOTTOM/.test(s.msg), `n, wrapping: ${JSON.stringify(s)}`);
+    await vk('Vj');
+    s = await st();
+    assert(s.mode === '-- VISUAL LINE --' && s.s === 0 && s.e === 20, `Vj: ${JSON.stringify(s)}`);
+    await screenshot('vim-visual');
+    await evaluate(`document.documentElement.dataset.theme = 'dark'`);
+    await screenshot('vim-visual-dark');
+    await vk('<Esc>');
+    await screenshot('vim-normal-dark');
+    await evaluate(`document.documentElement.dataset.theme = 'light'`);
+    // :w and Ctrl+S: the same (here, save as…, its dialog cancelled)
+    await evaluate(`window.smokeSaves = 0; window.smokeSavePicker = window.showSaveFilePicker;
+      window.showSaveFilePicker = async () => { window.smokeSaves++; throw new DOMException('cancelled', 'AbortError'); }`);
+    await key('s', { ctrl: true });
+    await waitFor('Ctrl+S to ask where to save', `window.smokeSaves === 1`);
+    await vk(':w<CR>');
+    await waitFor(':w to ask where to save', `window.smokeSaves === 2`);
+    await evaluate(`window.showSaveFilePicker = window.smokeSavePicker`);
+    s = await st();
+    assert(s.text === 'three four\nfive six\n', `:w changed the text: ${JSON.stringify(s)}`);
+    // Ctrl+Z, the page's, still undoes
+    await vk('x');
+    await key('z', { ctrl: true });
+    s = await st();
+    assert(s.text === 'three four\nfive six\n' && s.s === s.e - 1, `Ctrl+Z: ${JSON.stringify(s)}`);
+    // off: the textarea as it was, typing types
+    await evaluate(`document.getElementById('vim').click()`);
+    s = await st();
+    assert(!s.ro && await evaluate(`!document.getElementById('src').dataset.vim && document.getElementById('vimBar').hidden`), `off, still vim's: ${JSON.stringify(s)}`);
+    await evaluate(`(() => { const t = document.getElementById('src'); t.focus(); t.setSelectionRange(0, 0); })()`);
+    await vk('dd');
+    s = await st();
+    assert(s.text === 'ddthree four\nfive six\n', `off, typing: ${JSON.stringify(s)}`);
+    assert(JSON.parse(await evaluate(`localStorage.getItem('meditor:prefs')`)).vim === false, 'off is not stored');
   }, ['scratchpad']);
 
   // 3d' --------------------------------------------------------------
@@ -1704,13 +1800,13 @@ async function main() {
       return {
         name, over: h.scrollWidth - h.clientWidth, out,
         more: shown('srcMore'), share: shown('share'),
-        hidden: ['findOpen', 'historyBtn', 'highlight', 'substitute', 'lineNumbers'].filter((id) => !shown(id) && !document.getElementById(id).closest('label')?.offsetParent).length,
+        hidden: ['findOpen', 'historyBtn', 'highlight', 'substitute', 'lineNumbers', 'vim'].filter((id) => !shown(id) && !document.getElementById(id).closest('label')?.offsetParent).length,
       };
     })()`);
     log(`    the document's name: ${Math.round(head.name)} px wide at 360 px`);
     assert(head.name >= 120, `the document's name has ${head.name} px`);
     assert(head.over <= 0 && !head.out, `the source's header overflows: ${JSON.stringify(head)}`);
-    assert(head.more && head.share && head.hidden === 5, `the source's header on a phone: ${JSON.stringify(head)}`);
+    assert(head.more && head.share && head.hidden === 6, `the source's header on a phone: ${JSON.stringify(head)}`);
     // by keyboard: Enter opens it on its first item; the settings ticked as they are
     await evaluate(`document.getElementById('srcMore').focus()`);
     await key('Enter');
@@ -1721,10 +1817,13 @@ async function main() {
     })()`);
     let m = await menu();
     assert(m.open && m.expanded === 'true' && m.focus === 'find and replace', `the menu, opened by Enter: ${JSON.stringify(m)}`);
-    assert(m.items.join() === 'menuitem:find and replace,menuitem:draft history,menuitemcheckbox:colours=true,menuitemcheckbox:autocorrect=true,menuitemcheckbox:line numbers=true', `its items: ${m.items.join()}`);
+    assert(m.items.join() === 'menuitem:find and replace,menuitem:draft history,menuitemcheckbox:colours=true,menuitemcheckbox:autocorrect=true,menuitemcheckbox:line numbers=true,menuitemcheckbox:vim keys=false', `its items: ${m.items.join()}`);
     await key('End');
     m = await menu();
-    assert(m.focus === 'line numbers', `End goes to ${m.focus}`);
+    assert(m.focus === 'vim keys', `End goes to ${m.focus}`);
+    await key('ArrowUp');
+    m = await menu();
+    assert(m.focus === 'line numbers', `ArrowUp from the last goes to ${m.focus}`);
     // line numbers off through it: the gutter goes, the pref is kept, the menu stays, unticked
     await key('Enter');
     const after = await evaluate(`(() => ({

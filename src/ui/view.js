@@ -70,6 +70,7 @@ export function savePrefs() {
     highlight: hl.on,
     substitute: subst.on,
     lineNumbers: gutter.on,
+    vim: state.vim,
     overlays: steps.on ? 'step' : 'all',
     mdOnly: state.mdOnly,
     theme,

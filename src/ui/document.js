@@ -178,7 +178,12 @@ export const draftKey = (loc) => `${K.draft}${loc.owner}/${loc.name}@${loc.ref}:
 
 export const src = () => active.ta;
 
-export const sel = () => ({ text: src().value, start: src().selectionStart, end: src().selectionEnd });
+export const sel = () => {
+  const ta = src();
+  // (vim's normal mode selects the character under its cursor: the toolbar's commands act at the cursor)
+  const end = ta.dataset.vim === 'normal' ? ta.selectionStart : ta.selectionEnd;
+  return { text: ta.value, start: ta.selectionStart, end };
+};
 
 /** A repository's file has changes not committed (the one in front, or `d`). */
 export const isDirty = (d = active) => !!d.loc && !!d.ta && (d.doc.isNew || d.ta.value !== d.doc.base);
