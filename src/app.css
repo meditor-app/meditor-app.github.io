@@ -191,7 +191,8 @@ a { color: var(--link); }
 .toolbar button { white-space: nowrap; }
 #quickOpen .ico, #download .ico { width: 13px; height: 13px; flex: none; }
 
-/* the menu a toolbar button opens (ui.js, "menus"): the table button in a table, download */
+/* the menu a toolbar button opens (src/ui/menus.js): the table button in a table, download, share,
+   a panel's settings */
 .menu {
   position: fixed; z-index: 30; display: flex; flex-direction: column; gap: 1px; min-width: 170px; max-width: calc(100vw - 16px);
   padding: 4px; background: var(--plate); border: 1px solid var(--rule); border-radius: 8px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
@@ -202,6 +203,10 @@ a { color: var(--link); }
 /* a setting in it: ✓ while on, in a column of its own that the other items line up with */
 .menu.checks button::before { content: ""; flex: none; width: 1.3em; }
 .menu.checks button[aria-checked="true"]::before { content: "✓"; color: var(--accent); }
+/* an item with a hint: its label over a line, in small print, that says what it does */
+.menu .mtext { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; text-align: left; }
+.menu .mhint { font-size: 11.5px; line-height: 1.3; color: var(--ink-faint); white-space: normal; max-width: 26em; }
+.menu button:has(.mhint) { padding-top: 4px; padding-bottom: 4px; }
 .menu .menunote { margin: 2px 0 0; padding: 6px 8px 4px; max-width: 280px; border-top: 1px solid var(--rule-soft); font-size: 12px; line-height: 1.4; color: var(--ink-soft); }
 #download .ico { display: none; }
 /* a Markdown file's download opens a menu (also: web page, print) */
@@ -383,10 +388,10 @@ body.resizing { user-select: none; -webkit-user-select: none; cursor: col-resize
 a.minor { color: var(--ink-soft); }
 a.minor:hover { color: var(--accent); }
 .toggle { cursor: pointer; }
-/* (the source's header has four settings beside the document's name: room for its name) */
+/* the panels' settings: their checkboxes never shown, a menu of them under each gear
+   (src/ui/srcmenu.js); room for the document's name */
 .editorpane .panehead { gap: 6px; }
-.panehead .toggle { gap: 3px; }
-.panehead .toggle input[type="checkbox"] { margin: 0; }
+.panehead .toggle { display: none; }
 
 .banner {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
@@ -549,14 +554,14 @@ a.minor:hover { color: var(--accent); }
 .findcount.bad { color: var(--bad); }
 .panehead button.flat { border: none; background: none; min-height: 22px; padding: 0 4px; }
 .panehead button.flat:hover { color: var(--accent); }
-#historyBtn .ico { width: 14px; height: 14px; display: block; }
+#historyBtn .ico, #srcSettings .ico, #viewSettings .ico { width: 14px; height: 14px; display: block; }
 #srcMore { display: none; } /* (a phone's: below) */
 #srcMore .ico { width: 14px; height: 14px; display: block; }
-#share { gap: 4px; }
-#share .ico { width: 13px; height: 13px; display: block; flex: none; }
-/* its label only where the pane has room for it beside the file's name */
-#share .sharelbl { display: none; }
-@media (min-width: 1400px) { #share .sharelbl { display: inline; } }
+#share, #findOpen { gap: 4px; }
+#share .ico, #findOpen .ico { width: 13px; height: 13px; display: block; flex: none; }
+/* their labels only where the pane has room for them beside the file's name */
+#share .sharelbl, #findOpen .findlbl { display: none; }
+@media (min-width: 1400px) { #share .sharelbl, #findOpen .findlbl { display: inline; } }
 
 /* Its size is the panel's, never its content's: so the browser lays out again only the block
    that changed in a long page (src/ui/preview.js replaces only those), not the whole page.
@@ -2105,7 +2110,7 @@ a.minor:hover { color: var(--accent); }
   .tabadd { margin: 0; }
   .seg button[data-view="split"] { display: none; }
   .ghlink { display: none; } /* meditor's own source: room for the account instead */
-  .previewpane .panehead .toggle { display: none; } /* sync scroll: one panel has nothing to keep in step */
+  #viewSettings { display: none; } /* sync scroll: one panel has nothing to keep in step */
   .choice label { display: grid; grid-template-columns: auto minmax(0, 1fr); }
   .choice input[type="text"] { grid-column: 2; }
   .wordmark { font-size: 20px; }
@@ -2117,8 +2122,7 @@ a.minor:hover { color: var(--accent); }
   #share { min-width: 32px; justify-content: center; } /* (share: a finger's target) */
   /* the source's header: find, history and its settings in a menu (#srcMore), so that
      the document's name has room */
-  .editorpane .panehead { gap: 6px; }
-  .editorpane .panehead .toggle, #findOpen, #historyBtn { display: none; }
+  #findOpen, #historyBtn, #srcSettings { display: none; }
   #srcMore { display: inline-flex; min-width: 32px; justify-content: center; }
 }
 @media (max-width: 400px) {

@@ -4,17 +4,19 @@ import { $, el } from './context.js';
 
 // ---------------------------------------------------------------- menus
 //
-// A small menu under a toolbar button (the table button in a table, download, share, the
-// source's settings on a phone): its items are buttons. Arrows move between them, Esc or a
+// A small menu under a toolbar button (the table button in a table, download, share, a
+// panel's settings under its gear, the source's ⋯ on a phone): its items are buttons. Arrows move between them, Esc or a
 // click elsewhere closes it. A checkable one (a setting) is ticked or not, and stays open
 // when picked, its tick following the setting.
 
 export let menuFor = null;
+let hints = 0;
 
 /**
  * Opens the menu of `items` ({label, title, disabled, run}; {label, title, checked, run}: a
  * setting, `checked` a function that says whether it is on; {separator: true}; or {note}: a
- * line of text) under `button`, or closes it if open.
+ * line of text) under `button`, or closes it if open. An item's `hint` is a line under its
+ * label, in small print.
  */
 export function openMenu(button, items, viaKeyboard = false) {
   const m = $('menu');
@@ -34,8 +36,17 @@ export function openMenu(button, items, viaKeyboard = false) {
       hr.setAttribute('role', 'separator');
       return hr;
     }
-    const b = el('button', '', it.label);
+    const b = el('button', '', it.hint ? '' : it.label);
     b.type = 'button';
+    if (it.hint) { // the label over a line that says what it does: named by the label alone
+      const hint = el('span', 'mhint', it.hint);
+      hint.id = `menuhint${++hints}`;
+      const text = el('span', 'mtext');
+      text.append(el('span', 'mlabel', it.label), hint);
+      b.append(text);
+      b.setAttribute('aria-label', it.label);
+      b.setAttribute('aria-describedby', hint.id);
+    }
     if (it.title) b.title = it.title;
     b.disabled = !!it.disabled;
     b.addEventListener('mousedown', (e) => e.preventDefault()); // keep the editor's selection
