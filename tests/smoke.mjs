@@ -722,6 +722,55 @@ async function main() {
     assert(pasted === want, `pasting the copy gave ${JSON.stringify(pasted)}`);
   }, ['scratchpad']);
 
+  // 3a'' -------------------------------------------------------------
+  await check('numbered maths: an equation\u2019s number is never over the formula, however wide its rows (1280 and 360 px)', async () => {
+    const wide = String.raw`P ::= {}& PP ~\mid~ U_k[qp_1, \ldots, qp_k] ~\mid~ \texttt{for}~i~\texttt{from}~c_1~\texttt{to}~c_2~\texttt{by}~c_3~\texttt{do}~B_{p,c_1,c_2} ~\mid~ \mathit{skip}`;
+    const doc = `---\ndocumentclass: article\n---\n\n@align\n${wide} \\\\\nB_{p,c_1,c_2} ::= {}& B_{p,c_1,c_2} B_{p,c_1,c_2} ~\\mid~ \\mathit{skip}\n@end align\n\n@align\nf(x) &= (x + 1)^2 \\\\\n&= x^2 + 2x + 1\n@end align\n\n@equation\n${wide.replace('{}&', '')}\n@end equation\n\n@equation\nE = mc^2\n@end equation\n`;
+    await typeInEditor(doc, { replace: true });
+    await waitFor('the numbered displays', `document.querySelectorAll('#preview .jb-numbered-rows').length === 2 && document.querySelectorAll('#preview .jb-numbered').length === 2`);
+    await evaluate(`document.fonts.load('16px "Latin Modern Math"')`);
+    // each number's box against each of its display's formula's boxes (a row's cells, or the
+    // formula of an @equation); a number may be scrolled out of sight, never under the formula
+    const measure = (at) => evaluate(`(() => {
+      const out = [];
+      const hit = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+      const ds = [...document.querySelectorAll('#preview .jb-numbered-rows, #preview .jb-numbered')];
+      for (const [k, d] of ds.entries()) {
+        const rows = d.matches('.jb-numbered-rows');
+        const nums = [...d.querySelectorAll(rows ? '.tex-eqno > mtext' : '.jb-eqno')].map((e) => e.getBoundingClientRect());
+        const parts = [...d.querySelectorAll(rows ? 'mtd:not(.tex-eqpad) > *' : 'math > semantics > :not(annotation)')].map((e) => e.getBoundingClientRect());
+        if (!nums.length || !nums.every((n) => n.width > 0) || !parts.length) out.push('display ' + k + ': no number or no formula');
+        for (const n of nums) for (const p of parts) if (hit(n, p)) out.push('display ' + k + ': the number at ' + Math.round(n.left) + '..' + Math.round(n.right) + ' over the formula at ' + Math.round(p.left) + '..' + Math.round(p.right));
+        // one that fits: its number at the right margin
+        if (d.scrollWidth <= d.clientWidth) {
+          const r = d.getBoundingClientRect();
+          for (const n of nums) if (Math.abs(n.right - r.right) > 2) out.push('display ' + k + ': the number at ' + Math.round(n.right) + ', not the margin ' + Math.round(r.right));
+        }
+      }
+      return { out, scrolls: ds.map((d) => d.scrollWidth > d.clientWidth) };
+    })()`).then((r) => {
+      assert(!r.out.length, `at ${at}: ${r.out.join('; ')}`);
+      return r;
+    });
+    const desk = await measure('1280 px');
+    assert(!desk.scrolls[1] && !desk.scrolls[3], `at 1280 px, a narrow display scrolls: ${desk.scrolls}`);
+    log(`    at 1280 px, the displays that scroll: ${desk.scrolls}`);
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 740, deviceScaleFactor: 2, mobile: true });
+    try {
+      await waitFor('phone width', `matchMedia('(max-width: 640px)').matches`);
+      await evaluate(`document.querySelector('button[data-view="preview"]').click()`);
+      await waitFor('the preview at phone width', `document.getElementById('preview').getBoundingClientRect().width > 200`);
+      await settle();
+      const phone = await measure('360 px');
+      assert(phone.scrolls[0] && !phone.scrolls[3], `at 360 px, which displays scroll: ${phone.scrolls}`);
+      log(`    at 360 px, the displays that scroll: ${phone.scrolls}`);
+    } finally {
+      await evaluate(`document.querySelector('button[data-view="edit"]').click()`);
+      await cdp.send('Emulation.clearDeviceMetricsOverride');
+    }
+    await waitFor('desktop width', `!matchMedia('(max-width: 900px)').matches`);
+  }, ['scratchpad']);
+
   // 3b ---------------------------------------------------------------
   await check('paste: a URL over selected words makes a link, formatted text becomes Markdown; Ctrl+Z undoes', async () => {
     await typeInEditor('Read the guide.\n', { replace: true });

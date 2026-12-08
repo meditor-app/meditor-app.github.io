@@ -1429,15 +1429,24 @@ a.minor:hover { color: var(--accent); }
 .markdown-body .jb-cite { color: var(--link); }
 /* maths: MathML (the TeX in the tooltip), styled with the Markdown's, below */
 .markdown-body .jb-math-display { margin: 0.3em 0 0.5em; }
-/* an equation's number, at the right margin as LaTeX sets it */
-.markdown-body .jb-math-display.jb-numbered { position: relative; padding-left: 3em; padding-right: 3em; }
-.markdown-body .jb-eqno { position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
-/* numbered a row (align, gather …: texmath.js's rowTags): the table across the line, a column
-   either side of the formula as wide as the other, the number at the right of its row, centred
-   on it, as amsmath sets it */
-.markdown-body .jb-math-display.jb-numbered-rows { position: relative; padding-left: 3em; padding-right: 3em; }
-.markdown-body mtable.tex-numbered > mtr > mtd.tex-eqpad { padding: 0; }
-.markdown-body mtable.tex-numbered > mtr > mtd.tex-eqno { position: absolute; right: 0; white-space: nowrap; }
+/* an equation's number, at the right margin as LaTeX sets it: a grid, the formula centred in the
+   line, the number in a column of its own, so never over the formula. A formula too wide to be
+   centred clear of the number moves left (as amsmath moves it); one wider than the line
+   scrolls, the number with it */
+.markdown-body .jb-math-display.jb-numbered { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; }
+.markdown-body .jb-numbered > math { grid-column: 2; }
+.markdown-body .jb-eqno { grid-column: 3; justify-self: end; padding-left: 1em; white-space: nowrap; }
+/* numbered a row (align, gather …: texmath.js's rowTags): the table across the line (100cqw,
+   not 100%: WebKit finds no width for a percentage inside <math>), a column either side of the
+   formula, half the rest each, the number at the right of its row, centred on it, as amsmath
+   sets it. The number's is a column (not positioned over the line), so it is never over the
+   formula: too wide, the formula moves left, then the display scrolls, the numbers with it */
+.markdown-body .jb-math-display.jb-numbered-rows { container-type: inline-size; }
+.markdown-body mtable.tex-numbered { width: 100cqw; }
+.markdown-body mtable.tex-numbered > mtr > mtd.tex-eqpad { width: 50%; padding: 0; }
+.markdown-body mtable.tex-numbered > mtr > mtd.tex-eqpad + mtd { padding-left: 0; }
+.markdown-body mtable.tex-numbered > mtr > mtd:has(+ mtd.tex-eqno) { padding-right: 0; }
+.markdown-body mtable.tex-numbered > mtr > mtd.tex-eqno { padding: 0 0 0 1em; white-space: nowrap; text-align: right; text-align: -webkit-right; }
 .markdown-body mtd.tex-eqno > mtext { font-family: var(--sans); }
 .markdown-body .jb-frame mtd.tex-eqno > mtext { font-family: var(--jb-sans); }
 /* footnotes: at the foot of the slide (or the end of the document) */
