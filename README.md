@@ -113,8 +113,34 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   - *line numbers* in the panel's header: each line of the source
     numbered where it begins, however it wraps, the caret's line (the status bar's *Ln*)
     picked out; a click on a number selects its line, a drag the lines it passes over
+  - *vim* in the panel's header: Vim's keys in the source (off unless ticked; with a
+    keyboard). The source starts in normal mode, with a block cursor; `i`, `a`, `o`… type as
+    usual (link completion, autocorrect and input methods too) until `Esc` or `Ctrl+[`. The
+    line under the source shows the mode, the keys of a command being typed, and is the
+    command line for `:`, `/` and `?`. A command and what it typed are one undo step (`u`,
+    `Ctrl+R`, and `Ctrl+Z` as ever). meditor's own shortcuts (`Ctrl+S`, `Ctrl+P`, `Ctrl+F`,
+    `Ctrl+Z`, `Ctrl+C`…, and `⌘` ones) keep working; vim takes `Ctrl+R`, `Ctrl+D`, `Ctrl+U`
+    and `Ctrl+[`. A drag of the mouse selects in visual mode. What it has:
+    - modes: insert (`i a I A o O gi`), visual (`v`, `V`, `gv`, `o`), replace (`r`, `R`)
+    - motions, with counts: `h j k l w W b B e E ge gE 0 ^ $ g_ _ + - | gg G {n}G f F t T ; ,
+      % {n}% { } H M L`, `/ ? n N * #`, `Ctrl+D` `Ctrl+U`, `zz zt zb`
+    - operators, with motions, counts and text objects: `d c y > < g~ gu gU`, and `dd cc yy >>
+      << D C Y x X s S J gJ ~ p P gp gP .`; objects `iw aw iW aW i" a" i' a'`, ``i` a` ``,
+      `i( a( ib ab i[ a[ i{ a{ iB aB i< a< ip ap`; in visual mode also `u U ~ r J p`
+    - registers: `"a`–`"z` (`"A`–`"Z` append), `"0` (the last yank), `"1`–`"9` (deletes of
+      lines), `"-`, `"_`, and `"+` / `"*`, the system clipboard
+    - ex commands: `:w` (what `Ctrl+S` does), `:q` (closes the tab; its draft stays), `:wq`,
+      `:x`, `:{n}`, `:[range]s/pattern/replacement/[gin]` (ranges `%`, `n,m`, `.`, `$`,
+      `'<,'>`; `&`, `\1`, `\r`, `\u`, `\U`… in the replacement), `:&&`, `:[range]d`, `:y`,
+      `:>`, `:<`, `:j`, `:noh`, `:reg`, `:set nu` / `nonu` (the line numbers), `ic`, `scs`
+    - search patterns are JavaScript regular expressions (as in the find bar), with Vim's
+      `\<`, `\>`, `\c` and `\C`
+    - not there: visual block mode (`Ctrl+V`), macros (`q`, `@`), marks (`m`, `` ` ``,
+      `'`), the jump list (`Ctrl+O`, `Ctrl+I`), `gj`/`gk` by screen rows (they move by lines),
+      `it`/`at`, `Ctrl+A`/`Ctrl+X`, insert mode's own keys (`Ctrl+W`, `Ctrl+R`…), `:s`'s `c`
+      flag, search highlighting, `.vimrc` and mappings
   - on a phone, the panel's header keeps the document's name, *share* and a *⋯* menu, which
-    holds *find and replace*, *draft history* and the three settings above, ticked while on
+    holds *find and replace*, *draft history* and the settings above, ticked while on
   - *step overlays* in the rendered panel's header, for a jimbeamer deck: on, a frame's
     slides one at a time, as in the PDF; off (the default), all at once, marked where they are
   - *source / both / rendered* choose the panels; *files* hides the file list; drag the gaps
@@ -518,6 +544,7 @@ same files are what GitHub Pages serves.
 | `src/ui/context.js` | what the page's modules share: the state, local storage, the drafts, the status bar, toasts |
 | `src/tabs.js`, `src/ui/tabs.js` | tabs: the open documents as a list (what is kept of it, the keys that switch tabs); the tab strip, switching (what each tab keeps), closing, keeping them over a reload |
 | `src/undo.js` | undo and redo, a history per open document (the browser's is one for the whole page) |
+| `src/vim.js`, `src/ui/vim.js` | Vim's keys (the *vim* setting): the modes, motions, operators, registers and ex commands as a machine over the text and cursor; the keys of the source taken to it, its edits applied, its mode line and command line |
 | `src/ui/document.js` | the open documents and the one in front: which file each is, its textarea, what it was opened as, its kind, name and draft key |
 | `src/ui/navigation.js` | the address: opening a repository's file or the scratchpad, showing it, the banner |
 | `src/ui/account.js` | signing in to GitHub and out |
