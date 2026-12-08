@@ -65,7 +65,7 @@ export class UndoHistory {
   }
 
   #merge(last, s) {
-    if (!s.kind || s.kind !== last.kind || s.t - last.t > this.pause) return false;
+    if (!s.kind || last.sealed || s.kind !== last.kind || s.t - last.t > this.pause) return false;
     let merged = null;
     if (s.kind === 'insertText' && !s.del && !last.del && s.at === last.at + last.ins.length) {
       // a new word starts a new step: undo goes back a word at a time
@@ -83,10 +83,34 @@ export class UndoHistory {
     return true;
   }
 
+  /**
+   * A point in the history that squash() joins the steps after into one (a vim command and
+   * the typing of the insert mode it began: one step, as in Vim).
+   */
+  mark() {
+    // (what is typed next must not join the step before)
+    const last = this.done.at(-1);
+    if (last) last.sealed = true;
+    return { n: this.done.length, step: this.done.at(-1) ?? null, text: this.text, history: this.done, trimmed: this.trimmed };
+  }
+
+  /** The steps since mark `m` become one, if the history still goes through it (no undo past it, no reset, nothing trimmed). */
+  squash(m) {
+    if (!m || m.history !== this.done || m.trimmed !== this.trimmed || this.done.length - m.n < 2) return;
+    if ((this.done[m.n - 1] ?? null) !== m.step) return;
+    const steps = this.done.splice(m.n);
+    for (const s of steps) this.size -= s.del.length + s.ins.length;
+    const step = { ...diffSpan(m.text, this.text), kind: '', t: this.now() };
+    if (!step.del && !step.ins) return;
+    this.done.push(step);
+    this.size += step.del.length + step.ins.length;
+  }
+
   #trim() {
     while (this.done.length > 1 && (this.done.length > this.limit || this.size > this.chars)) {
       const s = this.done.shift();
       this.size -= s.del.length + s.ins.length;
+      this.trimmed = (this.trimmed || 0) + 1;
     }
   }
 
