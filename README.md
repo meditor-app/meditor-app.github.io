@@ -51,7 +51,8 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   started again begins with the last window's. A file whose draft another window changes
   meanwhile offers that window's text when its tab is next shown. On a phone the tabs are a
   list of the open documents above the panel, with × beside it.
-- **Edit** on the left, read on the right. The two panels scroll together (*sync scroll*);
+- **Edit** on the left, read on the right. The two panels scroll together (*sync scroll*, in
+  the rendered panel's settings);
   links between documents of the repository open in the editor, and images from the
   repository show, private ones included. Tick a task box in the rendered page and the
   `[ ]` in the source ticks with it. Double-click a word in the rendered page and the cursor
@@ -99,21 +100,24 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
     the cursor goes to it, and both panels scroll there. `↑` / `↓` choose, `Esc` closes.
     Files that are not text are left out; with no repository open, the recent files are
     listed.
-  - `Ctrl+F` finds in the source, `Ctrl+H` also replaces: `Enter` / `Shift+Enter` (or `F3`)
+  - `Ctrl+F` (or *find*, the magnifier in the source panel's header) finds in the source,
+    `Ctrl+H` also replaces: `Enter` / `Shift+Enter` (or `F3`)
     for the next / previous match, toggles for matching case, whole words and regular
     expressions (`Alt+C`, `Alt+W`, `Alt+R`; the replacement may use `$1`); *replace all*
     is undone by one `Ctrl+Z`. On macOS: `⌘F` finds, `⌥⌘F` replaces, `⌃⌥C`, `⌃⌥W`, `⌃⌥R`
     toggle the options (`Ctrl+H` stays delete-backward)
+  - the source panel's settings are in the menu under the gear (⚙) in its header, each with a
+    line that says what it does, ticked while on, and remembered:
   - the Markdown in the source is lightly coloured, and the code in fenced blocks in its
-    language (` ```js `); *colours* in the panel's header turns it off
-  - *autocorrect* in the panel's header, unticked, keeps what you type as typed: no smart
+    language (` ```js `); *colours* turns it off
+  - *autocorrect*, unticked, keeps what you type as typed: no smart
     quotes or dashes, no text replacements (macOS's "omw" → "On my way!"), no
     autocorrection, which would corrupt Markdown and LaTeX. Spelling is still underlined,
     and a suggestion picked from the context menu still goes in
-  - *line numbers* in the panel's header: each line of the source
+  - *line numbers*: each line of the source
     numbered where it begins, however it wraps, the caret's line (the status bar's *Ln*)
     picked out; a click on a number selects its line, a drag the lines it passes over
-  - *vim* in the panel's header: Vim's keys in the source (off unless ticked; with a
+  - *vim keys*: Vim's keys in the source (off unless ticked; with a
     keyboard). The source starts in normal mode, with a block cursor; `i`, `a`, `o`… type as
     usual (link completion, autocorrect and input methods too) until `Esc` or `Ctrl+[`. The
     line under the source shows the mode, the keys of a command being typed, and is the
@@ -139,10 +143,13 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
       `'`), the jump list (`Ctrl+O`, `Ctrl+I`), `gj`/`gk` by screen rows (they move by lines),
       `it`/`at`, `Ctrl+A`/`Ctrl+X`, insert mode's own keys (`Ctrl+W`, `Ctrl+R`…), `:s`'s `c`
       flag, search highlighting, `.vimrc` and mappings
-  - on a phone, the panel's header keeps the document's name, *share* and a *⋯* menu, which
-    holds *find and replace*, *draft history* and the settings above, ticked while on
-  - *step overlays* in the rendered panel's header, for a jimbeamer deck: on, a frame's
-    slides one at a time, as in the PDF; off (the default), all at once, marked where they are
+  - on a desktop narrower than 1400 px, *share* and *find* are their icons alone (their names
+    in a tooltip), so that a long document name has room; on a phone, the panel's header keeps
+    the document's name, *share* and a *⋯* menu, which holds *find and replace*, *draft
+    history* and the settings above
+  - the rendered panel's gear holds *sync scroll* and, for a jimbeamer deck, *step overlays*:
+    on, a frame's slides one at a time, as in the PDF; off (the default), all at once, marked
+    where they are (on a phone, which shows one panel at a time, neither)
   - *source / both / rendered* choose the panels; *files* hides the file list; drag the gaps
     between panels to resize them (double-click to reset)
 - **Rendering**: *meditor (live)* renders as you type, GitHub-flavoured: tables, task lists,
@@ -176,7 +183,7 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   the line, wrapping, when a row is wider than 72 characters), and the common LaTeX macros and
   environments (tables, lists, `align`). Overlays are shown all at once by default: `\pausex`
   and overlays (`@only<2->`) are marked where they are, not played. *step overlays*
-  in the rendered panel's header (shown for a deck, and remembered) plays them as the PDF does,
+  in the rendered panel's settings (there for a deck, and remembered) plays them as the PDF does,
   a frame's slides one at a time: `\pause`, `\only` (no room taken when hidden), `\uncover`,
   `\onslide`, `\visible`, `\invisible`, `\alt`, `\temporal`, `\alert<2>` and `\textbf<2>`,
   `\item<2->` and `[<+->]`, `@only` / `@uncover` / `@block<2>` …, with beamer's specifications
@@ -569,7 +576,7 @@ same files are what GitHub Pages serves.
 | `src/ui/fileops.js` | renaming, moving, deleting files, and new ones |
 | `src/ui/download.js` | download, and export as a web page or print |
 | `src/ui/share.js` | the share menu: a link copied, or handed to the share sheet |
-| `src/ui/srcmenu.js` | on a phone, the source header's find, history and settings in a menu |
+| `src/ui/srcmenu.js` | the panels' settings in the menus under their gears; on a phone, the source header's find, history and settings in its ⋯ menu |
 | `src/ui/sharedtext.js` | a text shared with a link, opened in a tab of its own (a local file's tab with no file) |
 | `src/ui/localfiles.js` | files on this computer, opened into the scratchpad (or a tab of their own) and saved back |
 | `src/ui/view.js`, `src/ui/install.js` | the panels, their sizes, the theme; installing as an app |

@@ -1540,6 +1540,88 @@ async function main() {
     assert(await evaluate(`!document.querySelector('#menu .menunote')`), 'a public repository said to be private');
   }, ['repository']);
 
+  // 5' ---------------------------------------------------------------
+  await check('settings: at 1280 px the source\u2019s header has room for a long name; each panel\u2019s settings in its gear\u2019s menu, by keyboard and by mouse, kept', async () => {
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+    try {
+      await waitFor('1280 px, both panels', `innerWidth === 1280 && !!document.querySelector('.previewpane .panehead').offsetParent && !!document.getElementById('docPath').offsetParent`);
+      // a long name, in full beside on GitHub, share, history, find and the gear; nothing sticks out
+      const head = await evaluate(`(() => {
+        const p = document.getElementById('docPath');
+        const was = p.textContent;
+        p.textContent = '\u200edocs/guides/getting-started.md';
+        const r = { name: p.getBoundingClientRect().width, needs: p.scrollWidth };
+        p.textContent = was;
+        const shown = (id) => !!document.getElementById(id).offsetParent;
+        const over = (sel) => { const h = document.querySelector(sel); return h.scrollWidth - h.clientWidth; };
+        return { ...r, over: over('.editorpane .panehead'), overR: over('.previewpane .panehead'),
+          shown: ['viewOnGh', 'share', 'historyBtn', 'findOpen', 'srcSettings', 'renderer', 'viewSettings'].filter(shown).length,
+          boxes: ['highlight', 'substitute', 'lineNumbers', 'vim', 'syncScroll', 'srcMore'].filter((id) => shown(id) || document.getElementById(id).closest('label')?.offsetParent).join() };
+      })()`);
+      log(`    the document's name at 1280 px: ${Math.round(head.name)} px of the ${head.needs} it needs`);
+      assert(head.name >= head.needs - 1, `a long name cut short at 1280 px: ${JSON.stringify(head)}`);
+      assert(head.over <= 0 && head.overR <= 0, `a header overflows at 1280 px: ${JSON.stringify(head)}`);
+      assert(head.shown === 7 && !head.boxes, `the headers at 1280 px: ${JSON.stringify(head)}`);
+      const menu = () => evaluate(`(() => {
+        const m = document.getElementById('menu');
+        const name = (b) => b.getAttribute('aria-label') || b.textContent;
+        return { open: !m.hidden, focus: document.activeElement.closest('#menu') ? name(document.activeElement) : document.activeElement.id,
+          expanded: document.getElementById('srcSettings').getAttribute('aria-expanded'),
+          hints: [...m.querySelectorAll('button')].filter((b) => document.getElementById(b.getAttribute('aria-describedby'))?.textContent).length,
+          items: [...m.querySelectorAll('button')].map((b) => b.getAttribute('role') + ':' + name(b) + '=' + b.getAttribute('aria-checked')) };
+      })()`);
+      const prefs = () => evaluate(`JSON.parse(localStorage.getItem('meditor:prefs'))`);
+      // by keyboard: Enter on the gear opens it on its first item, each setting ticked as it is
+      await evaluate(`document.getElementById('srcSettings').focus()`);
+      await key('Enter');
+      let m = await menu();
+      assert(m.open && m.expanded === 'true' && m.focus === 'colours', `the source's settings, opened by Enter: ${JSON.stringify(m)}`);
+      assert(m.items.join() === 'menuitemcheckbox:colours=true,menuitemcheckbox:autocorrect=true,menuitemcheckbox:line numbers=true,menuitemcheckbox:vim keys=false', `its items: ${m.items.join()}`);
+      assert(m.hints === 4, `each setting with its hint: ${m.hints}`);
+      await key('End');
+      await key('ArrowUp');
+      m = await menu();
+      assert(m.focus === 'line numbers', `End, ArrowUp: ${m.focus}`);
+      // line numbers off: the gutter goes, the pref is kept, the menu stays open, unticked
+      await key('Enter');
+      const off = await evaluate(`(() => ({ gutter: getComputedStyle(document.querySelector('#srcWrap .lngutter')).display, box: document.getElementById('lineNumbers').checked }))()`);
+      assert(off.gutter === 'none' && !off.box && (await prefs()).lineNumbers === false, `line numbers off from the gear's menu: ${JSON.stringify(off)}`);
+      m = await menu();
+      assert(m.open && m.items[2] === 'menuitemcheckbox:line numbers=false', `after it, the menu: ${JSON.stringify(m)}`);
+      await key('Enter');
+      assert((await prefs()).lineNumbers === true && await evaluate(`document.getElementById('lineNumbers').checked`), 'line numbers not back on');
+      await key('Escape');
+      m = await menu();
+      assert(!m.open && m.expanded === 'false' && m.focus === 'srcSettings', `Esc: ${JSON.stringify(m)}`);
+      // by mouse: autocorrect off and on, a click outside closes it
+      const clickOn = async (sel, label) => {
+        const b = await evaluate(`(() => { const e = ${label ? `[...document.querySelectorAll('${sel}')].find((x) => x.getAttribute('aria-label') === '${label}')` : `document.querySelector('${sel}')`}.getBoundingClientRect(); return { x: e.left + e.width / 2, y: e.top + e.height / 2 }; })()`);
+        for (const type of ['mousePressed', 'mouseReleased']) await cdp.send('Input.dispatchMouseEvent', { type, x: b.x, y: b.y, button: 'left', clickCount: 1 });
+      };
+      await clickOn('#srcSettings');
+      await waitFor('the gear\u2019s menu, by a click', `!document.getElementById('menu').hidden`);
+      await clickOn('#menu button', 'autocorrect');
+      await waitFor('autocorrect off from the menu', `!document.getElementById('substitute').checked && JSON.parse(localStorage.getItem('meditor:prefs')).substitute === false`);
+      await clickOn('#menu button', 'autocorrect');
+      await waitFor('autocorrect on again', `document.getElementById('substitute').checked && JSON.parse(localStorage.getItem('meditor:prefs')).substitute === true`);
+      await clickOn('.previewscroll');
+      await waitFor('the menu closed by a click outside', `document.getElementById('menu').hidden`);
+      // the rendered panel's: sync scroll (step overlays only for a deck)
+      await clickOn('#viewSettings');
+      await waitFor('the rendered panel\u2019s settings', `!document.getElementById('menu').hidden`);
+      m = await menu();
+      assert(m.items.join() === 'menuitemcheckbox:sync scroll=true', `the rendered panel's settings: ${m.items.join()}`);
+      await clickOn('#menu button', 'sync scroll');
+      await waitFor('sync scroll off', `!document.getElementById('syncScroll').checked && JSON.parse(localStorage.getItem('meditor:prefs')).sync === false`);
+      await clickOn('#menu button', 'sync scroll');
+      await waitFor('sync scroll on again', `document.getElementById('syncScroll').checked && JSON.parse(localStorage.getItem('meditor:prefs')).sync === true`);
+      await key('Escape');
+      assert(await evaluate(`document.getElementById('menu').hidden`), 'Esc left the menu open');
+    } finally {
+      await cdp.send('Emulation.clearDeviceMetricsOverride');
+    }
+  }, ['repository']);
+
   // 5a' --------------------------------------------------------------
   await check('tabs: two files edited, each keeps its caret and undo; restored after a reload; closing keeps a draft', async () => {
     const src = `document.getElementById('src')`;
@@ -1862,20 +1944,21 @@ async function main() {
       return {
         name, over: h.scrollWidth - h.clientWidth, out,
         more: shown('srcMore'), share: shown('share'),
-        hidden: ['findOpen', 'historyBtn', 'highlight', 'substitute', 'lineNumbers', 'vim'].filter((id) => !shown(id) && !document.getElementById(id).closest('label')?.offsetParent).length,
+        hidden: ['findOpen', 'historyBtn', 'srcSettings', 'highlight', 'substitute', 'lineNumbers', 'vim'].filter((id) => !shown(id) && !document.getElementById(id).closest('label')?.offsetParent).length,
       };
     })()`);
     log(`    the document's name: ${Math.round(head.name)} px wide at 360 px`);
     assert(head.name >= 120, `the document's name has ${head.name} px`);
     assert(head.over <= 0 && !head.out, `the source's header overflows: ${JSON.stringify(head)}`);
-    assert(head.more && head.share && head.hidden === 6, `the source's header on a phone: ${JSON.stringify(head)}`);
+    assert(head.more && head.share && head.hidden === 7, `the source's header on a phone: ${JSON.stringify(head)}`);
     // by keyboard: Enter opens it on its first item; the settings ticked as they are
     await evaluate(`document.getElementById('srcMore').focus()`);
     await key('Enter');
     const menu = () => evaluate(`(() => {
       const m = document.getElementById('menu');
-      return { open: !m.hidden, focus: document.activeElement.textContent, expanded: document.getElementById('srcMore').getAttribute('aria-expanded'),
-        items: [...m.querySelectorAll('button')].map((b) => b.getAttribute('role') + ':' + b.textContent + (b.hasAttribute('aria-checked') ? '=' + b.getAttribute('aria-checked') : '')) };
+      const name = (b) => b.getAttribute('aria-label') || b.textContent;
+      return { open: !m.hidden, focus: name(document.activeElement), expanded: document.getElementById('srcMore').getAttribute('aria-expanded'),
+        items: [...m.querySelectorAll('button')].map((b) => b.getAttribute('role') + ':' + name(b) + (b.hasAttribute('aria-checked') ? '=' + b.getAttribute('aria-checked') : '')) };
     })()`);
     let m = await menu();
     assert(m.open && m.expanded === 'true' && m.focus === 'find and replace', `the menu, opened by Enter: ${JSON.stringify(m)}`);
@@ -1896,7 +1979,7 @@ async function main() {
     m = await menu();
     assert(m.open && m.items[4] === 'menuitemcheckbox:line numbers=false', `after it, the menu: ${JSON.stringify(m)}`);
     // colours: a tap
-    const tap = await evaluate(`(() => { const b = [...document.querySelectorAll('#menu button')].find((x) => x.textContent === 'colours').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
+    const tap = await evaluate(`(() => { const b = [...document.querySelectorAll('#menu button')].find((x) => x.getAttribute('aria-label') === 'colours').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [tap] });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await waitFor('colours off from the menu', `!document.getElementById('highlight').checked && JSON.parse(localStorage.getItem('meditor:prefs')).highlight === false && document.getElementById('srcHl').hidden`);
@@ -1926,11 +2009,11 @@ async function main() {
     await waitFor('long.md, chosen from the list', `document.getElementById('docPath').textContent.includes('docs/long.md') && document.getElementById('tabSelect').value.includes('long.md')`);
     await cdp.send('Emulation.clearDeviceMetricsOverride');
     await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
-    // wide again: the plain checkboxes, no menu button
+    // wide again: find, history and the gear, no ⋯
     await waitFor('desktop width', `!matchMedia('(max-width: 900px)').matches`);
     const wide = await evaluate(`(() => ({ more: !!document.getElementById('srcMore').offsetParent,
-      boxes: ['highlight', 'substitute', 'lineNumbers', 'findOpen', 'historyBtn'].filter((id) => document.getElementById(id).offsetParent).length }))()`);
-    assert(!wide.more && wide.boxes === 5, `on a desktop, the source's header: ${JSON.stringify(wide)}`);
+      buttons: ['findOpen', 'historyBtn', 'srcSettings'].filter((id) => document.getElementById(id).offsetParent).length }))()`);
+    assert(!wide.more && wide.buttons === 3, `on a desktop, the source's header: ${JSON.stringify(wide)}`);
   });
 
   // 2 ---------------------------------------------------------------- (last: it takes the page over)
