@@ -890,7 +890,7 @@ async function main() {
     const vk = async (seq) => {
       for (const k of seq.match(/<[A-Za-z]+>|./gsu)) {
         const named = { '<Esc>': ['Escape', 27, ''], '<CR>': ['Enter', 13, '\r'], '<BS>': ['Backspace', 8, ''] }[k];
-        const [key, code, text] = named || [k, /[a-z]/i.test(k) ? k.toUpperCase().charCodeAt(0) : k.charCodeAt(0), k];
+        const [key, code, text] = named || [k, /[a-z0-9]/i.test(k) ? k.toUpperCase().charCodeAt(0) : 0, k]; // (a key code for letters and digits only: 37 is ←, not %)
         await cdp.send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key, windowsVirtualKeyCode: code, ...(text ? { text } : {}), modifiers: /^[A-Z:?{}%$^*#"~<>]$/.test(k) ? 8 : 0 });
         await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key, windowsVirtualKeyCode: code });
       }
@@ -916,13 +916,26 @@ async function main() {
     await vk('<Esc>');
     s = await st();
     assert(s.text === 'three four\none TWO\nfive six\n' && s.mode === '' && s.ro && s.s === 17 && s.e === 18, `ciw TWO Esc: ${JSON.stringify(s)}`);
+    // what follows an edit follows vim's: the preview, the draft, the word count
+    const follows = (word, has) => waitFor(`the preview, draft and count ${has ? 'with' : 'without'} ${word}`, `(() => {
+      const p = document.getElementById('preview').textContent.includes(${JSON.stringify(word)});
+      const d = (localStorage.getItem('meditor:scratch') || '').includes(${JSON.stringify(word)});
+      return p === ${has} && d === ${has} && /\\b6 words/.test(document.getElementById('stats').textContent);
+    })()`);
+    await follows('TWO', true);
     await screenshot('vim-normal');
     await vk('u');
     s = await st();
     assert(s.text === 'three four\none two\nfive six\n' && s.s === 15, `u (the change and its typing, one step): ${JSON.stringify(s)}`);
+    await follows('TWO', false);
     await key('r', { ctrl: true });
     s = await st();
     assert(s.text === 'three four\none TWO\nfive six\n' && await evaluate(`!!document.getElementById('vimBar')`), `Ctrl+R (redo, not a reload): ${JSON.stringify(s)}`);
+    await follows('TWO', true);
+    await vk(':%s/six/SIX/<CR>');
+    await follows('SIX', true);
+    await vk('u');
+    await follows('SIX', false);
     await vk('uu');
     s = await st();
     assert(s.text === 'three four\nfive six\n', `u again: ${JSON.stringify(s)}`);
