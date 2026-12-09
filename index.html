@@ -19,6 +19,9 @@
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#14202a">
 <link rel="stylesheet" href="src/app.css">
+<!-- (jimbeamer's slides have a sheet of their own, deck.css, linked before this one when a
+     deck is first rendered: src/ui/preview.js) -->
+<link rel="stylesheet" href="src/print.css" media="print" id="printCss">
 <!-- In <head> so that it is fetched at once (a module script still runs only once the page
      is parsed): ui.js sets the chosen theme the moment it runs, so as a rule before the page is
      first drawn. Only an inline script could promise that, and the policy above forbids it. -->

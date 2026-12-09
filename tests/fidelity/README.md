@@ -2,7 +2,7 @@
 
 The decks here (`*.jimd`, and the image `figure.png` they share) are a reference corpus for
 meditor's preview of jimbeamer slides (`src/jimbeamer.js`, and the deck rules of
-`src/app.css`). `compare.py` builds each one with jimbeamer and LaTeX, renders it with
+`src/deck.css`). `compare.py` builds each one with jimbeamer and LaTeX, renders it with
 meditor's preview, and puts the two side by side, slide by slide, so that a change to either
 side can be checked against the real thing (#82).
 

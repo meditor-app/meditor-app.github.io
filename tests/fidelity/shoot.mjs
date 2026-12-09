@@ -1,6 +1,6 @@
 // meditor's half of the fidelity comparison (compare.py runs it): each deck given, rendered by
-// renderDeck as the preview renders it, in headless Chrome with src/app.css, and every slide
-// screenshot at a fixed width.
+// renderDeck as the preview renders it, in headless Chrome with src/app.css and src/deck.css,
+// and every slide screenshot at a fixed width.
 //
 //   node tests/fidelity/shoot.mjs OUTDIR WIDTH deck.jimd…
 //
@@ -112,7 +112,7 @@ for (const deck of decks) {
   const html = renderDeck(readFileSync(deck, 'utf8'), { resolveImage: (url) => ({ src: url }) });
   pages.set(name, {
     dir: dirname(resolve(deck)),
-    html: `<!doctype html><html data-theme="light"><head><meta charset="utf-8"><link rel="stylesheet" href="/src/app.css">`
+    html: `<!doctype html><html data-theme="light"><head><meta charset="utf-8"><link rel="stylesheet" href="/src/app.css"><link rel="stylesheet" href="/src/deck.css">`
       + `<style>body{margin:0;padding:20px;background:#888}.markdown-body{max-width:none;margin:0;padding:0;width:${WIDTH}px}`
       + `.markdown-body .jb-frame{border:0;border-radius:0;box-shadow:none}</style></head>`
       + `<body><main class="markdown-body">${html}</main></body></html>`,

@@ -5,7 +5,7 @@
 // frame in the middle of the preview while the preview has the focus. A frame starts at its
 // last slide, as the PDF's last page of it is laid out; the slide chosen stays across
 // renders (by the frame's place in the deck). What is read is overlays.js's; what is not
-// shown on a slide only takes classes (app.css), never a style.
+// shown on a slide only takes classes (deck.css), never a style.
 
 import { resolveFrame, overlayClasses, STEP_CLASSES } from '../overlays.js';
 import { $ } from './context.js';

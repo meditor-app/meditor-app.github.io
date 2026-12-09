@@ -171,11 +171,12 @@ export async function renderPreview(now = false) {
     return;
   }
   if (!now && text === out.dataset.rendered && shown?.kind === by && sameContext(shown.ctx)) return;
-  if (by === 'jimbeamer' && !jimbeamerLoaded()) {
-    // (its first deck: jimbeamer.js is loaded first, see renderjob.js)
+  if (by === 'jimbeamer' && (!jimbeamerLoaded() || !deckSheet.loaded)) {
+    // (its first deck: jimbeamer.js is loaded first, see renderjob.js, and its styles, which
+    // must apply before a slide is measured)
     $('renderNote').textContent = 'loading jimbeamer…';
     try {
-      await loadJimbeamer();
+      await Promise.all([loadJimbeamer(), deckStyles()]);
     } catch (e) {
       report(e, 'loading jimbeamer');
       if (seq === renderSeq) {
@@ -199,6 +200,34 @@ export async function renderPreview(now = false) {
     return;
   }
   show(job, res, 'page');
+}
+
+// A deck's styles are a sheet of their own, deck.css (half of all the styles: the page waits for
+// app.css before it is first drawn, so they are not in it). It is linked when a deck is first
+// rendered, before print.css, so that the cascade's order is app.css, deck.css, print.css.
+const deckSheet = { loaded: false, ready: null };
+
+/** Links deck.css (once): resolves once its rules apply, or (reported) it failed to load. */
+function deckStyles() {
+  if (deckSheet.loaded) return Promise.resolve();
+  deckSheet.ready ??= new Promise((ok) => {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = 'src/deck.css';
+    link.addEventListener('load', () => {
+      deckSheet.loaded = true;
+      ok();
+    }, { once: true });
+    link.addEventListener('error', () => {
+      // (the slides unstyled, rather than none: the next render tries again)
+      report(new Error('the deck styles (src/deck.css) did not load'), 'rendering a deck');
+      link.remove();
+      deckSheet.ready = null;
+      ok();
+    }, { once: true });
+    document.head.insertBefore(link, $('printCss'));
+  });
+  return deckSheet.ready;
 }
 
 /** Which page the preview shows: of which document, by which renderer (steps.js keeps its slides by it). */

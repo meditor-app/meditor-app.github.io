@@ -4,6 +4,8 @@ import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 
 const root = new URL('../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, root), 'utf8');
+/** The page's styles, its three sheets in the cascade's order (app.css, deck.css, print.css), as one. */
+const readCss = () => ['src/app.css', 'src/deck.css', 'src/print.css'].map(read).join('\n');
 /** The page's code: src/ui.js and the modules in src/ui/. */
 const readUi = () => ['src/ui.js', ...readdirSync(new URL('src/ui/', root)).filter((f) => f.endsWith('.js')).sort().map((f) => `src/ui/${f}`)]
   .map(read).join('\n');
@@ -69,10 +71,34 @@ test('the Content Security Policy allows what the page needs and nothing inline'
   assert.doesNotMatch(html, /\son[a-z]+=|\sstyle=|<style/i, 'inline handler or style');
 });
 
+test('the styles: the page\'s in app.css, a deck\'s in deck.css (linked when one is rendered), printing\'s in print.css', () => {
+  const html = read('index.html');
+  // app.css waited for; print.css not (media="print"), after it; deck.css not linked by the page
+  const app = html.indexOf('<link rel="stylesheet" href="src/app.css">');
+  const print = html.indexOf('<link rel="stylesheet" href="src/print.css" media="print" id="printCss">');
+  assert.ok(app > 0 && print > app, 'index.html links app.css, then print.css for print');
+  assert.doesNotMatch(html, /<link[^>]*deck\.css/);
+  // deck.css goes in before print.css, so that the cascade's order is app, deck, print
+  const preview = read('src/ui/preview.js');
+  assert.match(preview, /link\.href = 'src\/deck\.css';/);
+  assert.match(preview, /document\.head\.insertBefore\(link, \$\('printCss'\)\);/);
+  // what is in which: every rule of deck.css is a jimbeamer one (or its fonts), none of app.css's
+  const uncomment = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const selectorsOf = (css) => [...uncomment(css).matchAll(/([^{};]+)\{[^{}]*\}/g)].map((m) => m[1].trim());
+  for (const sel of selectorsOf(read('src/deck.css'))) assert.ok(/jb-|^@font-face$/.test(sel) || /^(from|to|\d+%)$/.test(sel), `in deck.css: ${sel}`);
+  for (const sel of selectorsOf(read('src/app.css'))) {
+    assert.ok(!/\.jb-/.test(sel) || sel.split(',').some((x) => !/\.jb-/.test(x)), `a deck's rule in app.css: ${sel}`);
+  }
+  assert.doesNotMatch(uncomment(read('src/app.css')), /@media print|JB Latin Modern/);
+  // print.css: printing only, also when it is read as part of all the styles (src/export.js)
+  const p = uncomment(read('src/print.css')).trim();
+  for (const block of p.split(/\n(?=@)/)) assert.match(block, /^@(media print \{|page \w+ \{)/, block.slice(0, 60));
+});
+
 test('the scroller of the preview is laid out apart from its content, except in print', () => {
   // a patched block is laid out again alone, not the whole page (src/ui/preview.js); printed,
   // the page has the height of its content
-  const css = read('src/app.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const css = readCss().replace(/\/\*[\s\S]*?\*\//g, '');
   assert.match(css, /\n\.previewscroll \{[^}]*contain: strict;/);
   const print = css.slice(css.indexOf('@media print'));
   assert.match(print, /\.previewscroll \{[^}]*contain: none;/);
@@ -82,7 +108,7 @@ test('maths inherits no text-align but its table cells\' own (Safari aligns ever
   // WebKit lays out <mi>, <mo>, <mrow> … as blocks and aligns each by the text-align it
   // inherits: an aligned cell's -webkit-right spread `QubitPos_F` into `QubitPo  s _F` and
   // pushed the column over the next one
-  const css = read('src/app.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const css = readCss().replace(/\/\*[\s\S]*?\*\//g, '');
   assert.match(css, /\n\.markdown-body math, \.markdown-body math \* \{ text-align: start; \}/);
   const reset = css.indexOf('.markdown-body math, .markdown-body math * {');
   for (const a of ['left', 'right', 'center']) {
@@ -96,7 +122,7 @@ test('maths inherits no text-align but its table cells\' own (Safari aligns ever
 test('whatever lays out the source text is set on its highlighted copy too', () => {
   // the coloured copy lies under the textarea and must place every character alike
   // (src/ui/highlighting.js), also where a media query changes the textarea, as on phones
-  const css = read('src/app.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const css = readCss().replace(/\/\*[\s\S]*?\*\//g, '');
   const layout = /(^|;|\{)\s*(font(-size|-family)?|line-height|padding(-\w+)?|letter-spacing|word-spacing|tab-size|white-space|overflow-wrap|word-break)\s*:/;
   let checked = 0;
   for (const [, selectors, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
@@ -248,7 +274,7 @@ test('the contrast formula gives the known ratios', () => {
 });
 
 test('jimbeamer slides are drawn in the light theme, in the dark one too (white, like the PDF); documents in the theme', () => {
-  const css = read('src/app.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const css = readCss().replace(/\/\*[\s\S]*?\*\//g, '');
   assert.deepEqual(tokens(css, '.markdown-body .jb-deck .jb-frame'), tokens(css, ':root'));
   assert.match(css, /\n\.markdown-body \.jb-deck \.jb-frame \{\s*color-scheme: light;/);
   // a document is shown as Markdown is: no colours, background or sheet of its own
@@ -259,7 +285,7 @@ test('jimbeamer slides are drawn in the light theme, in the dark one too (white,
 });
 
 test('the page prints in the light theme, in the dark one too', () => {
-  const css = read('src/app.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const css = readCss().replace(/\/\*[\s\S]*?\*\//g, '');
   const print = css.slice(css.lastIndexOf('@media print'));
   assert.deepEqual(tokens(print, ':root:is([data-theme], :not([data-theme]))'), tokens(css, ':root'));
   assert.match(print, /:root:is\(\[data-theme\], :not\(\[data-theme\]\)\) \{\s*color-scheme: light;/);
@@ -268,7 +294,7 @@ test('the page prints in the light theme, in the dark one too', () => {
 });
 
 test('every text colour reaches WCAG AA (4.5:1) on the grounds it is used on, in both themes', () => {
-  const css = read('src/app.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const css = readCss().replace(/\/\*[\s\S]*?\*\//g, '');
   const light = tokens(css, ':root');
   const dark = tokens(css, ':root[data-theme="dark"]');
   // the dark theme is written twice: chosen with ◐, and the system's when none is chosen
@@ -307,7 +333,7 @@ test('every text colour reaches WCAG AA (4.5:1) on the grounds it is used on, in
 });
 
 test('a chosen theme is remembered, set before boot, and draws native controls in it too', () => {
-  const css = read('src/app.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const css = readCss().replace(/\/\*[\s\S]*?\*\//g, '');
   assert.match(css, /:root\[data-theme="light"\]\s*\{[^}]*color-scheme:\s*light\s*;/);
   assert.match(css, /:root\[data-theme="dark"\]\s*\{[^}]*color-scheme:\s*dark\s*;/);
   const ui = read('src/ui/view.js');
