@@ -14,9 +14,10 @@ let hints = 0;
 
 /**
  * Opens the menu of `items` ({label, title, disabled, run}; {label, title, checked, run}: a
- * setting, `checked` a function that says whether it is on; {separator: true}; or {note}: a
- * line of text) under `button`, or closes it if open. An item's `hint` is a line under its
- * label, in small print.
+ * setting, `checked` a function that says whether it is on; {separator: true}; {note}: a
+ * line of text; or {label, choices: [{label, title, checked, run}]}: one of several, a row of
+ * them, the menu kept open as one is picked) under `button`, or closes it if open. An item's
+ * `hint` is a line under its label, in small print.
  */
 export function openMenu(button, items, viaKeyboard = false) {
   const m = $('menu');
@@ -25,7 +26,33 @@ export function openMenu(button, items, viaKeyboard = false) {
     return;
   }
   closeMenu(false);
+  const ticks = []; // (each checkable item's tick, all redrawn when one is picked: a choice moves)
+  const tickAll = () => { for (const t of ticks) t(); };
   m.replaceChildren(...items.map((it) => {
+    if (it.choices) {
+      // {label, choices: [{label, title, checked, run}]}: one of several, in a row
+      const row = el('div', 'menuchoices');
+      row.setAttribute('role', 'group');
+      row.setAttribute('aria-label', it.label);
+      const name = el('span', 'mchlabel', it.label);
+      name.setAttribute('aria-hidden', 'true');
+      if (it.title) row.title = it.title;
+      row.append(name, ...it.choices.map((c) => {
+        const b = el('button', '', c.label);
+        b.type = 'button';
+        b.setAttribute('role', 'menuitemradio');
+        if (c.title) b.title = c.title;
+        b.setAttribute('aria-label', `${it.label}: ${c.ariaLabel ?? c.label}`);
+        b.addEventListener('mousedown', (e) => e.preventDefault());
+        ticks.push(() => b.setAttribute('aria-checked', String(!!c.checked())));
+        b.addEventListener('click', () => {
+          c.run();
+          tickAll();
+        });
+        return b;
+      }));
+      return row;
+    }
     if (it.note) {
       const p = el('p', 'menunote', it.note);
       p.setAttribute('role', 'none');
@@ -53,11 +80,10 @@ export function openMenu(button, items, viaKeyboard = false) {
     if (it.checked) {
       b.setAttribute('role', 'menuitemcheckbox');
       b.classList.add('check');
-      const tick = () => b.setAttribute('aria-checked', String(!!it.checked()));
-      tick();
+      ticks.push(() => b.setAttribute('aria-checked', String(!!it.checked())));
       b.addEventListener('click', () => {
         it.run();
-        tick();
+        tickAll();
       });
     } else {
       b.setAttribute('role', 'menuitem');
@@ -68,6 +94,7 @@ export function openMenu(button, items, viaKeyboard = false) {
     }
     return b;
   }));
+  tickAll();
   m.classList.toggle('checks', items.some((it) => it.checked)); // (a column for the ticks)
   m.hidden = false;
   menuFor = button;

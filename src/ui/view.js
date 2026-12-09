@@ -8,6 +8,7 @@ import { gutter } from './gutter.js';
 import { hl } from './highlighting.js';
 import { sync, keepCaretInView, linesFit } from './scrollsync.js';
 import { steps } from './steps.js';
+import { typo } from './typography.js';
 
 // The theme chosen with ◐ ('light' or 'dark'; null follows the system), kept in the prefs. It
 // is set the moment this module runs, before boot() and, as a rule, before the page is first
@@ -73,6 +74,7 @@ export function savePrefs() {
     vim: state.vim,
     overlays: steps.on ? 'step' : 'all',
     mdOnly: state.mdOnly,
+    ...typo,
     theme,
   });
 }

@@ -4,6 +4,7 @@
 // their names and keys, are in commands.js.
 
 import { formatTable, addRow, addColumn, removeRow, removeColumn, inTable } from '../table.js';
+import { SIZES } from '../typography.js';
 import { $, state, phone } from './context.js';
 import { renderer, isMdDoc, sel, tabs, active, blank } from './document.js';
 import { download, exportPage, printPage } from './download.js';
@@ -12,6 +13,7 @@ import { openDiagnostics } from './errors.js';
 import { openFind } from './findbar.js';
 import { openRepoDialog } from './repos.js';
 import { closeDoc, showTab } from './tabs.js';
+import { typo, setTypography, stepTypeSize } from './typography.js';
 import { setView } from './view.js';
 
 /** What Ctrl+S does (ui.js gives it: the commit dialog, or the file saved). */
@@ -45,6 +47,8 @@ const renderWith = (r) => ({
   checked: () => renderer() === r,
   available: md,
 });
+
+const lineWidth = (n) => ({ run: () => setTypography({ srcMeasure: n }), checked: () => typo.srcMeasure === n });
 
 const fmt = (name) => ({ run: () => command(name), available: () => md() && editable() });
 
@@ -105,6 +109,13 @@ const ACTIONS = {
   'set.vim': setting('vim'),
   'set.syncScroll': setting('syncScroll', md),
   'set.overlays': setting('overlays', () => !$('overlaysBox').hidden),
+  'text.larger': { run: () => stepTypeSize(1), available: () => typo.srcSize !== SIZES.at(-1) },
+  'text.smaller': { run: () => stepTypeSize(-1), available: () => typo.srcSize !== SIZES[0] },
+  'set.proportional': { run: () => setTypography({ srcFont: typo.srcFont === 'sans' ? 'mono' : 'sans' }), checked: () => typo.srcFont === 'sans' },
+  'width.0': lineWidth(0),
+  'width.100': lineWidth(100),
+  'width.80': lineWidth(80),
+  'width.72': lineWidth(72),
   account: { run: click('account') },
   install: { run: click('install'), available: shown('install') },
   diagnostics: { run: openDiagnostics },

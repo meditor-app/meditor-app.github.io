@@ -468,6 +468,11 @@ async function typeInEditor(text, { replace = false } = {}) {
 // the file the fake launch opens (a .jimd: a deck by its name alone)
 const LAUNCHED = '# A talk\n\nIts first slide.\n';
 
+// the source's typography in its settings' menu, as it is by default (src/ui/srcmenu.js)
+const TYPO_ITEMS = ['text size: 12 pixels=false', 'text size: 13.5 pixels=true', 'text size: 15 pixels=false', 'text size: 17 pixels=false', 'text size: 20 pixels=false']
+  .map((i) => `menuitemradio:${i}`).concat('menuitemcheckbox:proportional font=false',
+    ['line width: the panel\u2019s width=true', 'line width: 100 characters=false', 'line width: 80 characters=false', 'line width: 72 characters=false'].map((i) => `menuitemradio:${i}`)).join();
+
 const draftKey = (path) => `meditor:draft:${OWNER}/${REPO}@main:${path}`;
 
 async function main() {
@@ -969,6 +974,92 @@ async function main() {
     assert(await evaluate(`!document.getElementById('lineNumbers').checked && getComputedStyle(document.querySelector('#srcWrap .lngutter')).display === 'none'`), 'after a reload, the line numbers are back');
     await evaluate(`document.getElementById('lineNumbers').click()`);
     await aligned('on again');
+  }, ['scratchpad']);
+
+  await check('typography: the source’s text size, a proportional font and a line width, from the gear; the coloured copy and the numbers stay on the text; kept', async () => {
+    const frames = () => evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+    const pick = (label) => evaluate(`[...document.querySelectorAll('#menu button')].find((b) => b.getAttribute('aria-label') === ${JSON.stringify(label)}).click()`);
+    // the copy laid out as the textarea: the same font and padding, as wide, as high (its lines
+    // wrap where the textarea's do); each number in sight at its line's first row
+    const aligned = async (what) => {
+      await frames();
+      await waitFor(`the numbers ${what}`, `!document.querySelector('.lngutter.settling')`);
+      await frames();
+      const r = await evaluate(`(() => {
+        const ta = document.getElementById('src');
+        const copy = document.getElementById('srcHlText');
+        const a = getComputedStyle(ta);
+        const b = getComputedStyle(copy);
+        const props = ['fontSize', 'fontFamily', 'lineHeight', 'paddingLeft', 'paddingRight', 'paddingTop', 'letterSpacing', 'tabSize'];
+        const differ = props.filter((p) => a[p] !== b[p]).map((p) => p + ': ' + a[p] + ' vs ' + b[p]);
+        const view = ta.getBoundingClientRect();
+        const rows = [...copy.querySelectorAll(':scope > div > div')].map((d) => d.getBoundingClientRect().top);
+        const nums = [...document.querySelectorAll('#srcWrap .lnnums > div')].map((n) => ({ k: +n.textContent, top: n.getBoundingClientRect().top }))
+          .filter((n) => n.top >= view.top && n.top < view.bottom);
+        const off = nums.filter((n) => !(Math.abs(n.top - rows[n.k - 1]) <= 1)).map((n) => n.k + ': ' + n.top + ' vs ' + rows[n.k - 1]);
+        const lines = ta.value.split('\\n').length;
+        return { differ, off, n: nums.length, size: a.fontSize, family: a.fontFamily, sans: a.fontFamily.startsWith('ui-sans-serif'),
+          taH: ta.scrollHeight, copyH: copy.offsetHeight, wraps: ta.scrollHeight > lines * parseFloat(a.lineHeight) + 400,
+          w: ta.clientWidth, hlW: document.getElementById('srcHl').offsetWidth, wrapW: document.getElementById('srcWrap').getBoundingClientRect().width,
+          paneW: document.getElementById('sources').getBoundingClientRect().width };
+      })()`);
+      assert(!r.differ.length, `${what}: the copy is laid out otherwise: ${r.differ.join('; ')}`);
+      assert(Math.abs(r.taH - r.copyH) <= 1 && r.w === r.hlW, `${what}: the textarea ${r.w}×${r.taH}, the copy ${r.hlW}×${r.copyH}`);
+      assert(r.wraps, `${what}: no line wraps, so the check proves little`);
+      assert(r.n >= 5 && !r.off.length, `${what}: ${r.n} numbers, off their lines: ${r.off.slice(0, 5).join('; ')}`);
+      return r;
+    };
+    const long = 'a line that wraps, ' + 'and wraps again, '.repeat(14) + 'to its end.';
+    await typeInEditor(Array.from({ length: 60 }, (_, i) => (i % 3 === 1 ? `${i + 1} ${long}` : `line ${i + 1}`)).join('\n'), { replace: true });
+    await evaluate(`(() => { const t = document.getElementById('src'); t.setSelectionRange(0, 0); t.scrollTop = 0; })()`);
+    let r = await aligned('by default');
+    assert(r.size === '13.5px' && !r.sans, `by default: ${r.size} ${r.family}`);
+    const first = r.taH;
+    try {
+      await evaluate(`document.getElementById('srcSettings').click()`);
+      await waitFor('the gear’s menu', `!document.getElementById('menu').hidden`);
+      await pick('text size: 17 pixels');
+      r = await aligned('at 17 px');
+      assert(r.size === '17px' && r.taH > first, `at 17 px: ${r.size}, ${r.taH} px high (${first} before)`);
+      assert(await evaluate(`document.querySelector('#menu [aria-label="text size: 17 pixels"]').getAttribute('aria-checked') === 'true'
+        && document.querySelector('#menu [aria-label="text size: 13.5 pixels"]').getAttribute('aria-checked') === 'false' && !document.getElementById('menu').hidden`), 'the menu does not tick 17 alone, or closed');
+      await pick('proportional font');
+      r = await aligned('proportional, 17 px');
+      assert(r.sans && r.size === '17px', `proportional: ${r.size} ${r.family}`);
+      await pick('text size: 12 pixels');
+      r = await aligned('proportional, 12 px');
+      // a line width, in the source alone (the panel wide): the column narrower, in the middle
+      await pick('line width: 72 characters');
+      await evaluate(`document.querySelector('button[data-view="edit"]').click()`);
+      r = await aligned('72 characters wide, the source alone');
+      assert(r.wrapW < r.paneW - 100, `72 characters: the column ${r.wrapW} px of the panel's ${r.paneW}`);
+      const prefs = JSON.parse(await evaluate(`localStorage.getItem('meditor:prefs')`));
+      assert(prefs.srcSize === 12 && prefs.srcFont === 'sans' && prefs.srcMeasure === 72, `not kept: ${JSON.stringify(prefs)}`);
+      // kept over a reload
+      await navigate(`${origin}/`);
+      await waitFor('the scratchpad again', `document.getElementById('src').value.startsWith('line 1\\n')`);
+      r = await aligned('after a reload');
+      assert(r.size === '12px' && r.sans && r.wrapW < r.paneW - 100, `after a reload: ${JSON.stringify(r)}`);
+      // and from the palette: larger
+      await key('p', { ctrl: true });
+      await waitFor('go to…', `document.getElementById('quickDlg').open`);
+      await cdp.send('Input.insertText', { text: '>larger text' });
+      await key('Enter');
+      await waitFor('13.5 px from the palette', `getComputedStyle(document.getElementById('src')).fontSize === '13.5px'`);
+      await aligned('13.5 px from the palette');
+    } finally {
+      // as it was, whatever failed: the later checks count on it
+      await evaluate(`(() => {
+        if (document.getElementById('quickDlg').open) document.getElementById('quickDlg').close();
+        const p = JSON.parse(localStorage.getItem('meditor:prefs'));
+        delete p.srcSize; delete p.srcFont; delete p.srcMeasure;
+        p.view = 'split';
+        localStorage.setItem('meditor:prefs', JSON.stringify(p));
+      })()`).catch(() => {});
+      await navigate(`${origin}/`);
+    }
+    r = await aligned('the defaults again');
+    assert(r.size === '13.5px' && !r.sans && Math.abs(r.taH - first) <= 1, `the defaults again: ${JSON.stringify(r)}`);
   }, ['scratchpad']);
 
   // 3c''' ------------------------------------------------------------
@@ -1740,12 +1831,16 @@ async function main() {
       await key('Enter');
       let m = await menu();
       assert(m.open && m.expanded === 'true' && m.focus === 'colours', `the source's settings, opened by Enter: ${JSON.stringify(m)}`);
-      assert(m.items.join() === 'menuitemcheckbox:colours=true,menuitemcheckbox:autocorrect=true,menuitemcheckbox:line numbers=true,menuitemcheckbox:vim keys=false', `its items: ${m.items.join()}`);
-      assert(m.hints === 4, `each setting with its hint: ${m.hints}`);
+      assert(m.items.join() === `menuitemcheckbox:colours=true,menuitemcheckbox:autocorrect=true,menuitemcheckbox:line numbers=true,menuitemcheckbox:vim keys=false,${TYPO_ITEMS}`, `its items: ${m.items.join()}`);
+      assert(m.hints === 5, `each setting with its hint: ${m.hints}`);
       await key('End');
-      await key('ArrowUp');
       m = await menu();
-      assert(m.focus === 'line numbers', `End, ArrowUp: ${m.focus}`);
+      assert(m.focus === 'line width: 72 characters', `End: ${m.focus}`);
+      await key('Home');
+      await key('ArrowDown');
+      await key('ArrowDown');
+      m = await menu();
+      assert(m.focus === 'line numbers', `Home, ArrowDown, ArrowDown: ${m.focus}`);
       // line numbers off: the gutter goes, the pref is kept, the menu stays open, unticked
       await key('Enter');
       const off = await evaluate(`(() => ({ gutter: getComputedStyle(document.querySelector('#srcWrap .lngutter')).display, box: document.getElementById('lineNumbers').checked }))()`);
@@ -2294,13 +2389,13 @@ async function main() {
     })()`);
     let m = await menu();
     assert(m.open && m.expanded === 'true' && m.focus === 'find and replace', `the menu, opened by Enter: ${JSON.stringify(m)}`);
-    assert(m.items.join() === 'menuitem:find and replace,menuitem:draft history,menuitemcheckbox:colours=true,menuitemcheckbox:autocorrect=true,menuitemcheckbox:line numbers=true,menuitemcheckbox:vim keys=false', `its items: ${m.items.join()}`);
+    assert(m.items.join() === `menuitem:find and replace,menuitem:draft history,menuitemcheckbox:colours=true,menuitemcheckbox:autocorrect=true,menuitemcheckbox:line numbers=true,menuitemcheckbox:vim keys=false,${TYPO_ITEMS}`, `its items: ${m.items.join()}`);
     await key('End');
     m = await menu();
-    assert(m.focus === 'vim keys', `End goes to ${m.focus}`);
-    await key('ArrowUp');
+    assert(m.focus === 'line width: 72 characters', `End goes to ${m.focus}`);
+    for (let i = 0; i < 11; i++) await key('ArrowUp');
     m = await menu();
-    assert(m.focus === 'line numbers', `ArrowUp from the last goes to ${m.focus}`);
+    assert(m.focus === 'line numbers', `ArrowUp from the last, to line numbers, goes to ${m.focus}`);
     // line numbers off through it: the gutter goes, the pref is kept, the menu stays, unticked
     await key('Enter');
     const after = await evaluate(`(() => ({
@@ -2318,7 +2413,7 @@ async function main() {
     m = await menu();
     assert(m.items[2] === 'menuitemcheckbox:colours=false', `colours in the menu: ${m.items[2]}`);
     // both back on; Esc closes it, back to its button
-    await evaluate(`[...document.querySelectorAll('#menu button')].filter((b) => b.getAttribute('aria-checked') === 'false').forEach((b) => b.click())`);
+    await evaluate(`[...document.querySelectorAll('#menu button[role="menuitemcheckbox"]')].filter((b) => b.getAttribute('aria-checked') === 'false' && b.getAttribute('aria-label') !== 'proportional font').forEach((b) => b.click())`);
     await key('Escape');
     m = await menu();
     assert(!m.open && m.expanded === 'false', `Esc: ${JSON.stringify(m)}`);

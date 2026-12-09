@@ -47,6 +47,7 @@ import { initTabs, restoreTabs, saveTabs, onTabKey, anyLocalDirty, forgetRepos, 
 import { refreshRepos, openRepoDialog, renderRepoList, openByUrl } from './ui/repos.js';
 import { sync, syncFrom } from './ui/scrollsync.js';
 import { initSuggest } from './ui/suggest.js';
+import { initTypography } from './ui/typography.js';
 import { initVim, setVim } from './ui/vim.js';
 import { renderTree, initTree } from './ui/tree.js';
 import {
@@ -103,6 +104,7 @@ export async function boot() {
   gutter.on = prefs.lineNumbers !== false;
   $('lineNumbers').checked = gutter.on;
   $('sources').classList.toggle('numbered', gutter.on);
+  initTypography(prefs);
   applySubstitution();
   steps.on = prefs.overlays === 'step';
   $('overlays').checked = steps.on;
