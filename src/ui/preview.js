@@ -6,7 +6,7 @@ import { sanitizeHtml, isExternalLink } from '../markdown.js';
 import { renderJob, diffBlocks } from '../renderjob.js';
 import { RenderQueue } from '../renderqueue.js';
 import { MARKDOWN_EXT } from '../github.js';
-import { formatFragment, resolveRef, githubUrl, rawUrl } from '../links.js';
+import { formatFragment, resolveRef, githubUrl, rawUrl, mapSrcset } from '../links.js';
 import { $, PIXEL, state, status } from './context.js';
 import { report } from './errors.js';
 import { active, docKey, isMdDoc, isDeckDoc, renderer, setRenderer, src } from './document.js';
@@ -457,6 +457,18 @@ function fixRelative(root) {
     const r = resolveImage(s);
     img.setAttribute('src', r.src);
     if (r.path) img.dataset.path = r.path;
+  }
+  // <picture><source srcset="logo-dark.png" media="(prefers-color-scheme: dark)">: chosen over
+  // the <img>'s src, so resolved as it is. A private repository's are not loaded one by one:
+  // without the srcset the <img> shows.
+  for (const el of root.querySelectorAll('img[srcset], source[srcset]')) {
+    const set = mapSrcset(el.getAttribute('srcset'), (u) => {
+      if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(u)) return u;
+      const r = resolveImage(u);
+      return r.path ? null : r.src;
+    });
+    if (set == null) el.removeAttribute('srcset');
+    else el.setAttribute('srcset', set);
   }
   loadPrivateImages(root);
 }

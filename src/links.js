@@ -149,6 +149,40 @@ export function rawUrl(loc, path) {
   return `https://raw.githubusercontent.com/${loc.owner}/${loc.name}/${encodeURIComponent(loc.ref).replace(/%2F/g, '/')}/${p}`;
 }
 
+/**
+ * A srcset (`a.png, b.png 2x`) with each candidate's URL put through `f`; null if `f` gives
+ * null for one. Read as HTML reads it: a URL is everything up to a space (a data: URL has
+ * commas), a comma right after it ends the candidate, and so does one after its descriptors.
+ */
+export function mapSrcset(srcset, f) {
+  const out = [];
+  const s = String(srcset);
+  let i = 0;
+  for (;;) {
+    while (i < s.length && /[\s,]/.test(s[i])) i++;
+    if (i >= s.length) break;
+    const from = i;
+    while (i < s.length && !/\s/.test(s[i])) i++;
+    let url = s.slice(from, i);
+    let desc = '';
+    if (/,$/.test(url)) url = url.replace(/,+$/, '');
+    else {
+      const d = i;
+      let depth = 0;
+      while (i < s.length && (s[i] !== ',' || depth > 0)) {
+        if (s[i] === '(') depth++;
+        else if (s[i] === ')') depth--;
+        i++;
+      }
+      desc = s.slice(d, i).trim();
+    }
+    const u = f(url);
+    if (u == null) return null;
+    out.push(desc ? `${u} ${desc}` : u);
+  }
+  return out.join(', ');
+}
+
 // ---------------------------------------------------------------- recent files
 
 const recentKey = (l) => `${l.owner}/${l.name}@${l.ref}:${l.path}`.toLowerCase();

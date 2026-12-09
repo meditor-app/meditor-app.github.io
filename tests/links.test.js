@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { GitHub } from '../src/github.js';
-import { parseFragment, parseGitHubUrl, splitRefPath, joinPath, resolveRef } from '../src/links.js';
+import { parseFragment, parseGitHubUrl, splitRefPath, joinPath, resolveRef, mapSrcset } from '../src/links.js';
 import { referencedPaths } from '../src/images.js';
 
 /** A fetch that answers everything and records the URL as fetch would resolve it. */
@@ -128,4 +128,16 @@ test('a relative link above the repository root leads to github.com, never relat
   }
   // without a repository to point to, the repository's page (still absolute)
   assert.match(resolveRef('../x.md', { path: 'a.md' }).url, /^https:\/\/github\.com\//);
+});
+
+test('a srcset: each candidate\'s URL resolved, its descriptors kept (#106)', () => {
+  const up = (u) => `R/${u}`;
+  assert.equal(mapSrcset('logo-dark.png', up), 'R/logo-dark.png');
+  assert.equal(mapSrcset(' a.png 1x,b.png  2x , c.png 640w', up), 'R/a.png 1x, R/b.png 2x, R/c.png 640w');
+  // a comma right after a URL ends it; one inside it (data:) does not
+  assert.equal(mapSrcset('a.png, b.png 2x', up), 'R/a.png, R/b.png 2x');
+  assert.equal(mapSrcset('data:image/png;base64,AAA= 2x, b.png', (u) => u), 'data:image/png;base64,AAA= 2x, b.png');
+  assert.equal(mapSrcset('', up), '');
+  // one that cannot be resolved: none
+  assert.equal(mapSrcset('a.png 1x, private.png 2x', (u) => (u === 'private.png' ? null : u)), null);
 });
