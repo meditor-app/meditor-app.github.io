@@ -1,7 +1,6 @@
 // Download and export: the file as it is, its rendered page as a web page, or printed.
 
 import { parseFragment, githubUrl, basename } from '../links.js';
-import { exportCss, exportTitle, exportBody, standaloneHtml, exportFileName } from '../export.js';
 import { shortcutText } from '../find.js';
 import { suggestedName } from '../localfile.js';
 import { $, IS_MAC, PIXEL, state, status } from './context.js';
@@ -79,7 +78,11 @@ async function exportHtml() {
   const loc = state.loc;
   const name = loc ? basename(loc.path) : local?.name ?? 'scratchpad.md';
   status('Making the web page…');
-  const css = await fetch('src/app.css').then((r) => (r.ok ? r.text() : '')).catch(() => '');
+  // (export.js is loaded the first time a page is exported)
+  const [{ exportCss, exportTitle, exportBody, standaloneHtml, exportFileName }, css] = await Promise.all([
+    import('../export.js'),
+    fetch('src/app.css').then((r) => (r.ok ? r.text() : '')).catch(() => ''),
+  ]);
   const data = new Map();
   const jobs = [];
   for (const img of out.querySelectorAll('img')) {

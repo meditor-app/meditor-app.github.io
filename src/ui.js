@@ -22,7 +22,6 @@ import { onDownloadClick } from './ui/download.js';
 import { initFmtbar } from './ui/fmtbar.js';
 import { report, started, setDocumentInfo } from './ui/errors.js';
 import { onShareClick } from './ui/share.js';
-import { exportDrafts, importDrafts, doImport } from './ui/draftexport.js';
 import { pruneKept, openHistory } from './ui/drafthistory.js';
 import {
   subst, applySubstitution, initSubstitution, command, onInput, updateStats, onKeyDown,
@@ -296,17 +295,19 @@ export async function boot() {
   $('keepAsk').addEventListener('click', askKeep);
   $('historyOpen').addEventListener('click', openHistory);
   $('historyBtn').addEventListener('click', openHistory);
-  $('exportDrafts').addEventListener('click', () => exportDrafts().catch((e) => toast(escapeHtml(report(e, 'exporting the drafts').message), 8000, { error: true })));
+  // (draftexport.js, with what it needs, is loaded when drafts are first exported or imported)
+  const draftExport = () => import('./ui/draftexport.js');
+  $('exportDrafts').addEventListener('click', () => draftExport().then((m) => m.exportDrafts()).catch((e) => toast(escapeHtml(report(e, 'exporting the drafts').message), 8000, { error: true })));
   $('importOpen').addEventListener('click', () => $('importFile').click());
   $('importFile').addEventListener('change', (e) => {
     const f = e.target.files?.[0];
     e.target.value = '';
-    if (f) importDrafts(f).catch((err) => toast(escapeHtml(report(err, 'reading drafts to import').message), 8000, { error: true }));
+    if (f) draftExport().then((m) => m.importDrafts(f)).catch((err) => toast(escapeHtml(report(err, 'reading drafts to import').message), 8000, { error: true }));
   });
   $('importForm').addEventListener('submit', (e) => {
     e.preventDefault();
     $('importGo').disabled = true;
-    doImport().catch((err) => {
+    draftExport().then((m) => m.doImport()).catch((err) => {
       $('importError').textContent = report(err, 'importing drafts').message;
       $('importError').hidden = false;
     }).finally(() => { $('importGo').disabled = false; });

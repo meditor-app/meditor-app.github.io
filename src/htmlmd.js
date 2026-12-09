@@ -17,6 +17,9 @@
 
 import { decodeEntities, safeUrl } from './markdown.js';
 import { formatRows } from './table.js';
+import { mathMarkdown } from './mathmd.js';
+
+export { mathMarkdown };
 
 const VOID = new Set('area base br col embed hr img input keygen link meta param source track wbr'.split(' '));
 // elements whose content is not markup, and not text a reader should get
@@ -660,29 +663,6 @@ function unwrapStyle(tex) {
     else if (c === '}' && --depth === 0 && k < tex.length - 1) return tex; // {…}…{…}: not one group
   }
   return depth === 0 ? tex.slice(m[0].length, -1).trim() : tex;
-}
-
-/**
- * TeX as Markdown maths: `$tex$` inline, `$$` lines around it for display. In Markdown, TeX that
- * `$…$` cannot hold (a `$` in it, a `\` last) is `` $`…`$ `` (GitHub's other spelling), and
- * display TeX with `$$` in it a math fence; a deck (jimbeamer) has `$…$` only. The TeX is
- * not escaped: maths is not Markdown.
- */
-export function mathMarkdown(tex, display = false, deck = false) {
-  tex = String(tex).replace(/\r\n?/g, '\n').trim();
-  if (display) {
-    tex = tex.replace(/\n[ \t]*(?=\n)/g, ''); // a blank line would end the maths
-    if (deck || !tex.includes('$$')) return `$$\n${tex}\n$$`;
-    const runs = tex.match(/^[ \t]*`{3,}/gm) || [];
-    const fence = '`'.repeat(Math.max(3, ...runs.map((r) => r.trim().length + 1)));
-    return `${fence}math\n${tex}\n${fence}`;
-  }
-  // on one line: TeX's comments (to the end of a line) go first
-  if (tex.includes('\n')) tex = tex.replace(/((?:^|[^\\])(?:\\\\)*)%.*$/gm, '$1').replace(/\s+/g, ' ').trim();
-  if (deck || !(tex.includes('$') || tex.endsWith('\\'))) return `$${tex}$`;
-  const ticks = '`'.repeat(Math.max(0, ...(tex.match(/`+/g) || []).map((r) => r.length)) + 1);
-  const pad = tex.startsWith('`') || tex.endsWith('`') ? ' ' : '';
-  return `$${ticks}${pad}${tex}${pad}${ticks}$`;
 }
 
 /**

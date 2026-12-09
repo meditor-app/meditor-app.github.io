@@ -4,7 +4,7 @@ import { escapeHtml } from '../markdown.js';
 import { dirname, basename } from '../links.js';
 import { quickOpenShortcut } from '../find.js';
 import { isMarkdown } from '../filetypes.js';
-import { jimbeamerOutline } from '../jimbeamer.js';
+import { jimbeamerLoaded, loadJimbeamer } from '../renderjob.js';
 import { parseQuery, withMode, rankFiles, highlightHtml, outline, filterHeadings } from '../quickopen.js';
 import { filterCommands, shortcutListKey } from '../commands.js';
 import { $, IS_MAC, keyInfo, K, store, state } from './context.js';
@@ -86,13 +86,20 @@ function renderQuick() {
     });
     note = quick.items.length ? '' : shortcuts ? 'No shortcut matches.' : 'No command matches.';
   } else if (mode === 'heading') {
-    const heads = !isMdDoc() ? [] : isDeckDoc() ? jimbeamerOutline(src().value) : outline(src().value);
+    // (a deck's frames are jimbeamer's to tell: it is loaded first, if no deck was rendered yet)
+    const deck = isMdDoc() && isDeckDoc();
+    const jb = deck && jimbeamerLoaded();
+    if (deck && !jb) {
+      loadJimbeamer().then(() => { if ($('quickDlg').open && quick.mode === 'heading') renderQuick(); }, () => {});
+    }
+    const heads = !isMdDoc() || (deck && !jb) ? [] : deck ? jb.jimbeamerOutline(src().value) : outline(src().value);
     const r = filterHeadings(text, heads);
     quick.items = r.items.slice(0, 500).map((h) => ({ kind: 'heading', ...h }));
     best = r.best;
     note = !isMdDoc() ? 'No headings: this is not a Markdown file.'
-      : !heads.length ? 'No headings in this document.'
-        : !quick.items.length ? 'No heading matches.' : '';
+      : deck && !jb ? 'Reading the deck’s frames…'
+        : !heads.length ? 'No headings in this document.'
+          : !quick.items.length ? 'No heading matches.' : '';
   } else if (state.repo && state.tree) {
     const cur = state.loc;
     const same = (r) => r.owner === state.repo.owner && r.name === state.repo.name && r.ref === state.tree.ref;

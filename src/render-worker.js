@@ -7,7 +7,10 @@
 // No DOM here (a worker has none): only the pure renderers. What the HTML's links and images
 // resolve to, the page works out when it gets it back.
 
-import { renderJob } from './renderjob.js';
+import * as jimbeamer from './jimbeamer.js';
+import { renderJob, useJimbeamer } from './renderjob.js';
+
+useJimbeamer(jimbeamer); // (the page loads it only for a deck; here it is wanted at once)
 
 self.addEventListener('message', ({ data }) => {
   const { seq } = data;

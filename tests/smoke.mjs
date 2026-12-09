@@ -345,6 +345,7 @@ const leaving = { accept: false };
 // ---------------------------------------------------------------- the run
 
 const checks = [];
+const held = new Map(); // a path of the site: a promise its request waits for
 let cdp;
 let site;
 const otherSites = new Set(); // origins of their own some checks serve the site at too
@@ -473,6 +474,15 @@ const TYPO_ITEMS = ['text size: 12 pixels=false', 'text size: 13.5 pixels=true',
   .map((i) => `menuitemradio:${i}`).concat('menuitemcheckbox:proportional font=false',
     ['line width: the panel\u2019s width=true', 'line width: 100 characters=false', 'line width: 80 characters=false', 'line width: 72 characters=false'].map((i) => `menuitemradio:${i}`)).join();
 
+// In the page: the text once a paste is in, which may be a moment after the paste event (the
+// first formatted paste waits for htmlmd.js to load).
+const PASTED = `async (t, before) => {
+  for (let i = 0; i < 100 && t.value === before; i++) await new Promise((r) => setTimeout(r, 20));
+  return t.value;
+}`;
+
+// The modules loaded on first use (a deck, vim, a formatted paste, an export), not at start.
+const LATER = ['jimbeamer.js', 'vim.js', 'htmlmd.js', 'export.js', 'ui/draftexport.js', 'transfer.js'];
 const draftKey = (path) => `meditor:draft:${OWNER}/${REPO}@main:${path}`;
 
 async function main() {
@@ -527,6 +537,7 @@ async function main() {
     const url = new URL(request.url);
     try {
       if (url.origin === origin || otherSites.has(url.origin)) {
+        await held.get(url.pathname);
         await cdp.send('Fetch.continueRequest', { requestId });
         return;
       }
@@ -654,6 +665,9 @@ async function main() {
       assert(l.status === 200, `${l.url}: HTTP ${l.status}`);
       if (l.type === 'Script') assert(l.mime === 'text/javascript', `${l.url} served as ${l.mime}`);
     }
+    // what only some documents and actions need is loaded on first use, not at start (#132)
+    const early = scripts.filter((s) => LATER.some((f) => s.url === `/src/${f}`)).map((s) => s.url);
+    assert(!early.length, `loaded at start, though only wanted later: ${early.join(' ')}`);
     log(`    ${scripts.length} modules, ${loaded.length} files of the site loaded`);
   });
 
@@ -759,8 +773,9 @@ async function main() {
       dt.setData('text/html', ${JSON.stringify(c.html)});
       dt.setData('text/plain', 'not this');
       const ev = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true });
+      const before = t.value;
       t.dispatchEvent(ev);
-      return ev.defaultPrevented && t.value;
+      return ev.defaultPrevented && (${PASTED})(t, before);
     })()`);
     assert(pasted === want, `pasting the copy gave ${JSON.stringify(pasted)}`);
   }, ['scratchpad']);
@@ -823,8 +838,9 @@ async function main() {
       ${html ? `dt.setData('text/html', ${JSON.stringify(html)});` : ''}
       dt.setData('text/plain', ${JSON.stringify(plain)});
       const ev = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true });
+      const before = t.value;
       t.dispatchEvent(ev);
-      return ev.defaultPrevented && t.value;
+      return ev.defaultPrevented && (${PASTED})(t, before);
     })()`);
     await evaluate(`(() => { const t = document.getElementById('src'); t.focus(); const i = t.value.indexOf('the guide'); t.setSelectionRange(i, i + 9); })()`);
     const linked = await paste(null, 'https://example.com/guide');
@@ -1190,6 +1206,36 @@ async function main() {
     assert(!s.msg, `the hint again: ${JSON.stringify(s.msg)}`);
     await evaluate(`document.getElementById('vim').click()`);
     assert(JSON.parse(await evaluate(`localStorage.getItem('meditor:prefs')`)).vim === false, 'off is not stored');
+  }, ['scratchpad']);
+
+  await check('vim: keys typed while vim.js still loads are held, then done in order (none typed raw, none lost)', async () => {
+    // a fresh page (past the HTTP cache), vim.js held back on its way
+    await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
+    let release;
+    held.set('/src/vim.js', new Promise((r) => { release = r; }));
+    try {
+      await navigate(`${origin}/`);
+      await waitFor('the scratchpad', `document.getElementById('docPath').textContent === 'scratchpad'`);
+      await typeInEditor('one two\n', { replace: true });
+      await evaluate(`document.getElementById('vim').click()`);
+      await evaluate(`(() => { const t = document.getElementById('src'); t.focus(); t.setSelectionRange(0, 0); })()`);
+      for (const [key, code, text] of [['x', 88, 'x'], ['i', 73, 'i'], ['A', 65, 'A'], ['B', 66, 'B'], ['Escape', 27, ''], [':', 186, ':'], ['2', 50, '2'], ['Enter', 13, '\r']]) {
+        await cdp.send('Input.dispatchKeyEvent', { type: text && key !== 'Enter' ? 'keyDown' : 'rawKeyDown', key, windowsVirtualKeyCode: code, ...(text ? { text } : {}), modifiers: /^[A-Z:]$/.test(key) ? 8 : 0 });
+        await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key, windowsVirtualKeyCode: code });
+      }
+      const before = await evaluate(`(() => { const t = document.getElementById('src'); return { text: t.value, ro: t.readOnly, vim: typeof t.dataset.vim }; })()`);
+      assert(before.text === 'one two\n' && before.ro, `while vim.js loads, the text took the keys: ${JSON.stringify(before)}`);
+      release();
+      const s = await waitFor('the held keys done', `(() => { const t = document.getElementById('src'); return t.value !== 'one two\\n' && document.getElementById('vimForm').hidden && { text: t.value, s: t.selectionStart, ro: t.readOnly, mode: document.getElementById('vimMode').textContent }; })()`);
+      // x deleted the o, i typed AB before the n, Esc went back a character, :2 to the next line
+      assert(s.text === 'ABne two\n' && s.ro && s.mode === '' && s.s === 9, `after the held keys: ${JSON.stringify(s)}`);
+      await evaluate(`document.execCommand('undo')`);
+    } finally {
+      release();
+      held.delete('/src/vim.js');
+      await cdp.send('Network.setCacheDisabled', { cacheDisabled: false });
+      await evaluate(`document.getElementById('vim').checked && document.getElementById('vim').click()`).catch(() => {});
+    }
   }, ['scratchpad']);
 
   // 3d' --------------------------------------------------------------

@@ -3,7 +3,7 @@
 
 import { ID_PREFIX } from '../markdown.js';
 import { toggleTask } from '../edit.js';
-import { mathMarkdown } from '../htmlmd.js';
+import { mathMarkdown } from '../mathmd.js';
 import { findWordInLines, findWordInText, wordOrdinal } from '../find.js';
 import { $, state, phone } from './context.js';
 import { renderer, src } from './document.js';
