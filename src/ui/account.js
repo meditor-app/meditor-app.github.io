@@ -9,6 +9,7 @@ import { updateCommitButton } from './commit.js';
 import { $, K, state, toast } from './context.js';
 import { report } from './errors.js';
 import { saveDraftNow, showKeepState } from './keepdrafts.js';
+import { forgetPrivate } from './repocache.js';
 import { repoList, forgetRepos } from './repos.js';
 import { renderTree } from './tree.js';
 
@@ -23,6 +24,7 @@ export async function useCredentials() {
   const gh = new GitHub(auth);
   state.user = await gh.user();
   state.gh = gh;
+  forgetPrivate(state.user.login); // (what another account read of its private repositories: not shown to this one)
   // keep the cached repository list: it is checked against the user, and refreshed anyway
   state.repos = null;
   repoList.reposFresh = false;
@@ -35,6 +37,7 @@ export async function signInWithToken(token, remember) {
   auth.usePat(token);
   state.gh = new GitHub(auth);
   state.user = user;
+  forgetPrivate(user.login);
   forgetRepos();
   showAccount();
 }
@@ -103,6 +106,8 @@ export function signOut() {
 function signedOut() {
   state.gh = new GitHub(null);
   state.user = null;
+  // what was read of private repositories is not left readable here (#132)
+  forgetPrivate();
   forgetRepos();
   for (const url of state.images.values()) URL.revokeObjectURL(url);
   state.images.clear();

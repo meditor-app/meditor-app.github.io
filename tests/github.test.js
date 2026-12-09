@@ -304,3 +304,30 @@ test('names, branches and paths GitHub allows still go through', async () => {
   });
   assert.deepEqual((await new GitHub('T', f).getFile('my_org-1', 'r.js_x', 'docs/a ..b/...md', 'feat/x.y')).text, '');
 });
+
+test('a repository and its file list are asked for again with their ETags: a 304 answers with what was known (#132)', async () => {
+  const repoBody = { name: 'r', full_name: 'o/r', owner: { login: 'o' }, private: true, default_branch: 'main', permissions: { push: true } };
+  const treeBody = { sha: 't', truncated: false, tree: [{ path: 'a.md', type: 'blob', sha: 's1', size: 3, mode: '100644' }] };
+  const f = fake({
+    'GET /repos/o/r': (init) => (init.headers['If-None-Match'] === 'W/"r1"' ? { status: 304 } : { body: repoBody, headers: { etag: 'W/"r1"' } }),
+    'GET /repos/o/r/git/trees/main?recursive=1': (init) => (init.headers['If-None-Match'] === 'W/"t1"' ? { status: 304 } : { body: treeBody, headers: { etag: 'W/"t1"' } }),
+  });
+  const gh = new GitHub('T', f);
+  const repo = await gh.repo('o', 'r');
+  assert.equal(repo.etag, 'W/"r1"');
+  assert.equal(repo.private, true);
+  const tree = await gh.tree('o', 'r', 'main');
+  assert.deepEqual(tree, { truncated: false, entries: [{ path: 'a.md', type: 'file', sha: 's1', size: 3, mode: '100644' }], etag: 'W/"t1"' });
+  assert.equal(f.calls[0].headers['If-None-Match'], undefined, 'nothing known: an ordinary request');
+  // unchanged: what was known
+  assert.equal(await gh.repo('o', 'r', repo), repo);
+  assert.equal(await gh.tree('o', 'r', 'main', { ...tree, ref: 'main' }).then((t) => t.ref), 'main');
+  assert.equal(f.calls[2].headers['If-None-Match'], 'W/"r1"');
+  assert.equal(f.calls[3].headers['If-None-Match'], 'W/"t1"');
+  // changed since: read anew
+  const stale = { ...tree, etag: 'W/"t0"', entries: [] };
+  assert.deepEqual(await gh.tree('o', 'r', 'main', stale), tree);
+  // a 304 nobody asked for is an error, not a silent answer
+  const g = new GitHub('T', fake({ 'GET /repos/o/r': { status: 304 } }));
+  await assert.rejects(g.repo('o', 'r'));
+});

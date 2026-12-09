@@ -60,10 +60,16 @@ export class NotTextError extends Error {
  * repository itself has `repoUnread` set. With `want.elseDefault` (a branch switched to,
  * #129), a path the branch's complete file list lacks opens the branch's README instead, not
  * a new file: `missing` is then that path.
+ *
+ * `cur.known` ({repo, tree, file, path}, see cachedLocation): what was read of `want` before
+ * (and shown from what was kept): the repository and the file list are read again only if
+ * they changed (GitHub's ETags), and the file not at all if the file list, as it is now, still
+ * has it at the blob `known.file.sha` (a blob is the same text for good).
  */
 export async function loadLocation(gh, cur, want, step = (label, fn) => fn()) {
   const newRepo = !sameRepo(want, cur.repo);
-  const repo = newRepo ? await step(`opening ${want.owner}/${want.name}`, () => gh.repo(want.owner, want.name).catch((e) => {
+  const known = cur.known && sameRepo(cur.known.repo, want) ? cur.known : null;
+  const repo = newRepo ? await step(`opening ${want.owner}/${want.name}`, () => gh.repo(want.owner, want.name, known?.repo).catch((e) => {
     throw Object.assign(e, { repoUnread: true }); // (see restoredTabFailed)
   })) : cur.repo;
   // only needed for the branch selector: do not hold the file up for it
@@ -71,8 +77,9 @@ export async function loadLocation(gh, cur, want, step = (label, fn) => fn()) {
   const ref = want.ref || repo.defaultBranch;
   let tree = !newRepo && cur.tree && cur.tree.ref === ref ? cur.tree : null;
   if (!tree) {
+    const knownTree = known?.tree?.ref === ref ? known.tree : null;
     try {
-      tree = { ...(await step('reading the file list', () => gh.tree(repo.owner, repo.name, ref))), ref };
+      tree = { ...(await step('reading the file list', () => gh.tree(repo.owner, repo.name, ref, knownTree))), ref };
     } catch {
       tree = { truncated: false, entries: [], ref };
     }
@@ -90,7 +97,9 @@ export async function loadLocation(gh, cur, want, step = (label, fn) => fn()) {
     const entry = tree.entries.find((e) => e.type === 'file' && e.path === path);
     const kind = cur.notText?.(loc) || notTextKind(path, entry?.size);
     if (kind) throw new NotTextError(loc, kind, entry?.size);
-    file = await step(`opening ${path}`, () => gh.getFile(repo.owner, repo.name, path, ref));
+    const k = known?.file;
+    file = k && known.tree?.ref === ref && known.path === path && entry?.sha === k.sha ? k
+      : await step(`opening ${path}`, () => gh.getFile(repo.owner, repo.name, path, ref));
     if (file && file.text === null) {
       throw new NotTextError(loc, file.tooLarge ? 'large' : file.notUtf8 ? 'encoding' : 'binary', file.size);
     }
@@ -133,4 +142,95 @@ export function latest() {
       return () => mine === n;
     },
   };
+}
+
+// ---------------------------------------------------------------- what was read, kept
+//
+// What was read from GitHub is kept in this browser (src/ui/repocache.js), so that a file
+// opened before shows at once on the next start, and is then checked (loadLocation's
+// `cur.known`): a branch's file list by {owner, repo, ref}, with its repository, and a file's
+// text by its blob sha, which names that text for good. A private repository's are kept with
+// the account that read them, shown only to it, and forgotten on signing out.
+
+/** The key a branch's file list (and its repository) is kept under. */
+export const treeKey = (loc) => `tree:${loc.owner.toLowerCase()}/${loc.name.toLowerCase()}@${loc.ref}`;
+
+/** The key the text of a blob is kept under. */
+export const blobKey = (sha) => `blob:${sha}`;
+
+/**
+ * Whether a record kept ({private, user}) may be shown: a public repository's always; a private
+ * one's only while signed in (`signedIn`), and to the account that read it once GitHub has said
+ * who is signed in (`login`; null before).
+ */
+export function mayShow(rec, { signedIn, login = null }) {
+  if (!rec) return false;
+  if (!rec.private) return true;
+  return !!signedIn && (!login || rec.user === login);
+}
+
+/**
+ * The blob `want` (a repository's file, at a branch) is at in the file list kept (`kept`: its
+ * record, {repo, tree}), or null if that has no such text file.
+ */
+export function keptBlob(want, kept) {
+  if (!want?.ref || !want.path || !kept?.tree || !sameRepo(kept.repo, want) || kept.tree.ref !== want.ref) return null;
+  const e = kept.tree.entries.find((x) => x.type === 'file' && x.path === want.path);
+  if (!e?.sha || notTextKind(e.path, e.size)) return null;
+  return e.sha;
+}
+
+/**
+ * What can be shown of `want` at once from what was kept: its branch's file list (`kept`) and
+ * the text of the blob the file is at there (`blob`: {sha, text, format}). As loadLocation
+ * resolves ({repo, tree, loc, file}), with `known`, what loadLocation then checks against
+ * GitHub; null when something is missing.
+ */
+export function cachedLocation(want, kept, blob) {
+  const sha = keptBlob(want, kept);
+  if (!sha || blob?.sha !== sha || typeof blob.text !== 'string') return null;
+  const { repo, tree } = kept;
+  const loc = { owner: repo.owner, name: repo.name, ref: want.ref, path: want.path };
+  const file = { text: blob.text, format: blob.format, sha };
+  return { repo, tree, loc, file, known: { repo, tree, file, path: want.path } };
+}
+
+/**
+ * Of the records kept ({key, used, bytes}), those to forget so that no more than `maxItems` of
+ * them and `maxBytes` stay: the least recently used, from the first that does not fit on; never
+ * those in `keep`.
+ */
+export function evictions(seen, { maxItems = Infinity, maxBytes = Infinity, keep = [] } = {}) {
+  const sorted = [...seen].sort((a, b) => b.used - a.used);
+  let items = 0;
+  let bytes = 0;
+  for (const r of sorted) {
+    if (!keep.includes(r.key)) continue;
+    items++;
+    bytes += r.bytes || 0;
+  }
+  const out = [];
+  let full = false; // (from the first that does not fit on, all older go)
+  for (const r of sorted) {
+    if (keep.includes(r.key)) continue;
+    full ||= items + 1 > maxItems || bytes + (r.bytes || 0) > maxBytes;
+    if (full) {
+      out.push(r.key);
+      continue;
+    }
+    items++;
+    bytes += r.bytes || 0;
+  }
+  return out;
+}
+
+/**
+ * What checking a file shown from what was kept (`shown`: cachedLocation's) found, once
+ * loadLocation has read it anew (`r`): 'same' (only the file list and the repository are to
+ * be taken), 'changed' (the file is at another version on GitHub: shown anew, a draft of the
+ * one shown kept and offered to merge) or 'gone' (the branch has no such file any more).
+ */
+export function recheck(shown, r) {
+  if (!r.file || r.loc.path !== shown.loc.path) return 'gone';
+  return r.file.sha === shown.file.sha ? 'same' : 'changed';
 }

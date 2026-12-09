@@ -1,7 +1,10 @@
 // #31: opening a location reads everything before the editor takes any of it over.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadLocation, latest, defaultFile, sameRepo, NotTextError, restoredTabFailed, restoredTabMissing } from '../src/nav.js';
+import {
+  loadLocation, latest, defaultFile, sameRepo, NotTextError, restoredTabFailed, restoredTabMissing,
+  treeKey, blobKey, mayShow, keptBlob, cachedLocation, evictions, recheck,
+} from '../src/nav.js';
 import { GitHub } from '../src/github.js';
 
 const R1 = { owner: 'o1', name: 'r1', defaultBranch: 'main', canPush: true };
@@ -247,4 +250,111 @@ test('a restored tab whose file GitHub no longer has is closed, unless a draft k
   assert.equal(restoredTabMissing(await loadLocation(gh, none, readme), readme, false), false);
   const same = await loadLocation(gh, { ...none, isOpen: () => true }, want);
   assert.equal(restoredTabMissing(same, want, false), false, 'open already: not read, so not known');
+});
+
+// ---------------------------------------------------------------- what was read, kept (#132)
+
+const KEPT_TREE = { truncated: false, ref: 'main', etag: 'W/"t1"', entries: [
+  { path: 'docs', type: 'dir' },
+  { path: 'docs/a.md', type: 'file', sha: 'b1', size: 10 },
+  { path: 'logo.png', type: 'file', sha: 'b2', size: 100 },
+  { path: 'big.md', type: 'file', sha: 'b3', size: 50e6 },
+] };
+const KEPT = { repo: { ...R1, etag: 'W/"r1"' }, tree: KEPT_TREE };
+const WANT = { owner: 'O1', name: 'R1', ref: 'main', path: 'docs/a.md' };
+
+test('kept: keys, and who may see what was kept', () => {
+  assert.equal(treeKey({ owner: 'Octo', name: 'Notes', ref: 'Main' }), 'tree:octo/notes@Main');
+  assert.equal(blobKey('abc'), 'blob:abc');
+  assert.equal(mayShow(null, { signedIn: true }), false);
+  assert.equal(mayShow({ private: false }, { signedIn: false }), true);
+  assert.equal(mayShow({ private: true, user: 'me' }, { signedIn: false }), false, 'signed out: not a private repository’s');
+  assert.equal(mayShow({ private: true, user: 'me' }, { signedIn: true }), true, 'signed in, before GitHub says as whom');
+  assert.equal(mayShow({ private: true, user: 'me' }, { signedIn: true, login: 'me' }), true);
+  assert.equal(mayShow({ private: true, user: 'me' }, { signedIn: true, login: 'you' }), false, 'another account’s');
+});
+
+test('kept: a file shown at once from its branch’s file list and its blob’s text, as loadLocation would give it', () => {
+  assert.equal(keptBlob(WANT, KEPT), 'b1');
+  const blob = { sha: 'b1', text: '# A\n', format: { eol: '\r\n', bom: false, utf8: true } };
+  const r = cachedLocation(WANT, KEPT, blob);
+  assert.deepEqual(r.loc, { owner: 'o1', name: 'r1', ref: 'main', path: 'docs/a.md' }, 'named as the repository is');
+  assert.deepEqual(r.file, { text: '# A\n', format: blob.format, sha: 'b1' });
+  assert.equal(r.repo, KEPT.repo);
+  assert.equal(r.tree, KEPT_TREE);
+  assert.deepEqual(r.known, { repo: KEPT.repo, tree: KEPT_TREE, file: r.file, path: 'docs/a.md' });
+  // nothing to show: another blob's text, another branch, another repository, no such file, not text, no path
+  assert.equal(cachedLocation(WANT, KEPT, { ...blob, sha: 'b0' }), null);
+  assert.equal(cachedLocation(WANT, KEPT, null), null);
+  assert.equal(cachedLocation({ ...WANT, ref: 'dev' }, KEPT, blob), null);
+  assert.equal(cachedLocation({ ...WANT, name: 'r2' }, KEPT, blob), null);
+  assert.equal(keptBlob({ ...WANT, path: 'docs/gone.md' }, KEPT), null);
+  assert.equal(keptBlob({ ...WANT, path: 'docs' }, KEPT), null);
+  assert.equal(keptBlob({ ...WANT, path: 'logo.png' }, KEPT), null);
+  assert.equal(keptBlob({ ...WANT, path: 'big.md' }, KEPT), null);
+  assert.equal(keptBlob({ ...WANT, path: undefined }, KEPT), null);
+  assert.equal(keptBlob({ owner: 'o1', name: 'r1', path: 'docs/a.md' }, KEPT), null, 'no branch named');
+});
+
+test('kept: the least recently used go first, within the limits; those in use stay', () => {
+  const seen = [
+    { key: 'a', used: 1, bytes: 10 }, { key: 'b', used: 5, bytes: 10 }, { key: 'c', used: 3, bytes: 50 }, { key: 'd', used: 4, bytes: 10 },
+  ];
+  assert.deepEqual(evictions(seen, {}), []);
+  assert.deepEqual(evictions(seen, { maxItems: 2 }).sort(), ['a', 'c']);
+  assert.deepEqual(evictions(seen, { maxBytes: 30 }).sort(), ['a', 'c'], 'c does not fit after b and d: it goes, and so does a, older');
+  assert.deepEqual(evictions(seen, { maxBytes: 75 }).sort(), ['a']);
+  assert.deepEqual(evictions(seen, { maxItems: 1, keep: ['a'] }).sort(), ['b', 'c', 'd']);
+});
+
+/** A fake GitHub with ETags: what it is asked with, and whether it answers 304. */
+function etagGh({ treeEtag = 'W/"t1"', entries = KEPT_TREE.entries, files = {} } = {}) {
+  const calls = [];
+  return {
+    calls,
+    async repo(owner, name, known) {
+      calls.push(`repo ${known?.etag || ''}`);
+      return known?.etag === 'W/"r1"' ? known : { ...R1, etag: 'W/"r1"' };
+    },
+    async branches() { return []; },
+    async tree(owner, name, ref, known) {
+      calls.push(`tree ${known?.etag || ''}`);
+      return known?.etag === treeEtag ? known : { truncated: false, entries, etag: treeEtag };
+    },
+    async getFile(owner, name, path) {
+      calls.push(`file ${path}`);
+      return files[path] ?? null;
+    },
+  };
+}
+
+test('kept: checked with GitHub, the file is not read again while the file list (unchanged, or changed elsewhere) has it at the same blob', async () => {
+  const shown = cachedLocation(WANT, KEPT, { sha: 'b1', text: '# A\n', format: { eol: '\n' } });
+  const cur = { repo: null, tree: null, loc: null, known: shown.known };
+  // nothing changed: two 304s
+  let gh = etagGh();
+  let r = await loadLocation(gh, cur, WANT);
+  assert.deepEqual(gh.calls, ['repo W/"r1"', 'tree W/"t1"']);
+  assert.equal(r.file, shown.file);
+  assert.equal(recheck(shown, r), 'same');
+  // another file changed: the list is read anew, the file is still at b1
+  gh = etagGh({ treeEtag: 'W/"t2"', entries: [...KEPT_TREE.entries, { path: 'new.md', type: 'file', sha: 'b9', size: 1 }] });
+  r = await loadLocation(gh, cur, WANT);
+  assert.deepEqual(gh.calls, ['repo W/"r1"', 'tree W/"t1"']);
+  assert.equal(r.tree.entries.length, 5);
+  assert.equal(recheck(shown, r), 'same');
+  // the file changed: read
+  gh = etagGh({ treeEtag: 'W/"t3"', entries: [{ path: 'docs/a.md', type: 'file', sha: 'b7', size: 10 }], files: { 'docs/a.md': { text: '# A, changed\n', sha: 'b7' } } });
+  r = await loadLocation(gh, cur, WANT);
+  assert.deepEqual(gh.calls, ['repo W/"r1"', 'tree W/"t1"', 'file docs/a.md']);
+  assert.equal(recheck(shown, r), 'changed');
+  // the file deleted: getFile's null
+  gh = etagGh({ treeEtag: 'W/"t4"', entries: [] });
+  r = await loadLocation(gh, cur, WANT);
+  assert.equal(recheck(shown, r), 'gone');
+  assert.equal(restoredTabMissing(r, WANT, false), true, 'its tab closed, as a restored one’s (#129)');
+  // what is known of another repository is not used
+  gh = etagGh();
+  await loadLocation(gh, { repo: null, tree: null, loc: null, known: shown.known }, { ...WANT, owner: 'o2', name: 'r2' }).catch(() => {});
+  assert.deepEqual(gh.calls.slice(0, 1), ['repo ']);
 });

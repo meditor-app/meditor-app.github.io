@@ -160,6 +160,12 @@ const encRef = (ref) => {
   return encodeURIComponent(ref);
 };
 
+/**
+ * What request() answers a conditional request with (`etag`, sent as If-None-Match) when GitHub
+ * says nothing changed (304), which does not count against the rate limit.
+ */
+export const NOT_MODIFIED = Symbol('not modified');
+
 export class GitHub {
   /**
    * @param {string|null|{token(): Promise<string|null>, refresh?(): Promise<boolean>, kind?: string}} auth
@@ -175,11 +181,12 @@ export class GitHub {
 
   get signedIn() { return !!this.auth; }
 
-  async request(method, path, { body, accept, raw } = {}, retried = false) {
+  async request(method, path, { body, accept, raw, etag } = {}, retried = false) {
     const headers = {
       Accept: accept || 'application/vnd.github+json',
       'X-GitHub-Api-Version': '2022-11-28',
     };
+    if (etag) headers['If-None-Match'] = etag;
     const token = this.auth ? await this.auth.token() : null;
     if (token) headers.Authorization = `Bearer ${token}`;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
@@ -195,8 +202,9 @@ export class GitHub {
     // an app token can expire early (revoked, clock skew): renew it once and try again. A
     // renewal that failed for now throws its own error, not the 401 that would end the sign-in.
     if (res.status === 401 && !retried && this.auth?.renew && await this.auth.renew()) {
-      return this.request(method, path, { body, accept, raw }, true);
+      return this.request(method, path, { body, accept, raw, etag }, true);
     }
+    if (res.status === 304 && etag) return NOT_MODIFIED;
     if (!res.ok) {
       let data = null;
       try { data = await res.json(); } catch { /* not JSON */ }
@@ -243,8 +251,14 @@ export class GitHub {
     return list.map(slimRepo);
   }
 
-  async repo(owner, name) {
-    return slimRepo(await this.request('GET', repoUrl(owner, name)));
+  /**
+   * A repository (slimRepo), with the `etag` GitHub gave it. `known`: one read before, asked for
+   * again only if it changed (If-None-Match), else it is the answer.
+   */
+  async repo(owner, name, known = null) {
+    const res = await this.request('GET', repoUrl(owner, name), { raw: 'response', etag: known?.etag });
+    if (res === NOT_MODIFIED) return known;
+    return withEtag(slimRepo(await res.json()), res);
   }
 
   async branches(owner, name) {
@@ -252,14 +266,20 @@ export class GitHub {
     return list.map((b) => ({ name: b.name, sha: b.commit.sha }));
   }
 
-  /** Every path in the branch, files and directories, plus whether GitHub truncated it. */
-  async tree(owner, name, ref) {
-    const t = await this.request('GET', `${repoUrl(owner, name)}/git/trees/${encRef(ref)}?recursive=1`);
-    return {
+  /**
+   * Every path in the branch, files and directories, plus whether GitHub truncated it, and the
+   * `etag` GitHub gave it. `known`: one read before, asked for again only if the branch's tree
+   * changed (If-None-Match), else it is the answer.
+   */
+  async tree(owner, name, ref, known = null) {
+    const res = await this.request('GET', `${repoUrl(owner, name)}/git/trees/${encRef(ref)}?recursive=1`, { raw: 'response', etag: known?.etag });
+    if (res === NOT_MODIFIED) return known;
+    const t = await res.json();
+    return withEtag({
       truncated: !!t.truncated,
       entries: t.tree.filter((e) => e.type === 'blob' || e.type === 'tree')
         .map((e) => ({ path: e.path, type: e.type === 'tree' ? 'dir' : 'file', sha: e.sha, size: e.size, mode: e.mode })),
-    };
+    }, res);
   }
 
   /**
@@ -615,6 +635,12 @@ export function recordCommit(entries, blobs) {
     entries.push({ path, type: 'file', sha, mode: '100644' });
   }
   return entries;
+}
+
+/** `o` with the ETag of the response `res`, if it had one. */
+function withEtag(o, res) {
+  const etag = res.headers?.get?.('etag');
+  return etag ? { ...o, etag } : o;
 }
 
 function slimRepo(r) {

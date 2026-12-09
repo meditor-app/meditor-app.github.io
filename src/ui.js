@@ -36,7 +36,7 @@ import { saveDraftNow, askKeep, onStorage } from './ui/keepdrafts.js';
 import { openLocal, pickLocal, saveAs, saveLocal } from './ui/localfiles.js';
 import { menuFor, closeMenu, onMenuKey } from './ui/menus.js';
 import { onSrcMoreClick, onSrcSettingsClick, onViewSettingsClick } from './ui/srcmenu.js';
-import { go, route, switchBranch } from './ui/navigation.js';
+import { go, route, switchBranch, showKeptAtBoot } from './ui/navigation.js';
 import { onPaste, onDragOver, onDrop } from './ui/paste.js';
 import { renderPreview } from './ui/preview.js';
 import { onPreviewClick, onPreviewCopy, onPreviewDblClick } from './ui/previewevents.js';
@@ -45,6 +45,7 @@ import { openQuick, initQuick } from './ui/quickswitch.js';
 import { onRecentClick } from './ui/recent.js';
 import { initTabs, restoreTabs, saveTabs, onTabKey, anyLocalDirty, forgetRepos, closeDoc } from './ui/tabs.js';
 import { refreshRepos, openRepoDialog, renderRepoList, openByUrl } from './ui/repos.js';
+import { forgetPrivate } from './ui/repocache.js';
 import { sync, syncFrom } from './ui/scrollsync.js';
 import { initSuggest } from './ui/suggest.js';
 import { initTypography } from './ui/typography.js';
@@ -444,6 +445,10 @@ export async function boot() {
   }
   credStore.del(K.oldToken);
 
+  initTabs();
+  restoreTabs();
+  // the file the address names, as it was last read here, while GitHub is asked (#132)
+  const kept = showKeptAtBoot().catch((e) => report(e, 'showing the file as it was last read'));
   // back from github.com, or signed in from before; then go wherever the address says
   await finishSignIn();
   if (auth.creds && !state.user) {
@@ -453,6 +458,7 @@ export async function boot() {
       report(e, 'checking the sign-in');
       if (!keepSignIn(e)) {
         auth.save(null);
+        forgetPrivate();
         toast('Your GitHub sign-in has expired; please sign in again.', 4000, { error: true });
       } else {
         // offline or rate-limited: carry on with what we have
@@ -461,8 +467,7 @@ export async function boot() {
     }
   }
   showAccount();
-  initTabs();
-  restoreTabs();
+  await kept;
   await route();
   updateStats();
   // files opened with the installed app, from the operating system (manifest "file_handlers"):

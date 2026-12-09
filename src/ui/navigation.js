@@ -3,16 +3,18 @@
 // what there is to say of it in the banner.
 
 import { escapeHtml } from '../markdown.js';
-import { PLAIN_FORMAT } from '../github.js';
+import { GitHub, PLAIN_FORMAT } from '../github.js';
 import { parseFragment, formatFragment, githubUrl, basename } from '../links.js';
 import { shortcutText } from '../find.js';
 import { notTextKind, MAX_TEXT_BYTES } from '../filetypes.js';
 import { formatSize } from '../images.js';
 import { newFileText } from '../drafts.js';
-import { loadLocation, latest, sameRepo, NotTextError, restoredTabFailed, restoredTabMissing } from '../nav.js';
+import { loadLocation, latest, sameRepo, NotTextError, restoredTabFailed, restoredTabMissing, recheck } from '../nav.js';
+import { signInReturn } from '../auth.js';
 import { SCRATCH, locKey, localKey } from '../tabs.js';
 import { parseTextFragment } from '../sharetext.js';
 import { localTitle } from '../localfile.js';
+import { auth } from './account.js';
 import { checkOtherDevices } from './backups.js';
 import { updateCommitButton } from './commit.js';
 import { $, IS_MAC, K, store, drafts, state, toast, status, busy, draftWarning, phone } from './context.js';
@@ -33,6 +35,7 @@ import { showShare } from './share.js';
 import { openShared } from './sharedtext.js';
 import { activateDoc, dropDoc } from './tabs.js';
 import { rememberRecent } from './recent.js';
+import { lookup, remember, forgetTree } from './repocache.js';
 import { renderTree, renderBranches } from './tree.js';
 import { applyView } from './view.js';
 
@@ -142,19 +145,39 @@ async function applyLocation(want) {
       open.tree = state.tree;
       open.branches = state.branches;
     }
-    if (open.repo && sameRepo(open.repo, want) && open.tree?.ref === want.ref) {
+    if (open.repo && sameRepo(open.repo, want) && open.tree?.ref === want.ref && !open.unverified) {
       if (open !== active) activateDoc(open);
       else renderTree();
       renderBranches();
       return;
     }
   }
+  // a file read before shows at once, as it was then (#132), and is checked with GitHub below
+  // (at boot, showKeptAtBoot may have shown it, named as GitHub names the repository)
+  const sameFile = (l) => !!l && sameRepo(l, want) && l.ref === want.ref && l.path === want.path;
+  let shown = open?.loaded ? open.unverified : sameFile(active.unverified?.loc) ? active.unverified : null;
+  if (!shown && !open?.loaded && want.ref && want.path) {
+    const c = await lookup(want);
+    if (c && (!open || tabs.items.includes(open)) && !tabs.find(locKey(c.loc))?.loaded) shown = showKept(c);
+  }
+  if (shown && open?.loaded && open !== active) activateDoc(open);
   let r;
+  const prev = { repo: state.repo, tree: state.tree };
   try {
     const notText = (loc) => state.notText.get(notTextKey(loc));
     const isOpen = (loc) => !!tabs.find(locKey(loc))?.loaded;
-    r = await loadLocation(state.gh, { repo: state.repo, tree: state.tree, loc: state.loc, notText, isOpen }, want, busy);
+    // (shown already: checked quietly, its repository and file list read again only if they changed)
+    r = shown
+      ? await loadLocation(state.gh, { repo: null, tree: null, loc: null, notText, isOpen: () => false, known: shown.known }, want)
+      : await loadLocation(state.gh, { repo: state.repo, tree: state.tree, loc: state.loc, notText, isOpen }, want, busy);
   } catch (e) {
+    if (shown && !(e instanceof NotTextError)) {
+      keptUnchecked(shown, want, e);
+      return;
+    }
+    // (shown as kept, and no longer text: it goes, as below)
+    const kd = shown && keptDoc(shown);
+    if (kd) dropDoc(kd);
     // a file that is not text (or too large) opens on GitHub instead: say so, with a link
     if (!(e instanceof NotTextError)) report(e, `opening ${want.path || 'a repository'}`);
     if (e instanceof NotTextError) {
@@ -176,6 +199,13 @@ async function applyLocation(want) {
     }
     // nothing has changed (busy said why)
     addressBack(gone);
+    return;
+  }
+  // kept for the next start: the file list if it was read anew, and the text
+  const same = shown && r.tree.etag && r.tree.etag === shown.known.tree.etag;
+  remember({ ...r, tree: r.tree !== prev.tree && !same ? r.tree : null });
+  if (shown) {
+    settleKept(shown, want, r);
     return;
   }
   // a tab closed while its file was read: not opened again
@@ -221,6 +251,112 @@ async function applyLocation(want) {
     d.branches = bs;
     if (d === active) renderBranches();
   });
+}
+
+// ---------------------------------------------------------------- shown as kept (#132)
+//
+// A file read before is shown at once from what this browser kept of it (repocache.js): the
+// branch's file list and the file's text at the blob it was at. Its document is `unverified`
+// until GitHub has said whether that is still so (applyLocation reads it again, quietly, with
+// conditional requests); it is not committed until then (commit.js). If the file changed on
+// GitHub meanwhile, the latest version is shown, and what was typed over the one shown is a
+// draft of it, which the banner offers to merge; one deleted closes its tab as a restored tab's
+// would (#129).
+
+/** Shows what lookup found (nav.js cachedLocation) of a file: in its tab, unverified. Returns it. */
+function showKept(c) {
+  if (!sameRepo(state.repo, c.repo)) state.open = new Set();
+  const d = showFile(c.loc, c.file, { repo: c.repo, tree: c.tree, branches: [] });
+  d.unverified = c;
+  renderBranches();
+  return c;
+}
+
+/**
+ * At boot, before GitHub has answered anything (not even who is signed in): the file the
+ * address names, if it was read before, shown as it was then (applyLocation checks it once the
+ * page routes).
+ */
+export async function showKeptAtBoot() {
+  if (signInReturn(location.search, null)) return;
+  const want = parseFragment(location.hash);
+  if (!want?.ref || !want.path || tabs.find(locKey(want))?.loaded) return;
+  const c = await lookup(want);
+  if (!c || navigating()) return;
+  // (its images, in a private repository, are read with the sign-in there is, not yet checked)
+  if (auth.creds && !state.gh.auth) state.gh = new GitHub(auth);
+  showKept(c);
+}
+
+/** The document showing `shown` (what showKept showed), if it still does. */
+function keptDoc(shown) {
+  const d = tabs.find(locKey(shown.loc));
+  return d?.unverified === shown ? d : null;
+}
+
+/** GitHub has said what the file shown as kept is now (`r`, loadLocation's): taken. */
+function settleKept(shown, want, r) {
+  const d = keptDoc(shown);
+  if (!d) return; // (closed, or shown anew, meanwhile)
+  d.unverified = null;
+  const how = recheck(shown, r);
+  if (how === 'same') {
+    Object.assign(d, { repo: r.repo, tree: r.tree });
+    if (d === active) {
+      renderTree();
+      updateCommitButton();
+    }
+  } else if (d !== active) {
+    // (read again, as it is now, when it comes to the front; what was typed in it is a draft since it was left)
+    Object.assign(d, { loaded: false, repo: null, tree: null });
+  } else {
+    // what was typed over the version shown: a draft of it, made on it (showFile keeps it)
+    saveDraftNow();
+    if (how === 'gone' && restoredTabMissing(r, want, !!store.get(draftKey(r.loc)))) {
+      closeGone(d, want);
+      forgetTree(r.loc);
+      addressBack(true);
+      return;
+    }
+    showFile(r.loc, r.file, { repo: r.repo, tree: r.tree, branches: d.branches });
+    if (how === 'changed' && $('banner').hidden) toast(`${escapeHtml(r.loc.path)} has changed on GitHub since it was last opened here: this is its latest version.`, 6000);
+  }
+  if (d === active) renderBranches();
+  r.branches?.then((bs) => {
+    if (!bs || !tabs.items.includes(d)) return;
+    d.branches = bs;
+    if (d === active) renderBranches();
+  });
+}
+
+/**
+ * The file shown as kept could not be checked with GitHub (`e`): offline, say. It stays shown,
+ * unverified (it is not committed so). One GitHub says is gone, or no longer shows (a private
+ * repository, and the sign-in no longer reaches it), goes.
+ */
+function keptUnchecked(shown, want, e) {
+  const d = keptDoc(shown);
+  if (!d) return;
+  const fate = restoredTabFailed(e);
+  if (fate === 'close' || fate === 'hidden') {
+    forgetTree(shown.loc);
+    if (d === active) saveDraftNow();
+    if (fate === 'close' && !store.get(draftKey(shown.loc))) {
+      closeGone(d, want);
+    } else {
+      dropDoc(d);
+      toast(`${escapeHtml(want.path)} could not be opened: GitHub does not show ${escapeHtml(`${want.owner}/${want.name}`)} (it may be private, or have been renamed or deleted). Its tab is closed.`, 10000, { error: true });
+    }
+    addressBack(true);
+    return;
+  }
+  if (d === active) status(`${shown.loc.path} is shown as it was last read here: GitHub could not be reached to check it (${e?.message || e}).`, 'warn');
+}
+
+/** Checks the file shown as kept with GitHub again (an earlier check failed): resolves once done. */
+export function recheckKept() {
+  if (!active.unverified) return Promise.resolve();
+  return queued ? routing : route();
 }
 
 /** A tab restored from an earlier visit whose file is gone from GitHub: closed, with a word. */

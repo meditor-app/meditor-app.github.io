@@ -13,15 +13,16 @@ import { saveButton } from '../localfile.js';
 import { auth, installUrl, openSignin } from './account.js';
 import { $, IS_MAC, store, drafts, state, toast, status, busy, draftWarning } from './context.js';
 import { report } from './errors.js';
-import { draftKey, src, isDirty, local, localDirty } from './document.js';
+import { active, draftKey, src, isDirty, local, localDirty } from './document.js';
 import { updateDirty } from './editor.js';
 import { idbDo } from './idb.js';
 import { saveDraftNow } from './keepdrafts.js';
 import { hasSavePicker } from './localfiles.js';
 import { mergeLatest, conflictsLeft, nextConflict } from './merge.js';
-import { go, routing, notTextReason, when, showBanner, hideBanner, showDoc } from './navigation.js';
+import { go, routing, notTextReason, when, showBanner, hideBanner, showDoc, recheckKept } from './navigation.js';
 import { imagesOf, forgetImages, imagesToCommit } from './paste.js';
 import { rememberRecent } from './recent.js';
+import { rememberText, forgetTree } from './repocache.js';
 import { committedElsewhere, renderTabs } from './tabs.js';
 import { renderTree, renderBranches } from './tree.js';
 
@@ -68,6 +69,12 @@ export function openCommitDialog() {
   if (!state.user) {
     toast('Sign in to GitHub to commit.');
     openSignin();
+    return;
+  }
+  // shown as it was last read here (#132): not committed on until GitHub has said it still is
+  if (active.unverified) {
+    toast(`${escapeHtml(loc.path)} is shown as it was last read here, and is still being checked with GitHub: commit again in a moment.`);
+    recheckKept();
     return;
   }
   const repo = state.repo;
@@ -352,6 +359,7 @@ async function commitNow() {
   const openIn = chosen.some((r) => r.open);
   try {
     if (!chosen.length) throw new Error('Choose the files to commit.');
+    if (openIn && active.unverified) throw new Error(`${loc.path} has not been checked with GitHub yet: close this and commit again in a moment.`);
     const files = await filesToCommit(chosen);
     // the images pasted into them, in the same commit
     const openImgs = openIn ? imagesToCommit() : [];
@@ -386,6 +394,9 @@ async function commitNow() {
       r = { commit: p.commit, blobs: { [f.path]: p.sha } };
     }
     if (made) prBranchMade = null;
+    // kept for the next start: what went in, at its blobs; the branch's file list is another now
+    forgetTree({ ...loc, ref: branch });
+    for (const f of files) rememberText(state.repo, { sha: r.blobs[f.path], text: f.text, format: f.format });
     const committed = settleCommitted(files, r.blobs, openImgs, branch !== loc.ref);
     $('commitDlg').close();
     if (openIn) hideBanner();
