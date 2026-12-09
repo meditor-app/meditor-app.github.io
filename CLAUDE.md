@@ -35,8 +35,9 @@ after quedit (`~/quedit`), whose palette and panel layout it shares.
   itself when there is no worker), and only the top-level blocks an edit changed are
   replaced (`src/renderjob.js`). The renderers get no callbacks there: links and images are
   resolved on the page once the HTML is back (`fixRelative` in `src/ui/preview.js`).
-- It installs as an app (`manifest.webmanifest`, `sw.js`). A new file in `src/` must also go
-  into `SHELL` in `sw.js` (a test checks), and a new top-level file the page needs must be
+- It installs as an app (`manifest.webmanifest`, `sw.js`: cache first, a cache per deploy,
+  see its header). A new file in `src/` must also go into `SHELL` in `sw.js` (`FONTS` for a
+  font; a test checks), and a new top-level file the page needs must be
   copied in `.github/workflows/pages.yml`. The PNG icons are rendered from `icons/icon.svg`
   and `icons/icon-maskable.svg` with `rsvg-convert`: `icon-192.png`, `icon-512.png` and
   `github-app-logo.png` (512 px, uploaded by hand in the GitHub App's settings) from the first,

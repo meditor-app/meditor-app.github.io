@@ -398,6 +398,8 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
 meditor can be installed like a desktop (or phone) application: its own window and icon,
 started from the dock or the applications menu, and it opens without a network — the
 scratchpad, drafts and recent files work offline; opening and committing files need GitHub.
+It starts from its own copy of the site, so a new version arrives in the background: a
+message then offers to reload into it (your drafts are kept).
 
 - **Chrome, Edge** (Windows, macOS, Linux, ChromeOS, Android): the **install app** button in
   meditor's top bar, or the install icon at the right of the address bar.
