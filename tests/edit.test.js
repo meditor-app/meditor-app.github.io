@@ -116,6 +116,11 @@ test('Enter continues lists and quotes', () => {
   assert.equal(continueList({ text: t, start: t.length, end: t.length }).text, '  - [x] a\n  - [ ] ');
   assert.equal(show(continueList(S('- a\n- |'))), '- a\n|');
   assert.equal(show(continueList(S('> q|'))), '> q\n> |');
+  assert.equal(show(continueList(S('> q\n> |'))), '> q\n|'); // an empty one ends it
+  // at the start of a quoted line's text: the line breaks, the marker stays (#120)
+  assert.equal(show(continueList(S('> |foo'))), '> \n> |foo');
+  assert.equal(show(continueList(S('>|foo'))), '>\n>|foo');
+  assert.equal(show(continueList(S('> > |foo'))), '> > \n> > |foo');
   assert.equal(continueList(S('plain|')), null);
 });
 
