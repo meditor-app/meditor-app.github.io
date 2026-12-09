@@ -5,6 +5,7 @@ import { renderJob, splitBlocks, diffBlocks, loadJimbeamer, jimbeamerLoaded } fr
 import { RenderQueue } from '../src/renderqueue.js';
 import { renderMarkdown } from '../src/markdown.js';
 import { renderDeck } from '../src/jimbeamer.js';
+import { countWords } from '../src/edit.js';
 import { bigReadme, bigDeck, bigMaths } from './bigdocs.js';
 import { VECTORS } from './xss-vectors.js';
 import { assertLinear } from './timing.js';
@@ -56,10 +57,22 @@ test('the worker renders jobs and answers with their sequence number', async () 
   onMessage({ data: { seq: 8, kind: 'local', text: '<div>\n\nunclosed\n' } });
   assert.equal(replies[1].html, renderMarkdown('<div>\n\nunclosed\n'));
   assert.equal(replies[1].blocks, undefined);
+  // the word count, if asked for (#132), as the page counts them: after the page, once no
+  // newer job has come for a moment (only the last one's)
+  const long = bigReadme(600);
+  replies.length = 0;
+  onMessage({ data: { seq: 9, kind: 'local', text: long, words: true } });
+  onMessage({ data: { seq: 10, kind: 'jimbeamer', text: bigDeck(5), words: true } });
+  assert.deepEqual(replies.map((r) => r.seq), [9, 10]);
+  await new Promise((r) => setTimeout(r, 400));
+  assert.deepEqual(replies.slice(2), [{ of: 10, words: countWords(bigDeck(5)) }]);
+  onMessage({ data: { seq: 11, kind: 'local', text: long, words: true } });
+  await new Promise((r) => setTimeout(r, 400));
+  assert.deepEqual(replies.slice(4), [{ of: 11, words: countWords(long) }]);
   delete globalThis.self;
   // what the worker may import: the renderers, nothing of the page's
   const imports = [...read('src/render-worker.js').matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1]);
-  assert.deepEqual(imports, ['./jimbeamer.js', './renderjob.js']);
+  assert.deepEqual(imports, ['./jimbeamer.js', './renderjob.js', './edit.js']);
 });
 
 test('the page puts HTML into the document only sanitised, or as a job of the renderers', () => {

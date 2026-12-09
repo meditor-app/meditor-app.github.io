@@ -10,7 +10,7 @@ import { formatFragment, resolveRef, githubUrl, rawUrl, mapSrcset } from '../lin
 import { $, PIXEL, state, status } from './context.js';
 import { report } from './errors.js';
 import { active, docKey, isMdDoc, isDeckDoc, renderer, setRenderer, src } from './document.js';
-import { renderTimer } from './editor.js';
+import { renderTimer, noteWords, updateStats } from './editor.js';
 import { notTextKey, notTextReason } from './navigation.js';
 import { sync } from './scrollsync.js';
 import { noteSteps, restoreSteps } from './steps.js';
@@ -94,9 +94,19 @@ function giveUpWorker() {
   const left = q.abandon();
   if (left) renderPreview(true).finally(() => q.settle(Infinity));
   else q.settle(Infinity);
+  updateStats(); // (the words the worker was to count: the page counts them now)
 }
 
+// the texts of the last jobs sent, by their seq: for the word counts that come after them
+const sentTexts = new Map();
+
 function fromWorker(msg) {
+  if (msg && 'of' in msg) {
+    // a word count, of a job's text (whether or not its page is still shown)
+    const text = sentTexts.get(msg.of);
+    if (text !== undefined && typeof msg.words === 'number') noteWords(text, msg.words);
+    return;
+  }
   const job = queue?.receive(msg);
   // (not if the page shows newer text already, or another renderer's page)
   if (job && job.at >= shownAt && renderer() === job.kind) {
@@ -107,6 +117,15 @@ function fromWorker(msg) {
     else show(job, msg.blocks ? { blocks: msg.blocks } : { html: msg.html }, 'worker');
   }
   queue?.settle(msg.seq);
+}
+
+/**
+ * Whether the render worker counts the words of `text` (#132): a long text the worker
+ * renders. Its count comes after the page, as typing pauses (noteWords), and the page does
+ * not count it.
+ */
+export function workerCounts(text) {
+  return text.length > SMALL && renderer() !== 'github' && !!startWorker();
 }
 
 /** How long typing waits before the preview is rendered again (ms). */
@@ -189,7 +208,12 @@ export async function renderPreview(now = false) {
     $('renderNote').textContent = '';
   }
   const job = { kind: by, text, doc: pageId(by), at: seq };
-  if (text.length > SMALL && startWorker()) return queue.request(job).done;
+  if (text.length > SMALL && startWorker()) {
+    const r = queue.request({ ...job, words: true });
+    sentTexts.set(r.seq, text);
+    for (const k of sentTexts.keys()) if (sentTexts.size > 3) sentTexts.delete(k);
+    return r.done;
+  }
   let res;
   try {
     res = renderJob(job);

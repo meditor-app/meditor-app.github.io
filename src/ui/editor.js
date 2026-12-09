@@ -23,7 +23,7 @@ import { saveDraftNow } from './keepdrafts.js';
 import { openMenu } from './menus.js';
 import { showMergeBanner } from './merge.js';
 import { paste } from './paste.js';
-import { renderPreview, renderDelay } from './preview.js';
+import { renderPreview, renderDelay, workerCounts } from './preview.js';
 import { sync, keepCaretInView } from './scrollsync.js';
 import { suggestKey } from './suggest.js';
 import { markTab } from './tabs.js';
@@ -270,22 +270,50 @@ export function updateDirty() {
 }
 
 
-// The word count reads the whole text: in a long document, not at every keystroke but once
-// typing pauses (the count shown until then is the one before the edit)
-let words = { text: null, n: 0 };
+// The word count reads the whole text: tens of milliseconds in a long document. So a long
+// document's count comes from the render worker, after its page (#132: noteWords); until it
+// does, the count shown is the one before the edit, or '…' for a document not yet counted.
+// Without the worker (GitHub renders the page, or there is no worker), a long document is
+// counted here, but not at every keystroke: once typing (or pasting) pauses. A short one is
+// counted at once.
+const counted = []; // the last few texts counted, {text, n}: several documents' (tabs)
 let wordsTimer;
+
+/** `text` has `n` words (counted by the render worker). */
+export function noteWords(text, n) {
+  remember(text, n);
+  if (text === src().value) updateStats();
+}
+
+function remember(text, n) {
+  const i = counted.findIndex((c) => c.text === text);
+  if (i >= 0) counted.splice(i, 1);
+  counted.push({ text, n });
+  if (counted.length > 3) counted.shift();
+}
+
+/** The word count to show for `text` (the open document's): a number, or null if not yet known. */
 function wordCount(text) {
-  if (text === words.text) return words.n;
+  const known = counted.findLast((c) => c.text === text);
+  if (known) return (active.words = known.n);
   clearTimeout(wordsTimer);
-  if (text.length > 20000 && words.text && Math.abs(text.length - words.text.length) < 1000) {
-    wordsTimer = setTimeout(() => {
-      words = { text: src().value, n: countWords(src().value) };
-      updateStats();
-    }, 500);
-    return words.n;
+  if (text.length > 20000) {
+    const worker = workerCounts(text);
+    if (worker || active.words !== undefined) {
+      // (with the worker, this is only in case its count does not come: the rendering
+      // failed, or the page was not rendered again, its text being one rendered before)
+      wordsTimer = setTimeout(() => {
+        const now = src().value;
+        if (counted.some((c) => c.text === now)) return;
+        if (now.length > 20000) remember(now, countWords(now));
+        updateStats();
+      }, worker ? 3000 : 500);
+      return active.words ?? null;
+    }
   }
-  words = { text, n: countWords(text) };
-  return words.n;
+  const n = countWords(text);
+  remember(text, n);
+  return (active.words = n);
 }
 
 export function updateStats() {
@@ -296,7 +324,8 @@ export function updateStats() {
   const line = lineOf(text, at);
   setCaretLine(line);
   const col = at - (at ? text.lastIndexOf('\n', at - 1) : -1);
-  const words = isMdDoc() ? `${wordCount(text).toLocaleString()} words · ` : '';
+  const n = isMdDoc() ? wordCount(text) : undefined;
+  const words = n === undefined ? '' : `${n === null ? '…' : n.toLocaleString()} words · `;
   $('stats').textContent = `Ln ${line + 1}, Col ${col} · ${words}${(lineOf(text, text.length) + 1).toLocaleString()} lines`;
 }
 
