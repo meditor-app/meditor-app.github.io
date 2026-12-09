@@ -37,7 +37,7 @@ export function onDownloadClick(e) {
   }
   if (md) {
     items.push(
-      { label: 'web page (.html)', title: 'the rendered page as one HTML file, images included, to open in any browser', run: () => exportHtml().catch((err) => status(`Could not export the page: ${report(err, 'exporting the page').message}`, 'warn')) },
+      { label: 'web page (.html)', title: 'the rendered page as one HTML file, images included, to open in any browser', run: exportPage },
       { label: 'print or PDF…', title: 'print the rendered page, or save it as a PDF (in the print dialog)', run: printPage },
     );
   }
@@ -49,6 +49,11 @@ export function onDownloadClick(e) {
     return;
   }
   openMenu($('download'), items, e.detail === 0);
+}
+
+/** The rendered page downloaded as a web page (or the status line says why not). */
+export function exportPage() {
+  return exportHtml().catch((err) => status(`Could not export the page: ${report(err, 'exporting the page').message}`, 'warn'));
 }
 
 /** The preview, rendered from the text as it is now. */
@@ -114,7 +119,7 @@ async function exportHtml() {
 }
 
 /** Prints the rendered page alone (app.css, "print"): the browser's print dialog also saves PDFs. */
-async function printPage() {
+export async function printPage() {
   await renderedNow();
   print();
 }

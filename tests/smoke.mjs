@@ -451,6 +451,7 @@ async function key(k, { ctrl = false, shift = false } = {}) {
   const map = {
     Enter: [13, 'Enter', '\r'], a: [65, 'KeyA', 'a'], p: [80, 'KeyP', 'p'], r: [82, 'KeyR', 'r'], s: [83, 'KeyS', 's'], z: [90, 'KeyZ', 'z'], ArrowLeft: [37, 'ArrowLeft', ''], ArrowRight: [39, 'ArrowRight', ''],
     PageUp: [33, 'PageUp', ''], PageDown: [34, 'PageDown', ''], ArrowDown: [40, 'ArrowDown', ''], ArrowUp: [38, 'ArrowUp', ''], End: [35, 'End', ''], Home: [36, 'Home', ''], Escape: [27, 'Escape', ''],
+    '/': [191, 'Slash', '/'], '?': [191, 'Slash', '?'],
   };
   const [code, phys, text] = map[k];
   const modifiers = (ctrl ? 2 : 0) | (shift ? 8 : 0);
@@ -1790,6 +1791,85 @@ async function main() {
         if (!document.getElementById('menu').hidden) document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
       })()`).catch(() => {});
       await cdp.send('Emulation.clearDeviceMetricsOverride');
+    }
+  }, ['repository']);
+
+  await check('command palette: > in go to… lists commands with their keys and runs them; Ctrl+/ and ? list the shortcuts', async () => {
+    const quick = () => evaluate(`(() => {
+      const d = document.getElementById('quickDlg');
+      return { open: d.open, value: document.getElementById('quickInput').value,
+        label: document.getElementById('quickList').getAttribute('aria-label'),
+        items: [...document.querySelectorAll('#quickList li')].map((li) => li.querySelector('.nm')?.textContent + '|' + [...li.querySelectorAll('kbd')].map((k) => k.textContent).join(' ') + '|' + (li.querySelector('.tag')?.textContent ?? '')),
+        chosen: document.querySelector('#quickList li[aria-selected="true"] .nm')?.textContent };
+    })()`);
+    const prefs = () => evaluate(`JSON.parse(localStorage.getItem('meditor:prefs'))`);
+    try {
+      await evaluate(`document.getElementById('src').focus()`);
+      await key('p', { ctrl: true });
+      await waitFor('go to…', `document.getElementById('quickDlg').open && document.activeElement === document.getElementById('quickInput')`);
+      await cdp.send('Input.insertText', { text: '>' });
+      let q = await quick();
+      assert(q.label === 'commands' && q.items.length > 30, `> lists the commands: ${JSON.stringify(q)}`);
+      assert(q.items.some((i) => i === 'bold|Ctrl+B|') && q.items.some((i) => i === 'line numbers||on'), `with their keys and state: ${q.items.slice(0, 50).join('; ')}`);
+      assert(await evaluate(`document.querySelector('[data-quick="command"]').getAttribute('aria-pressed')`) === 'true', 'the commands button not pressed');
+      // a setting, by name: off, kept, the dialog closed and the focus back in the text
+      await cdp.send('Input.insertText', { text: 'line num' });
+      q = await quick();
+      assert(q.chosen === 'line numbers', `"line num" chooses ${q.chosen}`);
+      await key('Enter');
+      await waitFor('line numbers off from the palette', `!document.getElementById('quickDlg').open && !document.getElementById('lineNumbers').checked && document.activeElement === document.getElementById('src')`);
+      assert((await prefs()).lineNumbers === false, 'line numbers off, not kept');
+      // the button switches to the commands, keeping what was typed; a view
+      await key('p', { ctrl: true });
+      await waitFor('go to… again', `document.getElementById('quickDlg').open`);
+      await cdp.send('Input.insertText', { text: 'source only' });
+      await evaluate(`document.querySelector('[data-quick="command"]').click()`);
+      q = await quick();
+      assert(q.value === '>source only' && q.chosen === 'show the source only', `the commands button: ${JSON.stringify({ value: q.value, chosen: q.chosen })}`);
+      await key('Enter');
+      await waitFor('the source alone', `document.getElementById('workspace').dataset.view === 'edit' && !document.getElementById('quickDlg').open`);
+      // both panels again, and line numbers back on
+      await key('p', { ctrl: true });
+      await waitFor('go to… once more', `document.getElementById('quickDlg').open`);
+      await cdp.send('Input.insertText', { text: '>both' });
+      await key('Enter');
+      await waitFor('both panels', `document.getElementById('workspace').dataset.view === 'split'`);
+      await key('p', { ctrl: true });
+      await waitFor('go to…, for line numbers back', `document.getElementById('quickDlg').open`);
+      await cdp.send('Input.insertText', { text: '>line numbers' });
+      await key('Enter');
+      await waitFor('line numbers on again', `document.getElementById('lineNumbers').checked && JSON.parse(localStorage.getItem('meditor:prefs')).lineNumbers === true`);
+
+      // Ctrl+/ in the text: the shortcut list, only what has keys
+      await evaluate(`document.getElementById('src').focus()`);
+      const before = await evaluate(`document.getElementById('src').value`);
+      await key('/', { ctrl: true });
+      await waitFor('the shortcut list by Ctrl+/', `document.getElementById('quickDlg').open && document.getElementById('quickInput').value === '?'`);
+      q = await quick();
+      assert(q.label === 'keyboard shortcuts' && q.items.every((i) => i.split('|')[1]), `only shortcuts: ${q.items.join('; ')}`);
+      assert(q.items.includes('bold|Ctrl+B|') && q.items.includes('paste as plain text|Ctrl+Shift+V|') && q.items.includes('redo|Ctrl+Shift+Z Ctrl+Y|'), `the shortcuts: ${q.items.join('; ')}`);
+      await cdp.send('Input.insertText', { text: 'ctrl+k' });
+      q = await quick();
+      assert(q.chosen === 'link', `?ctrl+k chooses ${q.chosen}`);
+      await key('Escape');
+      await waitFor('closed', `!document.getElementById('quickDlg').open`);
+      assert(await evaluate(`document.getElementById('src').value`) === before, 'Ctrl+/ changed the text');
+      // ? in the text types a ?; in the rendered panel, it lists the shortcuts
+      await evaluate(`(() => { const t = document.getElementById('src'); t.focus(); t.setSelectionRange(t.value.length, t.value.length); })()`);
+      await key('?', { shift: true });
+      await waitFor('? typed into the text', `document.getElementById('src').value.endsWith('?')`);
+      assert(!await evaluate(`document.getElementById('quickDlg').open`), '? in the text opened the shortcut list');
+      await evaluate(`(() => { const t = document.getElementById('src'); t.setSelectionRange(t.value.length - 1, t.value.length); document.execCommand('delete'); })()`);
+      await evaluate(`(() => { const p = document.getElementById('previewScroll'); p.tabIndex = p.tabIndex; p.focus(); })()`);
+      await key('?', { shift: true });
+      await waitFor('the shortcut list by ? in the rendered panel', `document.getElementById('quickDlg').open && document.getElementById('quickInput').value === '?'`);
+      await key('Escape');
+    } finally {
+      await evaluate(`(() => {
+        if (document.getElementById('quickDlg').open) document.getElementById('quickDlg').close();
+        if (!document.getElementById('lineNumbers').checked) document.getElementById('lineNumbers').click();
+        document.querySelector('button[data-view="split"]').click();
+      })()`).catch(() => {});
     }
   }, ['repository']);
 

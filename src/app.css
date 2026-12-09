@@ -720,6 +720,12 @@ a.minor:hover { color: var(--accent); }
 .quicklist .heading.lv4 { padding-left: 50px; }
 .quicklist .heading.lv5 { padding-left: 64px; }
 .quicklist .heading.lv6 { padding-left: 78px; }
+/* a command (after >) or a shortcut (after ?): its keys at the right; one with nothing to run
+   from here (a key that works where it is pressed) dimmed */
+.quicklist .command .nm { flex: none; max-width: 100%; }
+.quicklist .command .keys { flex: none; margin-left: auto; display: flex; gap: 4px; }
+.quicklist .command.info .nm { color: var(--ink-soft); }
+.quicklist kbd { font: 11px var(--mono); border: 1px solid var(--rule); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: var(--plate); color: var(--ink-soft); white-space: nowrap; }
 .quicknote { margin: 0 !important; padding: 0 4px; }
 .quickkeys { margin: 0 !important; padding: 0 4px; }
 .quickkeys kbd { font: 11px var(--mono); border: 1px solid var(--rule); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: var(--plate); color: var(--ink-soft); }
@@ -727,6 +733,8 @@ a.minor:hover { color: var(--accent); }
   /* a phone: at the top, above the keyboard; rows a finger can hit */
   .dlg.quick { margin-top: 8px; max-height: calc(var(--vvh, 100dvh) - 16px); }
   .quicklist li { padding: 9px 10px; flex-wrap: wrap; row-gap: 0; }
+  .quickhead { flex-wrap: wrap; }
+  .quickhead input { flex-basis: 100%; }
   .quicklist .heading.lv2 { padding-left: 20px; }
   .quicklist .heading.lv3, .quicklist .heading.lv4, .quicklist .heading.lv5, .quicklist .heading.lv6 { padding-left: 32px; }
   .quickkeys { display: none; }

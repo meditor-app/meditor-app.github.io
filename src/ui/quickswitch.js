@@ -5,11 +5,14 @@ import { dirname, basename } from '../links.js';
 import { quickOpenShortcut } from '../find.js';
 import { isMarkdown } from '../filetypes.js';
 import { jimbeamerOutline } from '../jimbeamer.js';
-import { parseQuery, rankFiles, highlightHtml, outline, filterHeadings } from '../quickopen.js';
+import { parseQuery, withMode, rankFiles, highlightHtml, outline, filterHeadings } from '../quickopen.js';
+import { filterCommands, shortcutListKey } from '../commands.js';
 import { $, IS_MAC, keyInfo, K, store, state } from './context.js';
 import { isMdDoc, isDeckDoc, renderer, src } from './document.js';
 import { updateStats } from './editor.js';
+import { report } from './errors.js';
 import { go, notTextKey, notTextReason } from './navigation.js';
+import { actionOf, initPalette } from './palette.js';
 import { caretBox } from './scrollsync.js';
 import { closeSuggest } from './suggest.js';
 import { draftPaths } from './tree.js';
@@ -20,11 +23,14 @@ import { closeDrawer } from './view.js';
 // Ctrl+P (or "go to…"): a dialog that fuzzy-matches what is typed against the files of the
 // branch that meditor opens (those the file list does not grey out), recent ones first; or,
 // after '#' (or '@'), against the open document's headings, its outline. Without a
-// repository, the recent files of any repository stand in for the file list. The pure
-// parts are in quickopen.js.
+// repository, the recent files of any repository stand in for the file list. After '>', it
+// is a command palette: meditor's commands, with their keys; after '?' (or opened by Ctrl+/,
+// or ? where it types nothing), the list of its keyboard shortcuts. The pure parts are in
+// quickopen.js and commands.js; what each command does, in palette.js.
 
-// (files: what quickFiles gave, kept while the dialog is open: not listed again at each keystroke)
-const quick = { mode: 'file', items: [], cur: -1, files: null };
+// (files: what quickFiles gave, kept while the dialog is open: not listed again at each
+// keystroke; after: the command chosen, run once the dialog has closed and given the focus back)
+const quick = { mode: 'file', items: [], cur: -1, files: null, after: null };
 const QUICK_MAX = 100;
 
 /** The branch's files that open as text, and the new ones that so far exist as drafts. */
@@ -50,10 +56,10 @@ export function openQuick(mode = 'file') {
   if (!dlg.open) {
     if (document.querySelector('dialog[open]')) return;
     closeSuggest();
-    input.value = mode === 'heading' ? '#' : '';
+    input.value = withMode('', mode);
     dlg.showModal();
-  } else if ((parseQuery(input.value).mode === 'heading') !== (mode === 'heading')) {
-    input.value = mode === 'heading' ? `#${input.value}` : input.value.replace(/^\s*[#@]/, '');
+  } else if (parseQuery(input.value).mode !== mode) {
+    input.value = withMode(input.value, mode);
   }
   renderQuick();
   input.focus();
@@ -65,10 +71,21 @@ function renderQuick() {
   const { mode, text } = parseQuery($('quickInput').value);
   quick.mode = mode;
   for (const b of document.querySelectorAll('[data-quick]')) b.setAttribute('aria-pressed', String(b.dataset.quick === mode));
-  $('quickList').setAttribute('aria-label', mode === 'heading' ? 'headings' : 'files');
+  $('quickList').setAttribute('aria-label', { heading: 'headings', command: 'commands', shortcut: 'keyboard shortcuts' }[mode] ?? 'files');
   let note = '';
   let best = 0;
-  if (mode === 'heading') {
+  if (mode === 'command' || mode === 'shortcut') {
+    // the commands that can be run now; the shortcuts all (those of what cannot be done now
+    // are still worth knowing)
+    const shortcuts = mode === 'shortcut';
+    quick.items = filterCommands(text, undefined, { mac: IS_MAC, shortcuts }).flatMap((h) => {
+      const action = actionOf(h.cmd.id);
+      const can = !!action && action.available();
+      if (!shortcuts && !can) return [];
+      return [{ kind: 'command', ...h, action: can ? action : null }];
+    });
+    note = quick.items.length ? '' : shortcuts ? 'No shortcut matches.' : 'No command matches.';
+  } else if (mode === 'heading') {
     const heads = !isMdDoc() ? [] : isDeckDoc() ? jimbeamerOutline(src().value) : outline(src().value);
     const r = filterHeadings(text, heads);
     quick.items = r.items.slice(0, 500).map((h) => ({ kind: 'heading', ...h }));
@@ -106,7 +123,16 @@ function renderQuick() {
     li.id = `quick-${i}`;
     li.setAttribute('role', 'option');
     li.dataset.i = i;
-    if (it.kind === 'heading') {
+    if (it.kind === 'command') {
+      const { cmd, action } = it;
+      const on = action?.checked?.();
+      li.className = `command${action ? '' : ' info'}`;
+      li.innerHTML = `<span class="nm">${highlightHtml(cmd.label, it.positions)}</span>`
+        + (on ? '<span class="tag">on</span>' : on === false && cmd.setting ? '<span class="tag">off</span>' : '')
+        + `<span class="detail">${escapeHtml(cmd.hint ?? '')}</span>`
+        + (it.keys.length ? `<span class="keys">${it.keys.map((k) => `<kbd>${escapeHtml(k)}</kbd>`).join(' ')}</span>` : '');
+      if (cmd.hint) li.title = cmd.hint;
+    } else if (it.kind === 'heading') {
       li.className = `heading lv${Math.min(6, Math.max(1, it.level))}`;
       li.innerHTML = `<span class="nm">${highlightHtml(it.text, it.positions)}</span><span class="detail">line ${it.line + 1}</span>`;
     } else {
@@ -139,6 +165,17 @@ function moveQuick(i) {
 function chooseQuick(i = quick.cur) {
   const it = quick.items[i];
   if (!it) return;
+  if (it.kind === 'command') {
+    const a = it.action;
+    if (!a) return; // (a key to press where it works: nothing to run from here)
+    if (a.quick) {
+      openQuick(a.quick);
+      return;
+    }
+    quick.after = a.run;
+    $('quickDlg').close();
+    return;
+  }
   $('quickDlg').close();
   if (it.kind === 'heading') {
     goToLine(it.line);
@@ -188,7 +225,9 @@ function quickKey(e) {
   }
 }
 
-export function initQuick() {
+/** `save`: what Ctrl+S does, for the palette's command. */
+export function initQuick({ save } = {}) {
+  initPalette({ save });
   const input = $('quickInput');
   input.addEventListener('input', renderQuick);
   input.addEventListener('keydown', quickKey);
@@ -212,6 +251,25 @@ export function initQuick() {
   $('quickDlg').addEventListener('close', () => {
     quick.files = null; // (listed again when it opens next)
     if (state.view !== 'preview') src().focus({ preventScroll: true });
+    // a command chosen: now that the focus is back (where it may open a menu, or a dialog)
+    const after = quick.after;
+    quick.after = null;
+    if (!after) return;
+    try {
+      Promise.resolve(after()).catch((e) => report(e, 'running a command', { notice: true }));
+    } catch (e) {
+      report(e, 'running a command', { notice: true });
+    }
   });
   $('quickOpen').addEventListener('click', () => openQuick());
+  // the shortcut list: Ctrl+/ (⌘/), anywhere; ? where it types nothing
+  document.addEventListener('keydown', (e) => {
+    if (e.defaultPrevented || e.isComposing) return;
+    const typing = e.target instanceof Element && !!e.target.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]');
+    if (!shortcutListKey(keyInfo(e), IS_MAC, typing) || !$('menu').hidden) return;
+    const open = document.querySelector('dialog[open]');
+    if (open && open !== $('quickDlg')) return;
+    e.preventDefault();
+    openQuick('shortcut');
+  });
 }

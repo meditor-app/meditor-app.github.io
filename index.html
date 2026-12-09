@@ -464,21 +464,23 @@
   </form>
 </dialog>
 
-<!-- the quick switcher (Ctrl+P): the branch's files, or after # the document's headings -->
+<!-- the quick switcher (Ctrl+P): the branch's files, after # the document's headings, after >
+     meditor's commands, after ? (or Ctrl+/) its keyboard shortcuts -->
 <dialog id="quickDlg" class="dlg quick" aria-labelledby="quickTitle">
   <div class="quickhead">
-    <h2 id="quickTitle" class="sr-only">Go to a file or a heading</h2>
+    <h2 id="quickTitle" class="sr-only">Go to a file, a heading or a command</h2>
     <input id="quickInput" type="text" role="combobox" aria-labelledby="quickTitle" aria-controls="quickList"
       aria-expanded="true" aria-autocomplete="list" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go"
-      placeholder="file name, or # heading">
+      placeholder="file name, # heading, > command">
     <div class="group seg" role="group" aria-label="what to look for">
       <button type="button" data-quick="file" aria-pressed="true" title="the files of the branch">files</button>
       <button type="button" data-quick="heading" aria-pressed="false" title="the headings of this document (type # first)">headings</button>
+      <button type="button" data-quick="command" aria-pressed="false" title="meditor's commands and settings, with their keys (type &gt; first; ? or Ctrl+/ for the keyboard shortcuts)">commands</button>
     </div>
   </div>
   <ul id="quickList" class="quicklist" role="listbox" aria-label="files"></ul>
   <p id="quickNote" class="help quicknote" aria-live="polite"></p>
-  <p class="help quickkeys" aria-hidden="true"><kbd>↑</kbd> <kbd>↓</kbd> choose · <kbd>Enter</kbd> go · <kbd>Esc</kbd> close · <kbd>#</kbd> headings</p>
+  <p class="help quickkeys" aria-hidden="true"><kbd>↑</kbd> <kbd>↓</kbd> choose · <kbd>Enter</kbd> go · <kbd>Esc</kbd> close · <kbd>#</kbd> headings · <kbd>&gt;</kbd> commands · <kbd>?</kbd> shortcuts</p>
 </dialog>
 
 <!-- what went wrong, and what was recorded of it (src/ui/errors.js): nothing is sent anywhere -->

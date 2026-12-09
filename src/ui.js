@@ -190,7 +190,7 @@ export async function boot() {
   initSubstitution();
   initFind();
   initSuggest();
-  initQuick();
+  initQuick({ save });
   initVim({ save, quit: () => { if (tabs.active) closeDoc(tabs.active); } });
   setVim(prefs.vim === true);
   $('brokenLinks').addEventListener('click', nextBrokenLink);
