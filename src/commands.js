@@ -118,6 +118,13 @@ export const COMMANDS = [
   { id: 'set.vim', group: 'settings', label: 'vim keys', hint: 'vim’s normal, insert and visual modes', setting: true },
   { id: 'set.syncScroll', group: 'settings', label: 'sync scroll', hint: 'keep the two panels at the same place', setting: true },
   { id: 'set.overlays', group: 'settings', label: 'step overlays', hint: 'a deck’s frames one slide at a time', setting: true },
+  { id: 'text.larger', group: 'settings', label: 'larger text', hint: 'in the source' },
+  { id: 'text.smaller', group: 'settings', label: 'smaller text', hint: 'in the source' },
+  { id: 'set.proportional', group: 'settings', label: 'proportional font', hint: 'the source in the page’s font, not a monospaced one', setting: true },
+  { id: 'width.0', group: 'settings', label: 'line width: the panel’s', hint: 'the source’s lines as long as the panel is wide' },
+  { id: 'width.100', group: 'settings', label: 'line width: 100 characters' },
+  { id: 'width.80', group: 'settings', label: 'line width: 80 characters' },
+  { id: 'width.72', group: 'settings', label: 'line width: 72 characters' },
   // meditor
   { id: 'account', group: 'meditor', label: 'sign in, or out…' },
   { id: 'install', group: 'meditor', label: 'install meditor as an app' },
