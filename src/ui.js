@@ -48,7 +48,7 @@ import { refreshRepos, openRepoDialog, renderRepoList, openByUrl } from './ui/re
 import { sync, syncFrom } from './ui/scrollsync.js';
 import { initSuggest } from './ui/suggest.js';
 import { initVim, setVim } from './ui/vim.js';
-import { renderTree, onTreeClick } from './ui/tree.js';
+import { renderTree, initTree } from './ui/tree.js';
 import {
   setView, setFilesVisible, closeDrawer, savePrefs, initSplits, initViewport, initTheme,
 } from './ui/view.js';
@@ -221,8 +221,7 @@ export async function boot() {
   });
 
   // files
-  $('tree').addEventListener('click', onTreeClick);
-  $('filter').addEventListener('input', renderTree);
+  initTree();
   $('mdOnly').addEventListener('click', () => {
     state.mdOnly = !state.mdOnly;
     $('mdOnly').setAttribute('aria-pressed', String(state.mdOnly));

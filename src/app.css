@@ -713,7 +713,7 @@ a.minor:hover { color: var(--accent); }
 .quicklist .heading .detail { flex: 0 0 auto; margin-left: auto; font-variant-numeric: tabular-nums; }
 .quicklist .tag { flex: none; font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-faint); }
 .quicklist .current .nm::after { content: " (open)"; font-weight: 400; color: var(--ink-faint); }
-.quicklist mark { background: none; color: var(--accent); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+.quicklist mark, .tree mark { background: none; color: var(--accent); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
 .quicklist .heading.lv1 .nm { font-weight: 600; }
 .quicklist .heading.lv2 { padding-left: 22px; }
 .quicklist .heading.lv3 { padding-left: 36px; }

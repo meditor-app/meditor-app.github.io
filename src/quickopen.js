@@ -185,23 +185,33 @@ function matchQuery({ q, typed }, target) {
 }
 
 /**
+ * `text` cut where the characters at `positions` (ascending, as fuzzyMatch gives them) start
+ * and stop: runs of matched characters (`hit`) and the rest, in order, as plain text (for a
+ * page to put in <mark>s and text nodes). `offset` is subtracted from the positions first (for
+ * a part of the matched string).
+ * @returns {{text: string, hit: boolean}[]}
+ */
+export function highlightParts(text, positions = [], offset = 0) {
+  const s = String(text);
+  const at = new Set(positions.map((p) => p - offset).filter((p) => p >= 0 && p < s.length));
+  const out = [];
+  for (let i = 0; i < s.length; i++) {
+    const hit = at.has(i);
+    const last = out[out.length - 1];
+    if (last && last.hit === hit) last.text += s[i];
+    else out.push({ text: s[i], hit });
+  }
+  return out;
+}
+
+/**
  * `text` as HTML, the characters at `positions` (ascending, as fuzzyMatch gives them) in
  * <mark>, everything escaped. `offset` is subtracted from the positions first (for a part
  * of the matched string).
  */
 export function highlightHtml(text, positions = [], offset = 0) {
-  const s = String(text);
-  const at = new Set(positions.map((p) => p - offset).filter((p) => p >= 0 && p < s.length));
-  let out = '';
-  let open = false;
-  for (let i = 0; i < s.length; i++) {
-    const hit = at.has(i);
-    if (hit && !open) out += '<mark>';
-    if (!hit && open) out += '</mark>';
-    open = hit;
-    out += escapeHtml(s[i]);
-  }
-  return open ? `${out}</mark>` : out;
+  return highlightParts(text, positions, offset)
+    .map(({ text: t, hit }) => (hit ? `<mark>${escapeHtml(t)}</mark>` : escapeHtml(t))).join('');
 }
 
 // ---------------------------------------------------------------- files
@@ -242,6 +252,26 @@ export function rankFiles(query, paths, { recent = [], current = null, limit = 1
     top.offer({ path, positions: r.positions, recent: rank.has(path), score, i });
   }
   return top.items.sort(better).map(({ path, positions, recent: rec }) => ({ path, positions, recent: rec }));
+}
+
+/**
+ * The file list's filter (#130): the paths `query` fuzzily matches (as fuzzyMatch), best
+ * first, at most `limit` of them, and how many match in all. Nothing but the match counts:
+ * the list shows what is typed for, not what was opened lately.
+ * @returns {{hits: {path: string, positions: number[]}[], total: number}}
+ */
+export function filterPaths(query, paths, limit = 500) {
+  const q = prepareQuery(query);
+  const top = new Heap(limit, better);
+  let total = 0;
+  for (let i = 0; i < paths.length; i++) {
+    const path = paths[i];
+    const r = matchQuery(q, path);
+    if (!r) continue;
+    total++;
+    top.offer({ path, positions: r.positions, score: r.score, i });
+  }
+  return { hits: top.items.sort(better).map(({ path, positions }) => ({ path, positions })), total };
 }
 
 /** The order of the hits: by score, then the shorter path, then by path, then as listed. */

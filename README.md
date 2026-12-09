@@ -24,7 +24,11 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   branch's files (*md* shows the Markdown ones only); switch branches above it (a file the
   other branch lacks gives way to its README), create a file with *＋ new*. Hover over a
   file for *✎* (rename or move it) and *✕* (delete it): each is one commit to the branch, and
-  the file's draft and its place among the recent files go with it.
+  the file's draft and its place among the recent files go with it. *filter files* matches
+  as `Ctrl+P` does (`gdmd` finds `docs/guide.md`), the best first, the matched letters marked.
+  By keyboard the list is one `Tab` stop: `↑` / `↓`, `Home` / `End` move in it, `→` opens a
+  directory (or goes into it), `←` closes it (or goes up to it), `Enter` opens a file, `F2`
+  renames it and `Delete` deletes it; `↓` in the filter goes into the list.
 - **What can be edited**: any text file up to 2 MB in UTF-8 (committed with the line endings
   and byte-order mark it had). Markdown is edited beside its
   rendered page, with the formatting toolbar; any other text file takes the whole width, with
@@ -45,8 +49,9 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   A ● marks a file with changes not committed (or not saved to its file). Switch with a click,
   `Ctrl+Tab` / `Ctrl+Shift+Tab` or `Ctrl+PageDown` / `Ctrl+PageUp` (a browser keeps some of
   these for its own tabs; the installed app gets them all), `Alt+1`…`Alt+9` (`^1`…`^9` on a
-  Mac, also `⌥⌘→` / `⌥⌘←`), 9 being the last. × or a middle click closes a tab (in the
-  installed app also `Ctrl+W`): its draft stays, and the file opens with it again. Closing the
+  Mac, also `⌥⌘→` / `⌥⌘←`), 9 being the last; or `Tab` to the tabs, `←` / `→` (`Home`,
+  `End`) to one and `Enter`. × or a middle click closes a tab (in the installed app also
+  `Ctrl+W`; `Delete` on a focused tab): its draft stays, and the file opens with it again. Closing the
   last shows the scratchpad (*＋* brings back a closed scratchpad). The tabs are this window's:
   a reload brings them back (each read again only when shown), and a new window or the app
   started again begins with the last window's. A file whose draft another window changes
