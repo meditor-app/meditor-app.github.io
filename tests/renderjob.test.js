@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { renderJob, splitBlocks, diffBlocks } from '../src/renderjob.js';
+import { renderJob, splitBlocks, diffBlocks, loadJimbeamer, jimbeamerLoaded } from '../src/renderjob.js';
 import { RenderQueue } from '../src/renderqueue.js';
 import { renderMarkdown } from '../src/markdown.js';
 import { renderDeck } from '../src/jimbeamer.js';
@@ -13,6 +13,16 @@ const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const join = (b) => b.open + b.chunks.join('') + b.close;
 
 // ---------------------------------------------------------------- the job
+
+test('a deck\'s job waits for jimbeamer.js, which is loaded on first use', async () => {
+  assert.equal(jimbeamerLoaded(), null);
+  assert.throws(() => renderJob({ kind: 'jimbeamer', text: '# F\n' }), /not loaded/);
+  assert.equal(renderJob({ kind: 'local', text: '# T\n' }).html, renderMarkdown('# T\n'));
+  const [a, b] = await Promise.all([loadJimbeamer(), loadJimbeamer()]);
+  assert.equal(a, b);
+  assert.equal(jimbeamerLoaded(), a);
+  assert.equal(a.renderDeck, renderDeck);
+});
 
 test('a job renders as the renderers do, with links and images as written', () => {
   const md = '# T\n\n[a](b.md) ![i](pic.png)\n\n<a href="c.md">c</a>\n';
@@ -49,7 +59,7 @@ test('the worker renders jobs and answers with their sequence number', async () 
   delete globalThis.self;
   // what the worker may import: the renderers, nothing of the page's
   const imports = [...read('src/render-worker.js').matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1]);
-  assert.deepEqual(imports, ['./renderjob.js']);
+  assert.deepEqual(imports, ['./jimbeamer.js', './renderjob.js']);
 });
 
 test('the page puts HTML into the document only sanitised, or as a job of the renderers', () => {

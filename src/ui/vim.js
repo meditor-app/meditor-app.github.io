@@ -13,19 +13,28 @@
 // become one undo step. Shortcuts vim does not take (Ctrl+S, Ctrl+F, Ctrl+P, Ctrl+Z, ⌘ ones)
 // stay the page's, and nothing is taken from the find bar, menus or dialogs, which have the
 // keyboard while they are open.
+//
+// vim.js itself is loaded only when vim is on (at start, or when it is turned on): until it is
+// in (a moment, from the app's cache), the textarea is read-only already, and the keys meant
+// for vim are held and then given to it in order (typed into the text if one of them began
+// insert mode, into the command line if one opened it), so that none is lost or typed raw.
 
-import { Vim, vimKey, lineNo } from '../vim.js';
+import { vimKey } from '../vimkey.js';
 import { indentUnit } from '../edit.js';
 import { fileLanguage } from '../filetypes.js';
 import { visibleLines } from '../linetops.js';
-import { $, IS_MAC, K, phone, state, store } from './context.js';
+import { $, IS_MAC, K, phone, state, store, status } from './context.js';
 import { active, blank, tabs, eachSource, src, isMdDoc, typedPath } from './document.js';
+import { report } from './errors.js';
 import { applyEdit, undoRedo, updateStats } from './editor.js';
 import { measureLines } from './scrollsync.js';
 import { closeSuggest } from './suggest.js';
 import { savePrefs } from './view.js';
 
-const vim = new Vim();
+let vim = null; // the machine (vim.js's Vim), once loaded
+let lineNo = null; // (vim.js's)
+let loading = null;
+const early = []; // the keys typed for vim before it was loaded: {ta, k}
 let shown = null; // what was last set in the textarea: {ta, text, start, end}
 let mark = null; // where the change under way began in its document's undo history: {doc, m}
 let pointer = false; // the mouse (a finger) is down in the source
@@ -61,7 +70,7 @@ export function initVim({ save, quit }) {
       store.set(K.vimHinted, true);
       // (the settings: under the source's ⚙, on a phone in its ⋯ menu)
       hint = `vim keys on: i to type, Esc for commands; turn them off in ${phone.matches ? '⋯' : '⚙'} above the source`;
-      say(vim.status().label, '', '');
+      say(vim?.status().label ?? '', '', '');
     }
     savePrefs();
   });
@@ -78,16 +87,29 @@ export function setVim(on) {
   state.vim = on;
   $('vim').checked = on;
   $('vimBar').hidden = !on;
-  vim.mode = 'normal';
-  vim.keys = [];
+  if (vim) {
+    vim.mode = 'normal';
+    vim.keys = [];
+  }
   shown = null;
   mark = null;
   hint = '';
+  early.length = 0;
   for (const d of [blank, ...tabs.items]) if (d.ta) lock(d.ta);
   if (!on) {
     $('vimForm').hidden = true;
     return;
   }
+  if (!vim) {
+    say('', '');
+    loadVim();
+    return;
+  }
+  start();
+}
+
+/** vim is on and loaded: it takes the text in front as it is. */
+function start() {
   const ta = src();
   if (ta !== blank.ta) {
     vim.sync(ta.value, ta.selectionStart);
@@ -96,8 +118,25 @@ export function setVim(on) {
   say('', '');
 }
 
+/** Loads vim.js; once it is in, vim starts, with the keys typed meanwhile. */
+function loadVim() {
+  loading ??= import('../vim.js').then((m) => {
+    vim = new m.Vim();
+    lineNo = m.lineNo;
+    if (!state.vim) return;
+    start();
+    replay();
+  }).catch((e) => {
+    loading = null;
+    report(e, 'loading the vim keys');
+    if (!state.vim) return;
+    setVim(false); // (for now: the setting stays, for the next start)
+    status(`The vim keys could not be loaded (${e.message}): they are off for now.`, 'warn');
+  });
+}
+
 /** A textarea as the mode wants it: read-only (and drawn as such) but in insert mode. */
-function lock(ta, mode = vim.mode) {
+function lock(ta, mode = vim?.mode ?? 'normal') {
   if (ta === blank.ta) return; // (read-only always: no document's)
   if (!state.vim) {
     delete ta.dataset.vim;
@@ -129,7 +168,7 @@ function ensure(ta) {
 /** The selection changed, or the textarea was focused (`byPointer`: a click, a drag, a tap ended). */
 function onSelection(byPointer) {
   const ta = src();
-  if (!state.vim || pointer || ta === blank.ta || document.activeElement !== ta || !$('vimForm').hidden) return;
+  if (!state.vim || !vim || pointer || ta === blank.ta || document.activeElement !== ta || !$('vimForm').hidden) return;
   if (shown?.ta === ta && shown.text === ta.value && shown.start === ta.selectionStart && shown.end === ta.selectionEnd) return;
   if (vim.mode === 'insert') {
     ensure(ta);
@@ -149,6 +188,15 @@ function onKey(e) {
   if (!state.vim || e.isComposing || e.keyCode === 229) return;
   const ta = e.currentTarget;
   if (ta !== src() || ta === blank.ta || !$('menu').hidden || document.querySelector('dialog[open]')) return;
+  if (!vim) {
+    // (vim.js is on its way: the key is held for it, as it would take it)
+    const k = vimKey(e, IS_MAC);
+    if (!k || (k === '<Esc>' && !early.length)) return;
+    hint = '';
+    stop(e);
+    early.push({ ta, k });
+    return;
+  }
   ensure(ta);
   const k = vimKey(e, IS_MAC);
   if (k) hint = ''; // (a key for vim: the hint has done its work)
@@ -166,6 +214,57 @@ function onKey(e) {
   stop(e);
   if (/^(?:[HML]|<C-[du]>)$/.test(k)) vim.view = view(ta);
   render(vim.key(k));
+}
+
+/**
+ * vim.js is in: the keys typed while it loaded, in order, as if they came now; those typed in
+ * insert mode go into the text, those after a ':' or '/' into the command line. (Into the
+ * document they were typed in only.)
+ */
+function replay() {
+  for (const { ta, k } of early.splice(0)) {
+    if (ta !== src() || !state.vim) return;
+    if (!$('vimForm').hidden) {
+      promptKey(k);
+      continue;
+    }
+    ensure(ta);
+    if (vim.mode === 'insert') {
+      typeKey(ta, k);
+      continue;
+    }
+    if (k === '<Esc>' && vim.mode === 'normal' && !vim.keys.length) continue;
+    if (/^(?:[HML]|<C-[du]>)$/.test(k)) vim.view = view(ta);
+    render(vim.key(k));
+  }
+}
+
+/** A held key, in insert mode: typed, a line broken, a character deleted, or insert mode left. */
+function typeKey(ta, k) {
+  if (k === '<Esc>' || k === '<C-[>') {
+    closeSuggest();
+    render(vim.endInsert(ta.value, ta.selectionEnd));
+    return;
+  }
+  const t = ta.value;
+  const s = ta.selectionStart;
+  const e = ta.selectionEnd;
+  const typed = k === '<CR>' ? '\n' : [...k].length === 1 ? k : null;
+  if (typed !== null) applyEdit({ text: t.slice(0, s) + typed + t.slice(e), start: s + typed.length, end: s + typed.length });
+  else if (k === '<BS>' && e > 0) {
+    const from = s < e ? s : s - [...t.slice(Math.max(0, s - 2), s)].at(-1).length;
+    applyEdit({ text: t.slice(0, from) + t.slice(e), start: from, end: from });
+  }
+  // (anything else, arrows and the like, is not replayed)
+}
+
+/** A held key, with the command line open. */
+function promptKey(k) {
+  const input = $('vimCmd');
+  if (k === '<CR>') closePrompt(true);
+  else if (k === '<Esc>' || k === '<C-[>' || (k === '<BS>' && !input.value)) closePrompt(false);
+  else if (k === '<BS>') input.value = [...input.value].slice(0, -1).join('');
+  else if ([...k].length === 1) input.value += k;
 }
 
 function stop(e) {

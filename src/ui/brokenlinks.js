@@ -1,7 +1,7 @@
 // The links and images of a Markdown document that lead nowhere, counted in the status bar.
 
-import { deckLabels } from '../jimbeamer.js';
 import { brokenLinks, headingAnchors } from '../linkassist.js';
+import { jimbeamerLoaded, loadJimbeamer } from '../renderjob.js';
 import { $, state, phone, status } from './context.js';
 import { isMdDoc, isDeckDoc, src, docId } from './document.js';
 import { updateStats } from './editor.js';
@@ -30,12 +30,18 @@ export function scheduleLinkCheck() {
 function runLinkCheck() {
   clearTimeout(linkCheck.timer);
   if (!isMdDoc()) return;
+  // (a deck's anchors are its frames' labels, which jimbeamer reads: it is loaded first)
+  const jb = isDeckDoc() ? jimbeamerLoaded() : null;
+  if (isDeckDoc() && !jb) {
+    loadJimbeamer().then(runLinkCheck, () => {});
+    return;
+  }
   const text = src().value;
   const loc = state.loc;
   // only a whole tree tells that a file is not there
   const entries = loc && state.tree && state.tree.ref === loc.ref && !state.tree.truncated ? state.tree.entries : null;
   try {
-    const labels = isDeckDoc() ? deckLabels(text) : null;
+    const labels = jb ? jb.deckLabels(text) : null;
     linkCheck.broken = brokenLinks(text, loc?.path ?? null, entries, { known: new Set(state.pending.keys()), labels });
     // (in a deck, the frames' labels are the anchors)
     linkCheck.headings = labels ? [...labels].map((slug) => ({ slug, text: slug, level: 1, line: 0 })) : headingAnchors(text);

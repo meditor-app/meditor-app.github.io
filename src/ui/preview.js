@@ -3,7 +3,7 @@
 // resolved.
 
 import { sanitizeGithubHtml, isExternalLink } from '../markdown.js';
-import { renderJob, diffBlocks } from '../renderjob.js';
+import { renderJob, diffBlocks, jimbeamerLoaded, loadJimbeamer } from '../renderjob.js';
 import { RenderQueue } from '../renderqueue.js';
 import { MARKDOWN_EXT } from '../github.js';
 import { formatFragment, resolveRef, githubUrl, rawUrl, mapSrcset } from '../links.js';
@@ -171,6 +171,22 @@ export async function renderPreview(now = false) {
     return;
   }
   if (!now && text === out.dataset.rendered && shown?.kind === by && sameContext(shown.ctx)) return;
+  if (by === 'jimbeamer' && !jimbeamerLoaded()) {
+    // (its first deck: jimbeamer.js is loaded first, see renderjob.js)
+    $('renderNote').textContent = 'loading jimbeamer…';
+    try {
+      await loadJimbeamer();
+    } catch (e) {
+      report(e, 'loading jimbeamer');
+      if (seq === renderSeq) {
+        $('renderNote').textContent = '';
+        status(`meditor could not load its deck renderer: ${e.message}`, 'warn');
+      }
+      return;
+    }
+    if (seq !== renderSeq) return; // (newer text, or another document, is on its way)
+    $('renderNote').textContent = '';
+  }
   const job = { kind: by, text, doc: pageId(by), at: seq };
   if (text.length > SMALL && startWorker()) return queue.request(job).done;
   let res;

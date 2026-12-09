@@ -3,11 +3,11 @@
 
 import { dirname, basename, joinPath } from '../links.js';
 import { inCode, pasteLink, insertMarkdown } from '../edit.js';
-import { markdownToPaste } from '../htmlmd.js';
 import { shortcutText } from '../find.js';
 import { proposeImagePath, imageMarkdown, referencedPaths } from '../images.js';
 import { canFork } from './commit.js';
 import { IS_MAC, state, toast, status } from './context.js';
+import { report } from './errors.js';
 import { isMdDoc, isDeckDoc, draftKey, src, sel } from './document.js';
 import { applyEdit } from './editor.js';
 import { idbDo } from './idb.js';
@@ -96,9 +96,45 @@ export function onPaste(e) {
   }
   const html = data.getData('text/html');
   if (!html || inCode(s.text, s.start)) return;
-  const md = markdownToPaste(html, text, { deck: isDeckDoc() });
-  if (md === null) return;
+  const deck = isDeckDoc();
+  if (htmlmd) {
+    const md = htmlmd.markdownToPaste(html, text, { deck });
+    if (md === null) return;
+    e.preventDefault();
+    pasteMarkdown(md, s);
+    return;
+  }
+  // the first formatted paste: htmlmd.js is loaded first (a moment, from the app's cache), so
+  // the browser's paste is held back and done here once it is in, as it would have been: as
+  // Markdown, or as the plain text when the formatting adds nothing
   e.preventDefault();
+  const ta = src();
+  loadHtmlmd().then((m) => m.markdownToPaste(html, text, { deck }), (err) => {
+    report(err, 'loading the paste converter', { notice: true });
+    return null;
+  }).then((md) => {
+    if (src() !== ta) return; // (another document is in front by now: not into it)
+    // where the caret is now (as a rule, where it was)
+    const at = sel();
+    if (md !== null) pasteMarkdown(md, at);
+    else {
+      const t = text.replace(/\r\n?/g, '\n'); // (as a textarea takes it)
+      applyEdit({ text: at.text.slice(0, at.start) + t + at.text.slice(at.end), start: at.start + t.length, end: at.start + t.length });
+    }
+  });
+}
+
+let htmlmd = null; // htmlmd.js, once loaded
+let htmlmdLoading = null;
+function loadHtmlmd() {
+  htmlmdLoading ??= import('../htmlmd.js').then((m) => (htmlmd = m), (e) => {
+    htmlmdLoading = null;
+    throw e;
+  });
+  return htmlmdLoading;
+}
+
+function pasteMarkdown(md, s) {
   applyEdit(insertMarkdown(s, md));
   status(shortcutText('Pasted as Markdown. Ctrl+Z, then Ctrl+Shift+V, pastes the plain text instead.', IS_MAC));
 }

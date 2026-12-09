@@ -13,14 +13,38 @@
 // they run.
 
 import { renderMarkdown } from './markdown.js';
-import { renderDeck } from './jimbeamer.js';
+
+// jimbeamer.js is big (a third of the page's code) and only decks need it, so it is not
+// imported here: the page loads it when a deck is first rendered (loadJimbeamer), the render
+// worker imports it outright and hands it over (useJimbeamer). A deck's job needs it loaded.
+let jimbeamer = null;
+let loading = null;
+
+/** jimbeamer.js's exports, or null while it is not loaded. */
+export const jimbeamerLoaded = () => jimbeamer;
+
+/** Loads jimbeamer.js (once; again after a failure): a promise of its exports. */
+export function loadJimbeamer() {
+  if (jimbeamer) return Promise.resolve(jimbeamer);
+  loading ??= import('./jimbeamer.js').then((m) => (jimbeamer = m), (e) => {
+    loading = null;
+    throw e;
+  });
+  return loading;
+}
+
+/** jimbeamer.js, imported by who runs the jobs (the render worker). */
+export function useJimbeamer(m) {
+  jimbeamer = m;
+}
 
 /**
  * @param {{kind: 'local'|'jimbeamer', text: string}} job
  * @returns {{html: string, blocks: Blocks|null}}
  */
 export function renderJob({ kind, text }) {
-  const html = kind === 'jimbeamer' ? renderDeck(text) : renderMarkdown(text);
+  if (kind === 'jimbeamer' && !jimbeamer) throw new Error('jimbeamer.js is not loaded (loadJimbeamer)');
+  const html = kind === 'jimbeamer' ? jimbeamer.renderDeck(text) : renderMarkdown(text);
   return { html, blocks: splitBlocks(html) };
 }
 
