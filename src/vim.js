@@ -191,18 +191,24 @@ function escapeRegExp(s) {
  */
 export function searchRegExp(pat, { ignorecase = false, smartcase = false } = {}, flags = 'g') {
   let icase = ignorecase && !(smartcase && /[A-Z]/.test(pat.replace(/\\./g, '')));
-  let src = pat;
-  if (/\\c/.test(src)) icase = true;
-  else if (/\\C/.test(src)) icase = false;
-  src = src.replace(/\\[cC]/g, '');
-  const unicode = /\\[<>]/.test(src);
-  src = src.replace(/\\</g, '(?<![\\p{L}\\p{N}_])(?=[\\p{L}\\p{N}_])').replace(/\\>/g, '(?<=[\\p{L}\\p{N}_])(?![\\p{L}\\p{N}_])');
+  // One pass over the escapes, so that an escaped backslash (`\\cite`) is not read as \c.
+  let lower = false, upper = false, unicode = false;
+  const W = '[\\p{L}\\p{N}_]';
+  const src = pat.replace(/\\[\s\S]/g, (e) => {
+    if (e === '\\c') return (lower = true), '';
+    if (e === '\\C') return (upper = true), '';
+    if (e === '\\<') return (unicode = true), `(?<!${W})(?=${W})`;
+    if (e === '\\>') return (unicode = true), `(?<=${W})(?!${W})`;
+    return e;
+  });
+  if (lower) icase = true;
+  else if (upper) icase = false;
   const f = flags + (icase ? 'i' : '') + 'm' + (unicode ? 'u' : '');
   try {
     return new RegExp(src, f);
   } catch {
     try {
-      return new RegExp(escapeRegExp(pat.replace(/\\[cC]/g, '')), f.replace('u', ''));
+      return new RegExp(escapeRegExp(pat.replace(/\\[\s\S]/g, (e) => (e === '\\c' || e === '\\C' ? '' : e))), f.replace('u', ''));
     } catch {
       return null;
     }
