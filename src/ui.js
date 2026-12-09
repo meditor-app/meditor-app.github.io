@@ -19,6 +19,7 @@ import { commitSet, openCommitDialog, showDiff, doCommit, wireCommitDialog } fro
 import { $, IS_MAC, keyInfo, K, store, drafts, state, narrow, phone, toast, busy } from './ui/context.js';
 import { renderer, setRenderer, eachSource, onDropSource, local, active, tabs, isDeckDoc, isMdDoc } from './ui/document.js';
 import { onDownloadClick } from './ui/download.js';
+import { initFmtbar } from './ui/fmtbar.js';
 import { report, started, setDocumentInfo } from './ui/errors.js';
 import { onShareClick } from './ui/share.js';
 import { exportDrafts, importDrafts, doImport } from './ui/draftexport.js';
@@ -89,6 +90,7 @@ export async function boot() {
   initInstall();
   initSplits();
   initViewport();
+  initFmtbar();
 
   const prefs = store.get(K.prefs, {});
   const RENDERERS = ['local', 'github', 'jimbeamer'];
