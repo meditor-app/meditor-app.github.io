@@ -110,16 +110,23 @@ test('whatever lays out the source text is set on its highlighted copy too', () 
 
 /**
  * Runs sw.js in a sandbox registered at `scope`, with a network that answers every page (until
- * `offline()`). Returns its cache and a function that navigates to a URL.
+ * `offline()`, or `stall()`: it never answers). Returns its cache, the cache modes of the
+ * requests it sent (`modes`: url -> mode), and a function that navigates to a URL.
  */
 async function serviceWorker(scope) {
   const { runInNewContext } = await import('node:vm');
   const handlers = {};
   const cache = new Map(); // url -> body
+  const modes = new Map();
   const caches = {
     open: async () => ({
       put: async (req, res) => { cache.set(req.url, await res.text()); },
-      addAll: async (urls) => { for (const u of urls) cache.set(new URL(u, scope).href, `shell ${u}`); },
+      addAll: async (reqs) => {
+        for (const r of reqs) {
+          modes.set(r.url, r.cache);
+          cache.set(r.url, `shell ${new URL(r.url).pathname}`);
+        }
+      },
     }),
     match: async (req, { ignoreSearch } = {}) => {
       const u = new URL(req.url);
@@ -130,8 +137,11 @@ async function serviceWorker(scope) {
     delete: async () => true,
   };
   let online = true;
-  const fetch = async (req) => {
+  let stalled = false;
+  const fetch = async (req, init) => {
     if (!online) throw new TypeError('offline');
+    if (stalled) return new Promise(() => {});
+    modes.set(req.url, init?.cache);
     return new Response(`page ${new URL(req.url).pathname}`, { status: 200 });
   };
   const self = {
@@ -141,19 +151,22 @@ async function serviceWorker(scope) {
     skipWaiting: async () => {},
     addEventListener: (type, f) => { handlers[type] = f; },
   };
-  runInNewContext(read('sw.js'), { self, caches, fetch, Request, Response, URL, Promise });
+  // (no waiting for the network that stalls)
+  const soon = (f) => setTimeout(f, 0);
+  runInNewContext(read('sw.js'), { self, caches, fetch, Request, Response, URL, Promise, setTimeout: soon, clearTimeout });
   const wait = [];
   handlers.install({ waitUntil: (p) => wait.push(p) });
   await Promise.all(wait);
   async function navigate(url) {
     let answer = null;
-    handlers.fetch({ request: { url, method: 'GET', mode: 'navigate' }, respondWith: (p) => { answer = p; } });
+    const kept = [];
+    handlers.fetch({ request: { url, method: 'GET', mode: 'navigate' }, respondWith: (p) => { answer = p; }, waitUntil: (p) => kept.push(p) });
     // not answered by the worker: the browser asks the network itself
     const res = await (answer ?? fetch({ url })).catch(() => Response.error());
-    await new Promise((r) => setTimeout(r, 0)); // let the cache write finish
+    if (!stalled) await Promise.all(kept); // (the cache written, as the worker waits for it)
     return res.type === 'error' ? null : res.text();
   }
-  return { cache, navigate, offline: () => { online = false; } };
+  return { cache, modes, navigate, offline: () => { online = false; }, stall: () => { stalled = true; } };
 }
 
 test('the service worker keeps only the app itself as the page to start offline', async () => {
@@ -170,6 +183,22 @@ test('the service worker keeps only the app itself as the page to start offline'
   sw.offline();
   assert.equal(await sw.navigate('https://meditor-app.github.io/?x=1#repo=a/b'), 'page /index.html');
   assert.equal(await sw.navigate('https://meditor-app.github.io/meditor/'), null);
+});
+
+test('the service worker fetches past the HTTP cache, into a cache of each deploy\'s own; a stalled network shows the copy', async () => {
+  // #127: the browser keeps Pages' files for 10 minutes, so a new worker could cache the
+  // previous deploy's modules beside the new ones, and an offline start mix them
+  const sw = await serviceWorker('https://meditor-app.github.io/');
+  assert.equal(sw.modes.get('https://meditor-app.github.io/src/vim.js'), 'reload');
+  assert.equal(sw.cache.get('https://meditor-app.github.io/src/vim.js'), 'shell /src/vim.js');
+  assert.equal(await sw.navigate('https://meditor-app.github.io/'), 'page /');
+  assert.equal(sw.modes.get('https://meditor-app.github.io/'), 'no-cache');
+  assert.equal(sw.cache.get('https://meditor-app.github.io/'), 'page /');
+  sw.stall();
+  assert.equal(await sw.navigate('https://meditor-app.github.io/?x=1'), 'page /');
+  // the cache is named after the commit deployed, which pages.yml stamps into sw.js
+  assert.match(read('sw.js'), /const CACHE = 'meditor-v\d+-__MEDITOR_COMMIT__';/);
+  assert.match(read('.github/workflows/pages.yml'), /sed -i "s\/__MEDITOR_COMMIT__\/.*_site\/sw\.js/);
 });
 
 test('an edit of meditor\'s own is followed up once, not again by the input event it fires', () => {

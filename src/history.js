@@ -10,9 +10,14 @@
 
 import { isOwner, isRepoName, isSafePath, isSafeRef } from './github.js';
 
-/** Where the drafts are kept in local storage (src/ui/context.js K.draft, K.scratch). */
+/** Where the drafts are kept in local storage (src/ui/context.js K.draft, K.scratch, K.localDraft). */
 export const DRAFT_PREFIX = 'meditor:draft:';
 export const SCRATCH_KEY = 'meditor:scratch';
+/** (a file on this computer open in a tab of its own: + its id) */
+export const LOCAL_DRAFT_PREFIX = 'meditor:file:';
+
+/** Whether local storage key `k` holds a draft (the versions of one are kept while it is there). */
+export const isDraftKey = (k) => k === SCRATCH_KEY || k.startsWith(DRAFT_PREFIX) || k.startsWith(LOCAL_DRAFT_PREFIX);
 
 const DAY = 24 * 3600e3;
 /** A draft being edited becomes a version at most this often. */
