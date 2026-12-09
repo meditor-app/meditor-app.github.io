@@ -122,7 +122,8 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
     keyboard). The source starts in normal mode, with a block cursor; `i`, `a`, `o`… type as
     usual (link completion, autocorrect and input methods too) until `Esc` or `Ctrl+[`. The
     line under the source shows the mode, the keys of a command being typed, and is the
-    command line for `:`, `/` and `?`. A command and what it typed are one undo step (`u`,
+    command line for `:`, `/` and `?`; the first time vim is turned on, it says there how
+    to type and where to turn it off, until a key goes to vim. A command and what it typed are one undo step (`u`,
     `Ctrl+R`, and `Ctrl+Z` as ever). meditor's own shortcuts (`Ctrl+S`, `Ctrl+P`, `Ctrl+F`,
     `Ctrl+Z`, `Ctrl+C`…, and `⌘` ones) keep working; vim takes `Ctrl+R`, `Ctrl+D`, `Ctrl+U`
     and `Ctrl+[`. A drag of the mouse, and select all (`Ctrl+A`), select in visual mode. What

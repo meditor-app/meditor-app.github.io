@@ -543,6 +543,7 @@ a.minor:hover { color: var(--accent); }
 .vimform input { flex: 1 1 auto; min-width: 0; min-height: 22px; margin: 0; padding: 0 2px; border: none; border-radius: 0; background: transparent; font: 12.5px var(--mono); color: var(--ink); outline: none; box-shadow: none; }
 .vimmsg { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vimmsg.bad { color: var(--bad); }
+.vimmsg.hint { white-space: normal; color: var(--ink); } /* (vim turned on for the first time: how to use it, how to turn it off) */
 .vimkeys { flex: none; color: var(--ink-faint); white-space: nowrap; }
 
 /* find and replace, above the source */

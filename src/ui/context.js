@@ -31,6 +31,7 @@ export const K = {
   local: 'meditor:local', // the scratchpad's file on this computer (localfile.js asHint)
   localDraft: 'meditor:file:', // + id: the text of a file on this computer open in a tab of its own
   tabs: 'meditor:tabs', // the open tabs (src/ui/tabs.js)
+  vimHinted: 'meditor:vimhint', // vim's first-time hint was shown (src/ui/vim.js)
 };
 export const PIXEL = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
 
