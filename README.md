@@ -368,11 +368,13 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   is no longer the file's. The scratchpad is one for all of meditor's tabs and windows, and so
   is its file: a tab that opens a file into it (or saves it as one) takes it, and the others
   let go of theirs, saying so, and take the new one if they show the same text.
-  **Save as**: in Chrome and Edge, Ctrl+S in a scratchpad that is no file's yet, or *save
-  as…* in the download menu, asks where to save it (as `scratchpad.md`, or `.jimd` for a
+  **Save as**: in Chrome and Edge, Ctrl+S in a scratchpad that is no file's yet (or the
+  button that reads *commit…* for a repository's file, *save as…* there), or *save as…* in
+  the download menu, asks where to save it (as `scratchpad.md`, or `.jimd` for a
   deck); the scratchpad is then that file's, and Ctrl+S saves it there. For a repository's
   file, *save as…* saves a copy on your computer, and the file stays the repository's. Other
-  browsers have no such dialog: there Ctrl+S downloads the scratchpad.
+  browsers have no such dialog: there Ctrl+S (and that button, *download* there) downloads
+  the scratchpad.
 - The address names the file in front (`#repo=owner/name&ref=main&path=README.md`), so it
   can be bookmarked or shared, and the back button goes back to the tab before. `&line=12`
   after it opens the file with the caret on line 12. `#text=…` is a shared text (see above):

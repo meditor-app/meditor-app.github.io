@@ -24,16 +24,23 @@ export const LOCAL_ACCEPT = [
 export const localTitle = (name) => `${name} — meditor`;
 
 /**
- * The commit button, while a local file is open in the scratchpad: what it says, and its
- * tooltip (with "Ctrl+S", find.js shortcutText makes it ⌘S on a Mac). `local`: {name, handle}; null when the file
- * cannot be saved back (no handle): the button is then the scratchpad's.
+ * The commit button, in the scratchpad (no repository's file open): what it says, and its
+ * tooltip (with "Ctrl+S", find.js shortcutText makes it ⌘S on a Mac). It does what Ctrl+S
+ * does there: saves a local file back where it can (`local`: {name, handle}, a handle), else
+ * saves the text as a file (`picker`: the browser has showSaveFilePicker), else downloads it.
  */
-export function saveButton(local, dirty) {
-  if (!local?.handle) return null; // (the commit button as for the scratchpad)
-  return {
-    label: 'save',
-    title: dirty ? `save your changes to ${local.name} (Ctrl+S)` : `${local.name} has no unsaved changes (Ctrl+S saves it anyway)`,
-  };
+export function saveButton(local, dirty, picker) {
+  if (local?.handle) {
+    return {
+      label: 'save',
+      title: dirty ? `save your changes to ${local.name} (Ctrl+S)` : `${local.name} has no unsaved changes (Ctrl+S saves it anyway)`,
+    };
+  }
+  const what = local ? local.name : 'the scratchpad';
+  const commit = 'to commit, open a file from a repository';
+  return picker
+    ? { label: 'save as…', title: `save ${what} as a file on this computer (Ctrl+S); ${commit}` }
+    : { label: 'download', title: `download ${what} (Ctrl+S); ${commit}` };
 }
 
 /**

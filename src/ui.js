@@ -138,7 +138,7 @@ export async function boot() {
   $('srcMore').addEventListener('click', onSrcMoreClick);
   $('srcSettings').addEventListener('click', onSrcSettingsClick);
   $('viewSettings').addEventListener('click', onViewSettingsClick);
-  $('commit').addEventListener('click', () => (!state.loc && local?.handle ? saveLocal() : openCommitDialog()));
+  $('commit').addEventListener('click', () => save()); // (commit…, or in the scratchpad save / save as… / download)
   $('localFile').accept = LOCAL_ACCEPT;
   // where the browser has it, a picker that gives a handle, so that the file can be saved back
   $('localFile').addEventListener('click', (e) => {

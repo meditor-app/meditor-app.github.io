@@ -1246,16 +1246,17 @@ async function main() {
   }, ['launched with a file']);
 
   // 3e'' -------------------------------------------------------------
-  await check('save as: the plain scratchpad, Ctrl+S, saved to a file of one’s choosing, is that file’s from then on', async () => {
+  await check('save as: the plain scratchpad, its save as… button (as Ctrl+S), saved to a file of one’s choosing, is that file’s from then on', async () => {
     await waitFor('notes.md kept', `${keptFile}.then((k) => k && k.name === 'notes.md')`);
     // forgotten: the scratchpad is a plain one again (and the next visit's too)
     await evaluate(`document.getElementById('download').click()`);
     await evaluate(`[...document.querySelectorAll('#menu button')].find((b) => b.textContent === 'forget notes.md').click()`);
-    await waitFor('the plain scratchpad', `document.getElementById('docPath').textContent === 'scratchpad' && document.getElementById('commit').textContent === 'commit…' && !localStorage.getItem('meditor:local')`);
+    await waitFor('the plain scratchpad', `document.getElementById('docPath').textContent === 'scratchpad' && document.getElementById('commit').textContent === 'save as…' && !document.getElementById('commit').disabled && !localStorage.getItem('meditor:local')`);
     await waitFor('nothing kept', `${keptFile}.then((k) => !k)`);
 
     await typeInEditor('A plain scratchpad.\n', { replace: true });
-    await key('s', { ctrl: true });
+    // (its button, "save as…", does what Ctrl+S does: #130)
+    await evaluate(`document.getElementById('commit').click()`);
     await waitFor('the save dialog, and notes.md the scratchpad’s file', `smokeDisk.picked === 2 && document.getElementById('docPath').textContent.includes('notes.md') && document.getElementById('commit').textContent === 'save'`);
     await draftIsSaved('saved as notes.md');
     assert(await evaluate('smokeDisk.pickedName') === 'scratchpad.md', `the dialog suggested ${await evaluate('smokeDisk.pickedName')}`);
