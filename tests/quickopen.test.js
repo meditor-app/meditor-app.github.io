@@ -128,3 +128,136 @@ test('filtering the outline keeps the document order and points at the best matc
   assert.equal(picked('Installing on Windows', filterHeadings('win', h).items[0]), 'Win');
   assert.deepEqual(filterHeadings('zzz', h), { items: [], best: -1 });
 });
+
+// --- #124: fast on a large tree, and the same answers as the plain way
+
+/** fuzzyMatch as it was before #124: the whole table, allocated afresh. The reference. */
+function fullTableMatch(query, target) {
+  const SEP = /[-_ ()[\]]/;
+  const lowerCh = (c) => c !== c.toUpperCase() && c === c.toLowerCase();
+  const upperCh = (c) => c !== c.toLowerCase() && c === c.toUpperCase();
+  const startBonus = (t, j) => {
+    if (j === 0) return 10;
+    const p = t[j - 1];
+    if (p === '/') return 9;
+    if (SEP.test(p)) return 7;
+    if (p === '.') return 4;
+    if (lowerCh(p) && upperCh(t[j])) return 6;
+    if (!/[\p{L}\p{N}]/u.test(p)) return 5;
+    return 0;
+  };
+  const q = [...String(query).toLowerCase().replace(/\s+/g, '')];
+  const t = String(target);
+  const tl = t.toLowerCase();
+  if (!q.length) return { score: 0, positions: [] };
+  const lower = tl.length === t.length ? tl : t;
+  const n = lower.length;
+  const m = q.length;
+  if (m > n) return null;
+  const base = t.lastIndexOf('/') + 1;
+  const NEG = -Infinity;
+  const s = new Float64Array(m * n).fill(NEG);
+  const from = new Int32Array(m * n).fill(-1);
+  for (let i = 0; i < m; i++) {
+    let best = NEG;
+    let bestK = -1;
+    for (let j = i; j < n; j++) {
+      if (i > 0 && j >= 2) {
+        const v = s[(i - 1) * n + j - 2];
+        if (v !== NEG && v + 0.25 * (j - 2) > best) {
+          best = v + 0.25 * (j - 2);
+          bestK = j - 2;
+        }
+      }
+      if (lower[j] !== q[i]) continue;
+      const start = startBonus(t, j);
+      const inName = j >= base ? 2 : 0;
+      if (i === 0) {
+        s[j] = start + inName - 0.03 * j;
+        continue;
+      }
+      let v = NEG;
+      let k = -1;
+      const prev = s[(i - 1) * n + j - 1];
+      if (prev !== NEG) {
+        v = prev + Math.max(6, start) + inName;
+        k = j - 1;
+      }
+      if (best !== NEG && best - 0.25 * (j - 1) + (start + inName) > v) {
+        v = best - 0.25 * (j - 1) + (start + inName);
+        k = bestK;
+      }
+      s[i * n + j] = v;
+      from[i * n + j] = k;
+    }
+  }
+  let end = -1;
+  let score = NEG;
+  for (let j = m - 1; j < n; j++) {
+    if (s[(m - 1) * n + j] > score) {
+      score = s[(m - 1) * n + j];
+      end = j;
+    }
+  }
+  if (end < 0) return null;
+  const positions = new Array(m);
+  for (let i = m - 1, j = end; i >= 0; j = from[i * n + j], i--) positions[i] = j;
+  const name = tl.slice(base);
+  if (name === q.join('') || name.replace(/\.[^.]*$/, '') === q.join('')) score += 20;
+  return { score: score - 0.01 * n, positions };
+}
+
+/** `count` paths of a made-up tree, the same each run. */
+function madeUpPaths(count, seed = 7) {
+  const rnd = (n) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 8) % n; };
+  const dirs = ['src', 'components', 'utils', 'docs', 'api', 'test-data', 'my_dir', 'Lib', 'a', 'ss'];
+  const names = ['Button', 'useFetch', 'README', 'index', 'quick_open', 'render-job', 'sss', 'aaa', 'İstanbul', 'Straße', 'x (1)', '😀emoji'];
+  const exts = ['.md', '.tsx', '.js', '', '.test.js', '.markdown'];
+  return Array.from({ length: count }, () => [...Array.from({ length: rnd(5) }, () => dirs[rnd(dirs.length)]),
+    `${names[rnd(names.length)]}${rnd(3) ? rnd(100) : ''}${exts[rnd(exts.length)]}`].join('/'));
+}
+
+test('the windowed match finds what the whole table does: the same score and positions (#124)', () => {
+  const paths = madeUpPaths(3000);
+  const queries = ['s', 'ss', 'sss', 'src', 'srcb', 'a', 'aa', 'aaa a', 'readme', 'rdm', 'usefetch', 'comp/but', 'qop', 'rj',
+    'md', 'x1', 'ist', 'straße', '😀', 'e', 'dd', 'test', 'tt', 'jsjs', 'ssss', 's/s/s', 'button.md', 'xyz', '.'];
+  let compared = 0;
+  for (const q of queries) {
+    for (const p of paths) {
+      const want = fullTableMatch(q, p);
+      if (want) compared++;
+      assert.deepEqual(fuzzyMatch(q, p), want, `${q} in ${p}`);
+    }
+  }
+  assert.ok(compared > 10000, `${compared} matches compared`);
+});
+
+test('a large tree is ranked as by scoring and sorting every match, quickly (#124)', () => {
+  const paths = madeUpPaths(50000, 11);
+  const recent = paths.slice(0, 30);
+  const isMarkdown = (p) => /\.(md|markdown)$/.test(p);
+  // the plain way: every match scored and sorted
+  const plain = (query, limit = 100) => [...new Set(paths)].map((path) => {
+    const r = fullTableMatch(query, path);
+    if (!r) return null;
+    const i = recent.indexOf(path);
+    const score = r.score + (i >= 0 ? Math.max(2, 12 - i) : 0) + (isMarkdown(path) ? 1 : 0) - (path === paths[3] ? 3 : 0);
+    return { path, positions: r.positions, recent: i >= 0, score };
+  }).filter(Boolean)
+    .sort((a, b) => b.score - a.score || a.path.length - b.path.length || a.path.localeCompare(b.path))
+    .slice(0, limit).map(({ path, positions, recent: rec }) => ({ path, positions, recent: rec }));
+  const opts = { recent, current: paths[3], isMarkdown };
+  for (const q of ['s', 'sr', 'src', 'srcbu', 'a', 'md', 'readme', 'x', 'zz', 'ss ss']) assert.deepEqual(rankFiles(q, paths, opts), plain(q), q);
+  assert.deepEqual(rankFiles('s', paths, { ...opts, limit: 7 }), plain('s', 7));
+  // a keystroke that matches nearly every path: several times faster than the plain way (the
+  // best of a few runs each, taking turns, so that a busy machine slows both alike)
+  const best = [Infinity, Infinity];
+  for (let run = 0; run < 3; run++) {
+    [() => rankFiles('s', paths, opts), () => plain('s')].forEach((f, i) => {
+      const t = performance.now();
+      f();
+      best[i] = Math.min(best[i], performance.now() - t);
+    });
+  }
+  assert.ok(best[0] * 2 < best[1], `${best[0].toFixed(0)} ms for one keystroke over 50,000 paths, the plain way ${best[1].toFixed(0)} ms`);
+});

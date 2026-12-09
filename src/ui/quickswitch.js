@@ -23,7 +23,8 @@ import { closeDrawer } from './view.js';
 // repository, the recent files of any repository stand in for the file list. The pure
 // parts are in quickopen.js.
 
-const quick = { mode: 'file', items: [], cur: -1 };
+// (files: what quickFiles gave, kept while the dialog is open: not listed again at each keystroke)
+const quick = { mode: 'file', items: [], cur: -1, files: null };
 const QUICK_MAX = 100;
 
 /** The branch's files that open as text, and the new ones that so far exist as drafts. */
@@ -79,7 +80,8 @@ function renderQuick() {
     const cur = state.loc;
     const same = (r) => r.owner === state.repo.owner && r.name === state.repo.name && r.ref === state.tree.ref;
     const recent = store.get(K.recent, []).filter(same).map((r) => r.path);
-    const hits = rankFiles(text, quickFiles(), { recent, current: cur?.path, limit: QUICK_MAX, isMarkdown });
+    if (quick.files?.tree !== state.tree) quick.files = { tree: state.tree, paths: quickFiles() };
+    const hits = rankFiles(text, quick.files.paths, { recent, current: cur?.path, limit: QUICK_MAX, isMarkdown });
     const loc = { owner: state.repo.owner, name: state.repo.name, ref: state.tree.ref };
     quick.items = hits.map((h) => ({ kind: 'file', ...h, loc: { ...loc, path: h.path } }));
     note = !quick.items.length ? (text ? 'No file matches.' : 'No files on this branch.') : '';
@@ -208,6 +210,7 @@ export function initQuick() {
   });
   // back to the text, where it was left (or where chooseQuick put it)
   $('quickDlg').addEventListener('close', () => {
+    quick.files = null; // (listed again when it opens next)
     if (state.view !== 'preview') src().focus({ preventScroll: true });
   });
   $('quickOpen').addEventListener('click', () => openQuick());
