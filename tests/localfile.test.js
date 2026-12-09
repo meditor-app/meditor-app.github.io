@@ -19,12 +19,17 @@ test('the kinds of file opened are Markdown (a .jimd a deck) or plain text', () 
 
 test('title and save button', () => {
   assert.equal(localTitle('README.md'), 'README.md — meditor');
-  assert.equal(saveButton({ name: 'a.md', handle: null }, true), null);
-  assert.equal(saveButton(null, false), null);
-  const b = saveButton({ name: 'a.md', handle: {} }, true);
+  const b = saveButton({ name: 'a.md', handle: {} }, true, true);
   assert.equal(b.label, 'save');
   assert.equal(b.title, 'save your changes to a.md (Ctrl+S)');
-  assert.match(saveButton({ name: 'a.md', handle: {} }, false).title, /no unsaved changes/);
+  assert.match(saveButton({ name: 'a.md', handle: {} }, false, false).title, /no unsaved changes/);
+  // the scratchpad, or a file that cannot be saved back: as Ctrl+S, save as, or download (#130)
+  assert.deepEqual(saveButton(null, false, true),
+    { label: 'save as…', title: 'save the scratchpad as a file on this computer (Ctrl+S); to commit, open a file from a repository' });
+  assert.deepEqual(saveButton(null, true, false),
+    { label: 'download', title: 'download the scratchpad (Ctrl+S); to commit, open a file from a repository' });
+  assert.equal(saveButton({ name: 'a.md', handle: null }, true, true).title.startsWith('save a.md as a file'), true);
+  assert.equal(saveButton({ name: 'a.md', handle: null }, true, false).label, 'download');
 });
 
 test('changed on disk: only when the text differs, not when merely touched', async () => {

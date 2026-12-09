@@ -579,19 +579,19 @@ async function reloadKeepingText() {
 export function updateCommitButton() {
   const b = $('commit');
   const loc = state.loc;
-  // a local file in the scratchpad: the button saves it back (see "local files")
-  const save = !loc && saveButton(local, localDirty());
-  b.textContent = save ? save.label : 'commit…';
-  if (save) {
-    b.disabled = false;
+  b.disabled = false;
+  // the scratchpad: the button does what Ctrl+S does there (saves its local file back, saves
+  // it as a file, or downloads it: see "local files"), not greyed out (#130)
+  if (!loc) {
+    const save = saveButton(local, localDirty(), hasSavePicker());
+    b.textContent = save.label;
     b.title = shortcutText(save.title, IS_MAC);
     return;
   }
-  b.disabled = !loc;
-  b.title = shortcutText(!loc ? `open a file from a repository to commit it (Ctrl+S ${hasSavePicker() ? 'saves the scratchpad as a file' : 'downloads the scratchpad'})`
-    : !state.user ? 'sign in to commit'
-      : canFork() ? 'you cannot push here: propose this change through a fork (Ctrl+S)'
-        : 'commit this file to GitHub (Ctrl+S)', IS_MAC);
+  b.textContent = 'commit…';
+  b.title = shortcutText(!state.user ? 'sign in to commit'
+    : canFork() ? 'you cannot push here: propose this change through a fork (Ctrl+S)'
+      : 'commit this file to GitHub (Ctrl+S)', IS_MAC);
 }
 
 /** The user cannot push to the open repository, but can fork it and propose the change. */
