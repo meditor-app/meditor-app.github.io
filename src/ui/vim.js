@@ -18,7 +18,7 @@ import { Vim, vimKey, lineNo } from '../vim.js';
 import { indentUnit } from '../edit.js';
 import { fileLanguage } from '../filetypes.js';
 import { visibleLines } from '../linetops.js';
-import { $, IS_MAC, state } from './context.js';
+import { $, IS_MAC, K, phone, state, store } from './context.js';
 import { active, blank, tabs, eachSource, src, isMdDoc, typedPath } from './document.js';
 import { applyEdit, undoRedo, updateStats } from './editor.js';
 import { measureLines } from './scrollsync.js';
@@ -32,6 +32,10 @@ let pointer = false; // the mouse (a finger) is down in the source
 const hooks = { save: async () => false, quit: () => {} };
 const history = { ':': [], '/': [] };
 let histAt = -1;
+// The first time vim is turned on here, its line says how to type and how to turn it off, until
+// a key goes to vim: one who turned it on by mistake otherwise sees a block cursor and keys
+// that do nothing (#130).
+let hint = '';
 
 /** `save()`: what Ctrl+S does (a promise of 'dialog', or of whether the file was saved); `quit()`: closes the tab in front. */
 export function initVim({ save, quit }) {
@@ -51,7 +55,14 @@ export function initVim({ save, quit }) {
   addEventListener('pointercancel', up, true);
   document.addEventListener('selectionchange', () => onSelection(false));
   $('vim').addEventListener('change', (e) => {
+    const first = e.target.checked && !store.get(K.vimHinted, false);
     setVim(e.target.checked);
+    if (first) {
+      store.set(K.vimHinted, true);
+      // (the settings: under the source's ⚙, on a phone in its ⋯ menu)
+      hint = `vim keys on: i to type, Esc for commands; turn them off in ${phone.matches ? '⋯' : '⚙'} above the source`;
+      say(vim.status().label, '', '');
+    }
     savePrefs();
   });
   $('vimForm').addEventListener('submit', (e) => {
@@ -71,6 +82,7 @@ export function setVim(on) {
   vim.keys = [];
   shown = null;
   mark = null;
+  hint = '';
   for (const d of [blank, ...tabs.items]) if (d.ta) lock(d.ta);
   if (!on) {
     $('vimForm').hidden = true;
@@ -139,6 +151,7 @@ function onKey(e) {
   if (ta !== src() || ta === blank.ta || !$('menu').hidden || document.querySelector('dialog[open]')) return;
   ensure(ta);
   const k = vimKey(e, IS_MAC);
+  if (k) hint = ''; // (a key for vim: the hint has done its work)
   if (vim.mode === 'insert') {
     if (k !== '<Esc>' && k !== '<C-[>') return;
     stop(e);
@@ -204,8 +217,9 @@ function say(label, keys, msg = null, bad = false) {
   $('vimMode').textContent = label;
   $('vimKeys').textContent = keys;
   if (msg !== null) {
-    $('vimMsg').textContent = msg;
+    $('vimMsg').textContent = msg || hint;
     $('vimMsg').classList.toggle('bad', bad);
+    $('vimMsg').classList.toggle('hint', !msg && !!hint);
   }
 }
 

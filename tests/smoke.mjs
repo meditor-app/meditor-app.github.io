@@ -989,9 +989,12 @@ async function main() {
       keys: document.getElementById('vimKeys').textContent, msg: document.getElementById('vimMsg').textContent }; })()`);
     await evaluate(`(() => { const t = document.getElementById('src'); t.focus(); t.setSelectionRange(0, 0); })()`);
     let s = await waitFor('the block cursor', `(() => { const t = document.getElementById('src'); return t.selectionStart === 0 && t.selectionEnd === 1 && t.readOnly; })()`);
+    // the first time: how to type and how to turn it off, until a key goes to vim (#130)
+    s = await st();
+    assert(/i to type, Esc for commands; turn them off in ⚙/.test(s.msg) && await evaluate(`localStorage.getItem('meditor:vimhint') === 'true'`), `the first-time hint: ${JSON.stringify(s.msg)}`);
     await vk('2');
     s = await st();
-    assert(s.keys === '2', `pending keys shown: ${JSON.stringify(s.keys)}`);
+    assert(s.keys === '2' && !s.msg, `pending keys shown, the hint gone: ${JSON.stringify(s)}`);
     await vk('<Esc>dd');
     s = await st();
     assert(s.text === 'three four\nfive six\n' && s.s === 0 && s.e === 1, `dd: ${JSON.stringify(s)}`);
@@ -1081,6 +1084,11 @@ async function main() {
     await vk('dd');
     s = await st();
     assert(s.text === 'ddthree four\nfive six\n', `off, typing: ${JSON.stringify(s)}`);
+    // on again: no hint the second time
+    await evaluate(`document.getElementById('vim').click()`);
+    s = await st();
+    assert(!s.msg, `the hint again: ${JSON.stringify(s.msg)}`);
+    await evaluate(`document.getElementById('vim').click()`);
     assert(JSON.parse(await evaluate(`localStorage.getItem('meditor:prefs')`)).vim === false, 'off is not stored');
   }, ['scratchpad']);
 
