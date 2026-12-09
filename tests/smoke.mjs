@@ -1928,7 +1928,15 @@ async function main() {
   // 5d ---------------------------------------------------------------
   await check('errors: an uncaught error and a rejected promise show a notice; the diagnostics list them and copy a report without secrets', async () => {
     await navigate(`${origin}/`);
-    await waitFor('the scratchpad', `document.getElementById('docPath').textContent === 'scratchpad'`);
+    // The tabs earlier checks left are restored, the one in front then in front again (and so
+    // in the address): docs/long.md, once the shared text's tab is closed. While that file is
+    // read, nothing shows but the name 'scratchpad', so waiting for that name alone passed only
+    // when it came before the file. The scratchpad is brought to the front instead, once the
+    // file is in.
+    await settle();
+    await evaluate(`location.hash && (location.hash = '')`);
+    await waitFor('the scratchpad', `!location.hash.slice(1) && document.querySelector('#tabList .tab.front .nm')?.textContent === 'scratchpad'
+      && document.getElementById('docPath').textContent === 'scratchpad'`);
     await settle();
     // a token in a message, a sign-in on its way (its state and verifier), an OAuth code in a URL
     const TOKEN = 'ghu_SmokeFakeToken0123456789abcdefghijKL';
