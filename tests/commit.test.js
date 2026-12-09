@@ -37,6 +37,7 @@ function gitRoutes(extra = {}) {
   return {
     'GET /repos/o/r/git/ref/heads/main': { body: { object: { sha: 'c0' } } },
     'GET /repos/o/r/git/commits/c0': { body: { sha: 'c0', tree: { sha: 't0' } } },
+    'GET /repos/o/r/git/trees/t0': { body: { tree: [] } },
     'POST /repos/o/r/git/blobs': () => ({ status: 201, body: { sha: `b${++blob}` } }),
     'POST /repos/o/r/git/trees': { status: 201, body: { sha: 't1' } },
     'POST /repos/o/r/git/commits': { status: 201, body: { sha: 'c1', html_url: 'https://github.com/o/r/commit/c1' } },

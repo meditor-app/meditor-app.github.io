@@ -340,7 +340,9 @@ export class GitHub {
    *   { path, blobBase64 }   a file with these bytes (an image)
    *   { path, sha }          a file with a blob already in the repository (a move)
    *   { path, delete: true } no file here any more
-   * plus, optionally, `mode` (default the plain file mode), `format` (with `text`: see
+   * plus, optionally, `mode` (by default a written file keeps the mode it has in the head's
+   * tree, executable or not, and a new one is a plain file; text is not written over a
+   * symbolic link), `format` (with `text`: see
    * encodeFile) and `expect`: the blob sha the path must have in the head's tree (null: there
    * must be no file), so that a change someone else made meanwhile is refused (409) rather
    * than overwritten, as putFile does with `sha`. The check reads the git tree, not the
@@ -367,20 +369,27 @@ export class GitHub {
     if (expectedHead && head !== expectedHead) throw moved(branch);
     const base = await this.request('GET', `${R}/commits/${head}`);
     const dirs = new Map(); // directory path -> its tree's entries, read as needed
+    const modes = new Map(); // path -> the mode a written file keeps
     for (const c of changes) {
-      if (c.expect === undefined) continue;
-      const now = await this.#entrySha(R, base.tree.sha, c.path, dirs);
-      if (now !== c.expect) {
+      const written = !c.delete && !c.sha && !c.mode; // new contents, in the mode of what they replace
+      if (c.expect === undefined && !written) continue;
+      const e = await this.#entry(R, base.tree.sha, c.path, dirs);
+      const now = !e ? null : e.type === 'tree' ? 'dir' : e.sha;
+      if (c.expect !== undefined && now !== c.expect) {
         throw new GitHubError(409, c.expect === null
           ? `${c.path} already exists on GitHub.`
           : `${c.path} changed on GitHub since it was opened. Reload it (your text is kept as a draft) and commit again.`,
         { path: c.path, conflict: true });
       }
+      if (written && e?.mode === '120000') {
+        throw new GitHubError(409, `${c.path} is a symbolic link on GitHub; meditor does not replace it with a file. Edit the file it points to instead.`, { path: c.path });
+      }
+      if (written && e?.mode === '100755') modes.set(c.path, e.mode);
     }
     const tree = [];
     const blobs = {};
     for (const c of changes) {
-      const entry = { path: c.path, mode: c.mode || '100644', type: 'blob' };
+      const entry = { path: c.path, mode: c.mode || modes.get(c.path) || '100644', type: 'blob' };
       if (c.delete) entry.sha = null;
       else if (c.sha) entry.sha = c.sha;
       else {
@@ -404,10 +413,10 @@ export class GitHub {
   }
 
   /**
-   * The sha of what is at `path` in the tree `root` (a blob's, a symlink's own, 'dir' for a
-   * directory), or null; `dirs` keeps the trees read on the way.
+   * The entry ({path, mode, type, sha}) of what is at `path` in the tree `root`, or null;
+   * `dirs` keeps the trees read on the way.
    */
-  async #entrySha(R, root, path, dirs) {
+  async #entry(R, root, path, dirs) {
     const parts = path.split('/');
     let sha = root;
     let dir = '';
@@ -415,7 +424,7 @@ export class GitHub {
       if (!dirs.has(dir)) dirs.set(dir, (await this.request('GET', `${R}/trees/${encRef(sha)}`)).tree);
       const e = dirs.get(dir).find((x) => x.path === parts[i]);
       if (!e) return null;
-      if (i === parts.length - 1) return e.type === 'tree' ? 'dir' : e.sha;
+      if (i === parts.length - 1) return e;
       if (e.type !== 'tree') return null;
       sha = e.sha;
       dir = dir ? `${dir}/${parts[i]}` : parts[i];

@@ -76,6 +76,7 @@ function gitRoutes(extra = {}) {
   return {
     'GET /repos/o/r/git/ref/heads/main': { body: { object: { sha: 'c0' } } },
     'GET /repos/o/r/git/commits/c0': { body: { sha: 'c0', tree: { sha: 't0' } } },
+    'GET /repos/o/r/git/trees/t0': { body: { tree: [] } },
     'POST /repos/o/r/git/blobs': () => ({ status: 201, body: { sha: `b${++blob}` } }),
     'POST /repos/o/r/git/trees': { status: 201, body: { sha: 't1' } },
     'POST /repos/o/r/git/commits': { status: 201, body: { sha: 'c1', html_url: 'https://github.com/o/r/commit/c1' } },
@@ -124,6 +125,41 @@ test('a move reuses the blob and keeps the mode, and checks both paths first', a
     { path: 'a.md', mode: '100644', type: 'blob', sha: null },
     { path: 'b/c.md', mode: '100755', type: 'blob', sha: 's1' },
   ]);
+});
+
+test('a file written keeps its mode: an executable stays executable, a new file is a plain one (#116)', async () => {
+  const f = fake(gitRoutes({
+    'GET /repos/o/r/git/trees/t0': { body: { tree: [
+      { path: 'deploy.sh', mode: '100755', type: 'blob', sha: 'sd' },
+      { path: 'README.md', mode: '100644', type: 'blob', sha: 'sr' },
+      { path: 'bin', mode: '040000', type: 'tree', sha: 't-bin' },
+    ] } },
+    'GET /repos/o/r/git/trees/t-bin': { body: { tree: [{ path: 'run', mode: '100755', type: 'blob', sha: 'sx' }] } },
+  }));
+  await new GitHub('T', f).commitChanges('o', 'r', 'main', {
+    message: 'm',
+    changes: [
+      { path: 'deploy.sh', text: '#!/bin/sh\necho hi\n', expect: 'sd' },
+      { path: 'README.md', text: '# hi\n', expect: 'sr' },
+      { path: 'bin/run', text: '#!/bin/sh\n' }, // no `expect`: looked up all the same
+      { path: 'new.md', text: 'n', expect: null },
+      { path: 'pic.png', blobBase64: 'iVBORw==' },
+    ],
+  });
+  const tree = f.calls.find((c) => c.url.endsWith('/git/trees')).body.tree;
+  assert.deepEqual(tree.map((e) => [e.path, e.mode]), [
+    ['deploy.sh', '100755'], ['README.md', '100644'], ['bin/run', '100755'], ['new.md', '100644'], ['pic.png', '100644'],
+  ]);
+});
+
+test('text is not written over a symbolic link (#116)', async () => {
+  const f = fake(gitRoutes({
+    'GET /repos/o/r/git/trees/t0': { body: { tree: [{ path: 'index.md', mode: '120000', type: 'blob', sha: 'sl' }, { path: 'a.md', mode: '100644', type: 'blob', sha: 'sa' }] } },
+  }));
+  await assert.rejects(new GitHub('T', f).commitChanges('o', 'r', 'main', {
+    message: 'm', changes: [{ path: 'a.md', text: 'a', expect: 'sa' }, { path: 'index.md', text: 'x', expect: 'sl' }],
+  }), (e) => e.status === 409 && e.body.path === 'index.md' && !e.body.conflict && /symbolic link/.test(e.message));
+  assert.ok(!f.calls.some((c) => c.method !== 'GET'), 'nothing written');
 });
 
 test('a file changed meanwhile, or taken, is refused before anything is written', async () => {
