@@ -49,18 +49,79 @@ function highlighted(text, positions) {
   return nm;
 }
 
+/** An item's controls that are a Tab stop while it is: it, and the ✎, ✕ and ↗ beside it. */
+const stopsOf = (node) => [node, ...node.parentElement.querySelectorAll(':scope > .acts button, :scope > .ext')];
+let stop = null; // the item that is the Tab stop
+
 /**
  * Makes `node` the list's one Tab stop (the ARIA tree pattern's roving tabindex): it, and the
- * ✎, ✕ and ↗ beside it; every other item is reached with the arrow keys.
+ * ✎, ✕ and ↗ beside it; every other item (drawn with tabIndex -1) is reached with the arrow keys.
  */
 function rove(node) {
-  const tree = $('tree');
-  for (const n of tree.querySelectorAll('.node, .acts button, .ext')) n.tabIndex = -1;
+  if (stop?.isConnected) for (const n of stopsOf(stop)) n.tabIndex = -1;
+  stop = node;
   if (!node) return;
-  node.tabIndex = 0;
-  for (const n of node.parentElement.querySelectorAll(':scope > .acts button, :scope > .ext')) n.tabIndex = 0;
+  for (const n of stopsOf(node)) n.tabIndex = 0;
   roving = itemKey(node);
 }
+
+// What the list is drawn from, worked out once for a file list (and the Markdown-only choice),
+// not at each drawing: in a large repository (50,000 files) that is most of the work. File
+// lists are changed in place (a rename, a commit): those that change one say so (treeChanged).
+let version = 0;
+let model = null;
+
+/** The file list was changed in place (a file renamed, added or deleted): the list is worked out anew. */
+export function treeChanged() {
+  version++;
+}
+
+/** The open branch's files listed (the Markdown ones only, if so chosen), as a list and a set, and their sizes. */
+function listed() {
+  const t = state.tree;
+  if (model && model.entries === t.entries && model.n === t.entries.length && model.mdOnly === state.mdOnly && model.version === version) return model;
+  const sizes = new Map();
+  const files = [];
+  for (const e of t.entries) {
+    if (e.type !== 'file' || (state.mdOnly && !MARKDOWN_EXT.test(e.path))) continue;
+    files.push(e.path);
+    sizes.set(e.path, e.size);
+  }
+  model = { entries: t.entries, n: t.entries.length, mdOnly: state.mdOnly, version, files, set: new Set(files), sizes, dirs: null, extra: null };
+  return model;
+}
+
+/**
+ * The directories holding the files listed and `extra` (a new file's path, drafts' of files not
+ * on the branch), each with its directories and files sorted by name; worked out once for them.
+ */
+function dirTree(m, extra) {
+  const key = extra.join('\n');
+  if (m.dirs && m.extra === key) return m.dirs;
+  const root = { dirs: new Map(), files: [] };
+  for (const p of m.files.concat(extra)) {
+    const parts = p.split('/');
+    let n = root;
+    for (let i = 0; i < parts.length - 1; i++) {
+      let sub = n.dirs.get(parts[i]);
+      if (!sub) n.dirs.set(parts[i], (sub = { dirs: new Map(), files: [] }));
+      n = sub;
+    }
+    n.files.push(p);
+  }
+  const sort = (n) => {
+    n.dirs = new Map([...n.dirs].sort(([a], [b]) => a.localeCompare(b)));
+    n.files.sort((a, b) => basename(a).localeCompare(basename(b)));
+    for (const sub of n.dirs.values()) sort(sub);
+  };
+  sort(root);
+  m.dirs = root;
+  m.extra = key;
+  return root;
+}
+
+// the last tree drawn (not a filter's hits): what opening one of its directories draws with
+let drawn = null;
 
 export function renderTree() {
   clearTimeout(filterTimer);
@@ -81,22 +142,22 @@ export function renderTree() {
   // (the focus on an item stays on it, drawn anew: a directory opened with →, say)
   const hadFocus = tree.contains(document.activeElement);
   tree.replaceChildren();
+  drawn = null;
   if (!repo || !state.tree) return;
 
   const filter = $('filter').value.trim();
-  const sizes = new Map();
-  const files = [];
-  for (const e of state.tree.entries) {
-    if (e.type !== 'file' || (state.mdOnly && !MARKDOWN_EXT.test(e.path))) continue;
-    files.push(e.path);
-    sizes.set(e.path, e.size);
-  }
+  const m = listed();
+  const { sizes } = m;
   const loc = { owner: repo.owner, name: repo.name, ref: state.tree.ref };
   const notText = (path) => notTextReason(path, sizes.get(path), state.notText.get(notTextKey({ ...loc, path })));
   const cur = state.loc?.path;
-  if (cur && state.doc.isNew && !files.includes(cur)) files.push(cur);
+  // (and those not on the branch: a new file's, drafts')
+  const extra = [];
+  if (cur && state.doc.isNew && !m.set.has(cur)) extra.push(cur);
   const drafts = draftPaths();
-  for (const d of drafts) if (!files.includes(d)) files.push(d);
+  for (const d of drafts) if (!m.set.has(d) && d !== extra[0]) extra.push(d);
+  extra.sort();
+  const files = extra.length ? m.files.concat(extra) : m.files;
   const cantChange = !state.user ? 'sign in to rename or delete files' : !repo.canPush ? 'you cannot push to this repository' : '';
 
   const fileNode = (path, label, positions = []) => {
@@ -107,6 +168,7 @@ export function renderTree() {
     const md = MARKDOWN_EXT.test(path);
     // a file meditor does not edit is just a name: the ↗ beside it opens it on GitHub
     const b = document.createElement(why ? 'span' : 'button');
+    b.tabIndex = -1;
     if (why) {
       b.className = 'node bin';
       b.dataset.bin = path;
@@ -132,6 +194,7 @@ export function renderTree() {
       a.className = cls;
       a.dataset.act = act;
       a.dataset.path = path;
+      a.tabIndex = -1;
       a.textContent = text;
       a.disabled = !!cantChange;
       a.title = cantChange || `${title.replace('…', '')} ${path}…`;
@@ -143,6 +206,7 @@ export function renderTree() {
       li.classList.add('bin');
       const open = document.createElement('a');
       open.className = 'ext';
+      open.tabIndex = -1;
       open.href = githubUrl(loc, path);
       open.target = '_blank';
       open.rel = 'noopener';
@@ -171,17 +235,9 @@ export function renderTree() {
     }
     if (!total) ul.innerHTML = `<li class="note">no ${none} matches</li>`;
   } else {
-    // a directory tree holding the files (the Markdown ones only, if so chosen)
-    const root = { dirs: new Map(), files: [] };
-    for (const p of files) {
-      const parts = p.split('/');
-      let n = root;
-      for (const d of parts.slice(0, -1)) {
-        if (!n.dirs.has(d)) n.dirs.set(d, { dirs: new Map(), files: [] });
-        n = n.dirs.get(d);
-      }
-      n.files.push(p);
-    }
+    // a directory tree holding the files (the Markdown ones only, if so chosen); a closed
+    // directory's items are not drawn
+    const root = dirTree(m, extra);
     const curKey = `${repo.full}@${state.tree.ref}:${cur}`;
     if (cur && (curKey !== openedFor.key || state.open !== openedFor.dirs)) {
       // open the directories leading to the current file, as it is opened (closed after,
@@ -191,13 +247,15 @@ export function renderTree() {
       for (let i = 1; i < parts.length; i++) state.open.add(parts.slice(0, i).join('/'));
     }
     const build = (n, prefix, into) => {
-      for (const [d, sub] of [...n.dirs].sort(([a], [b]) => a.localeCompare(b))) {
+      for (const [d, sub] of n.dirs) {
         const path = prefix ? `${prefix}/${d}` : d;
         const li = document.createElement('li');
         li.className = 'dir';
+        li.sub = sub;
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'node';
+        b.tabIndex = -1;
         b.dataset.dir = path;
         const isOpen = state.open.has(path);
         b.setAttribute('aria-expanded', String(isOpen));
@@ -210,9 +268,10 @@ export function renderTree() {
         }
         into.append(li);
       }
-      for (const p of n.files.sort((a, b) => basename(a).localeCompare(basename(b)))) into.append(fileNode(p, basename(p)));
+      for (const p of n.files) into.append(fileNode(p, basename(p)));
     };
     build(root, '', ul);
+    drawn = { tree: state.tree, model: m, build };
     if (!files.length) ul.innerHTML = `<li class="note">no ${none}s on this branch</li>`;
   }
   tree.append(ul);
@@ -233,11 +292,28 @@ export function renderTree() {
   if (hadFocus && keep) keep.scrollIntoView({ block: 'nearest' });
 }
 
-/** Opens or closes the directory `d` of the list. */
+/** Opens or closes the directory `d` of the list: its items drawn or taken away, the rest as it is. */
 function toggleDir(d) {
-  if (state.open.has(d)) state.open.delete(d);
-  else state.open.add(d);
-  renderTree();
+  const open = !state.open.has(d);
+  if (open) state.open.add(d);
+  else state.open.delete(d);
+  const b = drawn && drawn.tree === state.tree && drawn.model === model && listed() === drawn.model
+    && $('tree').querySelector(`.node[data-dir="${CSS.escape(d)}"]`);
+  if (!b) {
+    renderTree();
+    return;
+  }
+  const li = b.parentElement;
+  b.setAttribute('aria-expanded', String(open));
+  b.querySelector('.ic').textContent = open ? '▾' : '▸';
+  li.querySelector(':scope > ul')?.remove();
+  if (open) {
+    const inner = document.createElement('ul');
+    drawn.build(li.sub, d, inner);
+    li.append(inner);
+  } else if (stop && !stop.isConnected) {
+    rove(b); // (the Tab stop was in it)
+  }
 }
 
 /** The keys of the list (listkeys.js treeKey): the arrows, Home, End, F2 and Delete; Enter opens. */

@@ -1944,6 +1944,27 @@ async function main() {
   }, ['repository']);
 
   // 5' ---------------------------------------------------------------
+  await check('file list (#132): a directory opened or closed draws its own items only; the others stay as they were, and so does the Tab stop', async () => {
+    const r = await evaluate(`(async () => {
+      const tree = document.getElementById('tree');
+      const frame = () => new Promise((ok) => requestAnimationFrame(() => setTimeout(ok, 0)));
+      const docs = () => tree.querySelector('.node[data-dir="docs"]');
+      if (docs().getAttribute('aria-expanded') === 'true') { docs().click(); await frame(); }
+      const readme = tree.querySelector('.node[data-path="README.md"]');
+      const stop = [...tree.querySelectorAll('.node')].find((n) => n.tabIndex === 0);
+      docs().click();
+      await frame();
+      const open = { same: tree.querySelector('.node[data-path="README.md"]') === readme, items: [...tree.querySelectorAll('.node[data-path^="docs/"]')].map((n) => n.dataset.path),
+        stops: [...tree.querySelectorAll('.node, .acts button, .ext')].filter((n) => n.tabIndex === 0).length, expanded: docs().getAttribute('aria-expanded') };
+      docs().click();
+      await frame();
+      return { open, closed: { same: readme.isConnected, items: tree.querySelectorAll('.node[data-path^="docs/"]').length, stop: stop === readme || stop === docs() ? stop.tabIndex : 'elsewhere', expanded: docs().getAttribute('aria-expanded') } };
+    })()`);
+    assert(r.open.same && r.closed.same, `the other items were drawn anew: ${JSON.stringify(r)}`);
+    assert(r.open.expanded === 'true' && r.open.items.includes('docs/guide.md') && r.closed.expanded === 'false' && r.closed.items === 0, `opened and closed: ${JSON.stringify(r)}`);
+    assert(r.open.stops >= 1 && r.open.stops <= 3 && r.closed.stop !== -1, `the Tab stops: ${JSON.stringify(r)}`);
+  }, ['repository']);
+
   await check('settings: at 1280 px the source\u2019s header has room for a long name; each panel\u2019s settings in its gear\u2019s menu, by keyboard and by mouse, kept', async () => {
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
     try {
