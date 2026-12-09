@@ -763,7 +763,17 @@ test('vimKey: names of keys, and the shortcuts left to the page', () => {
   assert.equal(k('ArrowDown'), '<Down>');
   assert.equal(k('й', { ctrlKey: true, code: 'KeyR' }), '<C-r>');
   assert.equal(k('@', { ctrlKey: true, altKey: true }), '@'); // AltGr
-  assert.equal(k('ø', { altKey: true }), null);
+  assert.equal(k('ø', { altKey: true }), null); // Alt+O: a menu's
+  // on a Mac, what Option types is a character: '{' is Option+8 on a German layout (#121)
+  const mac = (key, mods = {}) => vimKey({ key, altKey: true, ...mods }, true);
+  assert.equal(mac('{', { code: 'Digit8' }), '{');
+  assert.equal(mac('[', { code: 'Digit5' }), '[');
+  assert.equal(mac('|', { code: 'Digit7' }), '|');
+  assert.equal(mac('@', { code: 'KeyL' }), '@');
+  assert.equal(mac('Dead', { code: 'KeyN' }), null); // Option+N: a dead key (~)
+  assert.equal(mac('Alt'), null);
+  assert.equal(mac('ArrowLeft'), '<Left>');
+  assert.equal(mac('r', { metaKey: true }), null);
 });
 
 test('edge cases: cw on blanks, a multi-line charwise put, gi, e at the end, yanks counted', () => {
