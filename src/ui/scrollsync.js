@@ -29,21 +29,21 @@ export function prepareMirror() {
   if (!mirror) {
     mirror = document.createElement('div');
     mirror.setAttribute('aria-hidden', 'true');
+    mirror.dataset.mirror = '';
     // (contained: what is laid out in it makes nothing else on the page be laid out again)
-    Object.assign(mirror.style, { position: 'absolute', visibility: 'hidden', left: '-9999px', top: '0', height: '0', overflow: 'hidden', contain: 'strict' });
-    document.body.append(mirror);
+    Object.assign(mirror.style, { position: 'absolute', visibility: 'hidden', left: '-9999px', top: '0', height: '0', overflow: 'hidden', contain: 'strict', paddingTop: '0', paddingBottom: '0' });
   }
-  const cs = getComputedStyle(ta);
-  // the font property by property: with font-variant-ligatures set, the `font` shorthand
-  // reads as '' and the copy fell back to the page's size
-  // (only what changed: a style set, even to what it was, has the page's style worked out again)
-  const set = (p, v) => { if (mirror.style[p] !== v) mirror.style[p] = v; };
-  for (const p of ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontVariantLigatures', 'letterSpacing', 'paddingLeft', 'paddingRight', 'tabSize', 'whiteSpace', 'overflowWrap', 'wordBreak', 'lineHeight']) {
-    set(p, cs[p]);
-  }
-  set('width', `${ta.clientWidth}px`);
-  set('boxSizing', 'border-box');
-  return parseFloat(cs.paddingTop) || 0;
+  // styled as the highlighted copy is (app.css lays it out as the textarea), beside it, so
+  // with the same font, padding and wrapping: not copied from the textarea's computed style,
+  // whose line height, in pixels, rounds otherwise than the stylesheet's 1.6 (a proportional
+  // font's lines were measured some 450 px off by line 12,000)
+  mirror.className = 'srchltext';
+  const wrap = ta.parentElement;
+  if (mirror.parentElement !== wrap) wrap.append(mirror);
+  // (only when it changed: a style set, even to what it was, has the page's style worked out again)
+  const width = `${ta.clientWidth}px`;
+  if (mirror.style.width !== width) mirror.style.width = width;
+  return parseFloat(getComputedStyle(ta).paddingTop) || 0;
 }
 
 /** What the lines' layout depends on: the textarea's width, and its left padding (the line numbers'). */

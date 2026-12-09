@@ -1102,6 +1102,83 @@ async function main() {
     assert(r.size === '13.5px' && !r.sans && Math.abs(r.taH - first) <= 1, `the defaults again: ${JSON.stringify(r)}`);
   }, ['scratchpad']);
 
+  await check('long source (#132): only the coloured lines near those in sight are drawn, each where the textarea draws it, scrolled, typed in and in a proportional font', async () => {
+    const long = 'a line that wraps, ' + 'and **wraps** again, '.repeat(14) + 'to its end.';
+    const N = 3000;
+    // (put in at once: the browser takes half a minute to type that much)
+    const text = Array.from({ length: N }, (_, i) => (i % 4 === 1 ? `${i + 1} ${long}` : i % 9 === 0 ? `## heading ${i + 1}` : `line ${i + 1} ${'漢字 ünï '.repeat(i % 7)}`)).join('\n');
+    await evaluate(`(() => {
+      const t = document.getElementById('src');
+      t.focus();
+      t.value = ${JSON.stringify(text)};
+      t.dispatchEvent(new InputEvent('input', { inputType: 'insertFromPaste' }));
+    })()`);
+    // each line drawn in sight against where the textarea draws it: its top is the height of a
+    // copy of the textarea holding the lines above it (whole pixels: within one)
+    const aligned = async (what) => {
+      const r = await evaluate(`(async () => {
+        const frame = () => new Promise((ok) => requestAnimationFrame(() => setTimeout(ok, 0)));
+        await frame(); await frame();
+        const { hl } = await import('/src/ui/highlighting.js');
+        const ta = document.getElementById('src');
+        const cs = getComputedStyle(ta);
+        const clone = ta.cloneNode(false);
+        clone.removeAttribute('id');
+        Object.assign(clone.style, { position: 'absolute', visibility: 'hidden', left: '0', top: '0', width: ta.offsetWidth + 'px', height: '0' });
+        ta.parentNode.append(clone);
+        const lines = ta.value.split('\\n');
+        const view = ta.getBoundingClientRect();
+        const topOf = (k) => { clone.value = lines.slice(0, k).join('\\n'); return k ? clone.scrollHeight - parseFloat(cs.paddingBottom) : parseFloat(cs.paddingTop); };
+        let k = hl.first;
+        while (k < hl.end && view.top + topOf(k + 1) - ta.scrollTop <= view.top) k++;
+        const off = [];
+        let n = 0;
+        for (; k < lines.length; k++) {
+          const y = view.top + topOf(k) - ta.scrollTop;
+          if (y >= view.bottom) break;
+          const el = hl.els[k];
+          if (!el) { off.push(k + 1 + ': not drawn'); continue; }
+          n++;
+          const top = el.getBoundingClientRect().top;
+          if (Math.abs(top - y) > 1.01) off.push(k + 1 + ': ' + top.toFixed(1) + ' vs ' + y.toFixed(1));
+        }
+        clone.remove();
+        return { n, off, drawn: document.querySelectorAll('#srcHlText > div > div').length, coloured: !!document.querySelector('#srcHlText .hd') || !!document.querySelector('#srcHlText .strong') };
+      })()`);
+      assert(r.n >= 5 && !r.off.length, `${what}: ${r.n} lines in sight, off: ${r.off.slice(0, 5).join('; ')}`);
+      assert(r.drawn < N / 4, `${what}: ${r.drawn} of ${N} lines drawn`);
+      assert(r.coloured, `${what}: no colours drawn`);
+    };
+    const scroll = (f) => evaluate(`(() => { const t = document.getElementById('src'); t.scrollTop = (t.scrollHeight - t.clientHeight) * ${f}; })()`);
+    await evaluate(`(() => { const t = document.getElementById('src'); t.setSelectionRange(0, 0); t.scrollTop = 0; })()`);
+    await aligned('at the top');
+    await scroll(0.5);
+    await aligned('half way');
+    await scroll(1);
+    await aligned('at the end');
+    // typed into, in sight: a line that wraps on more rows, and lines added
+    await scroll(0.4);
+    await evaluate(`(() => {
+      const t = document.getElementById('src');
+      const y = t.scrollTop + t.clientHeight / 3;
+      const lines = t.value.split('\\n');
+      let at = 0;
+      for (let i = 0; i < lines.length; i++) { const k = Math.round((y / t.scrollHeight) * lines.length); if (i === k) break; at += lines[i].length + 1; }
+      t.focus();
+      t.setSelectionRange(at, at);
+    })()`);
+    await cdp.send('Input.insertText', { text: `${long} ${long}\n\nmore` });
+    await aligned('typed into');
+    // a proportional font: the copy, and where the lines above are measured, alike
+    try {
+      await evaluate(`import('/src/ui/typography.js').then((m) => m.setTypography({ srcSize: 17, srcFont: 'sans' }))`);
+      await scroll(0.7);
+      await aligned('proportional, 17 px');
+    } finally {
+      await evaluate(`import('/src/ui/typography.js').then((m) => m.setTypography({ srcSize: 13.5, srcFont: 'mono' }))`).catch(() => {});
+    }
+  }, ['scratchpad']);
+
   // 3c''' ------------------------------------------------------------
   await check('vim: normal-mode keys edit (dd, p, ciw, u, :2, /word n), :w does what Ctrl+S does; off, typing is plain', async () => {
     await typeInEditor('one two\nthree four\nfive six\n', { replace: true });
