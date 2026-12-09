@@ -56,10 +56,11 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Collect the site
-        # (and stamp the commit it is deployed from into the page: its label in the status bar)
+        # (and stamp the commit it is deployed from into the page, its label in the status bar,
+        # and into the service worker's cache, so that each deploy is cached anew)
         run: |
           mkdir _site && cp -r index.html manifest.webmanifest sw.js icons src meditor _site/
-          sed -i "s/__MEDITOR_COMMIT__/${GITHUB_SHA:-}/g; s/__MEDITOR_DATE__/$(git log -1 --format=%cs 2>/dev/null || true)/g" _site/index.html
+          sed -i "s/__MEDITOR_COMMIT__/${GITHUB_SHA:-}/g; s/__MEDITOR_DATE__/$(git log -1 --format=%cs 2>/dev/null || true)/g" _site/index.html _site/sw.js
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

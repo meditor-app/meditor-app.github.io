@@ -85,6 +85,31 @@ function gitRoutes(extra = {}) {
   };
 }
 
+test('rate limits are explained as such, the secondary ones (403 or 429, retry-after) too', async () => {
+  const limited = (status, headers, message) => fake({ 'GET /user': { status, headers, body: { message } } });
+  const reasons = [];
+  for (const [status, headers, message] of [
+    [403, { 'x-ratelimit-remaining': '4000', 'retry-after': '60' }, 'You have exceeded a secondary rate limit. Please wait a few minutes before you try again.'],
+    [403, { 'x-ratelimit-remaining': '4000' }, 'You have exceeded a secondary rate limit.'],
+    [429, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1800000000' }, 'API rate limit exceeded'],
+    [403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1800000000' }, 'API rate limit exceeded for user.'],
+  ]) {
+    await assert.rejects(new GitHub('T', limited(status, headers, message)).user(), (e) => {
+      assert.doesNotMatch(e.message, /permission|Not allowed|\.\./, e.message);
+      reasons.push(e.message);
+      return true;
+    });
+  }
+  assert.match(reasons[0], /limiting how fast .* Try again after \d/);
+  assert.match(reasons[1], /Try again in a few minutes/);
+  const reset = new Date(1800000000 * 1000).toLocaleTimeString();
+  assert.equal(reasons[2], `GitHub's rate limit is used up until ${reset}.`);
+  assert.equal(reasons[3], reasons[2]);
+  // a 403 that is not one: the permission, without a doubled full stop
+  await assert.rejects(new GitHub('T', limited(403, {}, 'Resource not accessible by personal access token.')).user(),
+    (e) => e.message === 'Not allowed: Resource not accessible by personal access token. The token may lack the "Contents: write" permission for this repository.');
+});
+
 test('commits several files in one commit', async () => {
   const f = fake(gitRoutes());
   const png = bytesToBase64(new Uint8Array([137, 80, 78, 71]));

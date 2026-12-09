@@ -46,14 +46,14 @@ export function decodeBase64(b64) {
 
 // A file as the editor holds it, and back. A textarea turns every CRLF (and lone CR) into
 // LF, and a byte-order mark would be an invisible first character, so the text is kept with
-// LF and no BOM, and `format` says how to write it back: the same line endings and BOM as
-// the file had, so that a commit changes only the lines the user changed. A file that is not
+// LF and no BOM, and `format` says how to write it back: the same line endings (CRLF, LF, or
+// the old Mac's CR) and BOM as the file had, so that a commit changes only the lines the user changed. A file that is not
 // UTF-8 (Latin-1, Windows-1250, …) cannot be shown as it is: its text has U+FFFD for the
 // bytes that could not be read, and `utf8: false` stops it from being committed, since that
 // would write U+FFFD over them for good. (getFile does not hand such a file to the editor at
 // all: see there. encodeFile refuses it all the same, whatever the text came from.)
 
-/** @typedef {{eol: '\n'|'\r\n', bom: boolean, utf8: boolean}} FileFormat */
+/** @typedef {{eol: '\n'|'\r\n'|'\r', bom: boolean, utf8: boolean}} FileFormat */
 
 /** How a new file is written. */
 export const PLAIN_FORMAT = Object.freeze({ eol: '\n', bom: false, utf8: true });
@@ -77,7 +77,9 @@ export function decodeFile(b64) {
   // the line ending most lines have (a file with both gets that one throughout)
   const crlf = (raw.match(/\r\n/g) || []).length;
   const lf = (raw.match(/\n/g) || []).length - crlf;
-  return { text: raw.replace(/\r\n?/g, '\n'), format: { eol: crlf > lf ? '\r\n' : '\n', bom, utf8 } };
+  const cr = (raw.match(/\r(?!\n)/g) || []).length;
+  const eol = cr > crlf && cr > lf ? '\r' : crlf > lf ? '\r\n' : '\n';
+  return { text: raw.replace(/\r\n?/g, '\n'), format: { eol, bom, utf8 } };
 }
 
 /**
@@ -91,7 +93,7 @@ export function encodeFile(text, format, path = 'This file') {
     throw new GitHubError(400, `${path} is not UTF-8 text (it may be Latin-1 or another old encoding), so meditor shows the characters it cannot read as �. Committing would write � over them for good, so meditor does not commit it. Convert the file to UTF-8 first.`, { notUtf8: true });
   }
   let t = text.replace(/\r\n?/g, '\n');
-  if (format.eol === '\r\n') t = t.replace(/\n/g, '\r\n');
+  if (format.eol === '\r\n' || format.eol === '\r') t = t.replace(/\n/g, format.eol);
   return format.bom ? `\uFEFF${t}` : t;
 }
 
@@ -198,7 +200,7 @@ export class GitHub {
     if (!res.ok) {
       let data = null;
       try { data = await res.json(); } catch { /* not JSON */ }
-      throw new GitHubError(res.status, explain(res.status, data, this), data);
+      throw new GitHubError(res.status, explain(res.status, data, this, res.headers), data);
     }
     if (raw === 'response') return res;
     if (raw === 'text') return res.text();
@@ -632,17 +634,23 @@ function slimRepo(r) {
   };
 }
 
-function explain(status, data, gh) {
+function explain(status, data, gh, headers) {
   const msg = data?.message || `HTTP ${status}`;
+  const said = msg.trim().replace(/\.$/, ''); // (a sentence of ours follows)
   if (status === 401) return 'GitHub did not accept the sign-in (it may have expired or been revoked). Please sign in again.';
-  if (status === 403 && gh.rate && gh.rate.remaining === 0) {
-    const when = new Date(gh.rate.reset * 1000).toLocaleTimeString();
-    return `GitHub's rate limit is used up until ${when}.${gh.auth ? '' : ' Signing in raises it.'}`;
+  // the hourly limit used up (403 or 429), or a secondary one: too many requests at once (a
+  // 403 or 429 with retry-after, or that says so), which passes in a minute or so
+  const retry = Number(headers?.get?.('retry-after'));
+  const used = gh.rate && gh.rate.remaining === 0;
+  if (status === 429 || (status === 403 && (used || retry > 0 || /rate limit/i.test(msg)))) {
+    if (retry > 0) return `GitHub is limiting how fast meditor may ask it (${said}). Try again after ${new Date(Date.now() + retry * 1000).toLocaleTimeString()}.`;
+    if (used && gh.rate.reset) return `GitHub's rate limit is used up until ${new Date(gh.rate.reset * 1000).toLocaleTimeString()}.${gh.auth ? '' : ' Signing in raises it.'}`;
+    return `GitHub is limiting how fast meditor may ask it (${said}). Try again in a few minutes.`;
   }
-  if (status === 403 && gh.auth?.kind === 'app') return `Not allowed: ${msg}. meditor may not be installed on this repository, or you cannot write to it.`;
-  if (status === 403) return `Not allowed: ${msg}. The token may lack the "Contents: write" permission for this repository.`;
-  if (status === 404 && gh.auth?.kind === 'app') return `Not found: ${msg}. For a private repository, install meditor on it first.`;
-  if (status === 404) return gh.auth ? `Not found (or the token cannot see it): ${msg}` : `Not found: ${msg}. For a private repository, sign in first.`;
+  if (status === 403 && gh.auth?.kind === 'app') return `Not allowed: ${said}. meditor may not be installed on this repository, or you cannot write to it.`;
+  if (status === 403) return `Not allowed: ${said}. The token may lack the "Contents: write" permission for this repository.`;
+  if (status === 404 && gh.auth?.kind === 'app') return `Not found: ${said}. For a private repository, install meditor on it first.`;
+  if (status === 404) return gh.auth ? `Not found (or the token cannot see it): ${msg}` : `Not found: ${said}. For a private repository, sign in first.`;
   if ((status === 409 || status === 422) && PROTECTED.test(msg)) {
     if (data) data.protected = true;
     const why = (data?.errors || []).map((e) => (typeof e === 'string' ? e : e?.message)).filter(Boolean).join(' ');

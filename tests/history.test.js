@@ -5,6 +5,8 @@ import {
   shouldKeepVersion, pruneVersions, moveVersions, pruneBin, binExpires, parseDraftKey, draftKeyOf, describeKey, textSize,
   validRef, validPath, VERSION_EVERY, KEEP_VERSIONS, KEEP_GONE, MAX_BIN, DRAFT_PREFIX, SCRATCH_KEY,
 } from '../src/history.js';
+// (a namespace too, so that a missing export fails its own test only)
+import * as H from '../src/history.js';
 
 const MIN = 60e3;
 const DAY = 24 * 3600e3;
@@ -93,6 +95,20 @@ test('the keys are those the page stores drafts under', () => {
   const ui = readFileSync(new URL('../src/ui/context.js', import.meta.url), 'utf8');
   assert.ok(ui.includes(`draft: '${DRAFT_PREFIX}'`));
   assert.ok(ui.includes(`scratch: '${SCRATCH_KEY}'`));
+  assert.ok(ui.includes(`localDraft: '${H.LOCAL_DRAFT_PREFIX}'`));
+});
+
+test('the drafts of files on this computer open in tabs of their own are live: their versions are kept', () => {
+  // #127: pruning took them for drafts that are gone, and dropped their versions after 30 days
+  const { isDraftKey } = H;
+  for (const k of [SCRATCH_KEY, 'meditor:draft:o/r@main:a.md', 'meditor:file:abc123']) assert.ok(isDraftKey(k), k);
+  for (const k of ['meditor:prefs', 'meditor:tabs', 'meditor:local', 'meditor:recent']) assert.ok(!isDraftKey(k), k);
+  const ui = readFileSync(new URL('../src/ui/drafthistory.js', import.meta.url), 'utf8');
+  assert.match(ui, /if \(isDraftKey\(k\)\) live\.add\(k\)/);
+  const now = 1e12;
+  const keys = ['meditor:file:abc123', 'meditor:draft:o/r@main:a.md', 'meditor:prefs'];
+  const entries = [{ id: 1, key: 'meditor:file:abc123', at: now - 31 * DAY }, { id: 2, key: 'meditor:draft:o/r@main:a.md', at: now - 31 * DAY }];
+  assert.deepEqual(pruneVersions(entries, new Set(keys.filter(isDraftKey)), now), []);
 });
 
 test('draft keys are described for people', () => {

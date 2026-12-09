@@ -2,10 +2,19 @@
 //
 // It keeps a copy of the page's own files (and nothing else: GitHub's API, the sign-in
 // relay and images are never cached). Network first, so an update to the site is picked up
-// on the next start whenever online; the copy is only used when the network fails.
+// on the next start whenever online; the copy is only used when the network fails (or, for
+// the page itself, is slow to answer: online, but stalled).
+//
+// Pages lets the browser keep each file for 10 minutes, so the files are fetched past the
+// browser's HTTP cache (asked again, which costs little when they have not changed): a copy
+// of the previous deploy's module would otherwise be kept beside the new ones, and an import
+// of one from the other can fail offline. For the same reason each deploy has a cache of its
+// own, filled anew when it installs: pages.yml stamps the commit into the name.
 
 // v4: drops copies of other pages that v3 kept as the app shell (#32)
-const CACHE = 'meditor-v4';
+const CACHE = 'meditor-v4-__MEDITOR_COMMIT__';
+/** How long the page itself waits for the network before the copy is shown. */
+const NETWORK_WAIT = 3000;
 const SHELL = [
   './',
   'manifest.webmanifest',
@@ -107,7 +116,8 @@ const SHELL = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  const fresh = SHELL.map((u) => new Request(new URL(u, self.location), { cache: 'reload' }));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(fresh)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -129,13 +139,24 @@ self.addEventListener('fetch', (e) => {
     if (url.pathname !== root.pathname && url.pathname !== root.pathname + 'index.html') return;
     key = new Request(root);
   }
-  e.respondWith(
-    fetch(req).then((res) => {
-      if (res.ok) {
-        const copy = res.clone();
-        caches.open(CACHE).then((c) => c.put(key, copy));
-      }
-      return res;
-    }).catch(() => caches.match(key, { ignoreSearch: true }).then((hit) => hit || Response.error())),
-  );
+  const got = fetch(req, { cache: 'no-cache' });
+  // the copy kept (written before the worker may be stopped)
+  e.waitUntil(got.then((res) => {
+    if (!res.ok) return null;
+    const copy = res.clone();
+    return caches.open(CACHE).then((c) => c.put(key, copy));
+  }).catch(() => {}));
+  const copy = () => caches.match(key, { ignoreSearch: true });
+  const answer = got.catch(() => copy().then((hit) => hit || Response.error()));
+  if (req.mode !== 'navigate') {
+    e.respondWith(answer);
+    return;
+  }
+  e.respondWith(new Promise((ok) => {
+    const slow = setTimeout(() => copy().then((hit) => { if (hit) ok(hit); }), NETWORK_WAIT);
+    answer.then((res) => {
+      clearTimeout(slow);
+      ok(res);
+    });
+  }));
 });

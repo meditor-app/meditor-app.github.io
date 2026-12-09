@@ -83,6 +83,11 @@ test('line endings: an LF file stays LF, mixed ones take the most common, a lone
   assert.equal(G.encodeFile('a\nb', { eol: '\n', bom: false, utf8: true }), 'a\nb');
   assert.equal(G.encodeFile('a\nb', { eol: '\r\n', bom: false, utf8: true }), 'a\r\nb');
   assert.equal(G.encodeFile('a\r\nb', undefined), 'a\r\nb', 'no format: as it is');
+  // the old Mac's lone CRs: kept, not rewritten to LF on the first commit
+  const mac = G.decodeFile(b64(bytesOf('a\rb\rc\r')));
+  assert.deepEqual(mac, { text: 'a\nb\nc\n', format: { eol: '\r', bom: false, utf8: true } });
+  assert.equal(G.encodeFile('a\nB\nc\n', mac.format), 'a\rB\rc\r');
+  assert.equal(G.decodeFile(b64(bytesOf('a\r\nb\rc\r\n'))).format.eol, '\r\n');
 });
 
 // --- 2. protected branches

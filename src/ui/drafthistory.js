@@ -3,7 +3,7 @@
 import { escapeHtml } from '../markdown.js';
 import { ago } from '../links.js';
 import {
-  shouldKeepVersion, pruneVersions, moveVersions, pruneBin, newestFirst, describeKey, textSize, KEEP_VERSIONS,
+  shouldKeepVersion, pruneVersions, moveVersions, pruneBin, newestFirst, describeKey, textSize, KEEP_VERSIONS, isDraftKey,
 } from '../history.js';
 import { diffHtml } from './commit.js';
 import { $, K, store, drafts, state, toast, status, el } from './context.js';
@@ -152,7 +152,7 @@ export async function pruneKept() {
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
-      if (k.startsWith(K.draft)) live.add(k);
+      if (isDraftKey(k)) live.add(k);
     }
   } catch { return; } // (without local storage nothing tells which drafts are gone)
   const versions = await idbDo('readonly', (s) => s.getAll(), IDB.versions);
