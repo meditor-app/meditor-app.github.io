@@ -87,6 +87,17 @@ test('highlighting escapes everything and marks runs', () => {
   assert.ok(!html.includes('<img'));
 });
 
+test('an emoji in the query matches; case is ignored in a path with İ (#129)', () => {
+  assert.equal(picked('notes/😀 party.md', fuzzyMatch('😀', 'notes/😀 party.md')), '😀');
+  assert.equal(picked('notes/😀 party.md', fuzzyMatch('😀p', 'notes/😀 party.md')), '😀p');
+  assert.equal(fuzzyMatch('😀', 'notes/😃.md'), null, 'not one with the same high surrogate');
+  assert.deepEqual(filterHeadings('🎉', outline('# Intro\n\n## Launch 🎉\n')).items.map((x) => x.text), ['Launch 🎉']);
+  const p = 'docs/İstanbul/README.md';
+  assert.equal(picked(p, fuzzyMatch('readme', p)), 'README');
+  assert.equal(picked(p, fuzzyMatch('DocsREAD', p)), 'docsREAD');
+  assert.equal(picked(p, fuzzyMatch('stanbul', p)), 'stanbul');
+});
+
 test('the outline: headings with their lines, none from code or front matter', () => {
   const text = [
     '---', // 0
@@ -146,11 +157,12 @@ function fullTableMatch(query, target) {
     if (!/[\p{L}\p{N}]/u.test(p)) return 5;
     return 0;
   };
-  const q = [...String(query).toLowerCase().replace(/\s+/g, '')];
+  // (lower case character by character where the whole would change length: İ is two)
+  const fold = (x) => (x.toLowerCase().length === x.length ? x.toLowerCase() : [...x].map((c) => (c.toLowerCase().length === c.length ? c.toLowerCase() : c)).join(''));
+  const q = fold(String(query).replace(/\s+/g, '')).split('');
   const t = String(target);
-  const tl = t.toLowerCase();
   if (!q.length) return { score: 0, positions: [] };
-  const lower = tl.length === t.length ? tl : t;
+  const lower = fold(t);
   const n = lower.length;
   const m = q.length;
   if (m > n) return null;
@@ -202,7 +214,7 @@ function fullTableMatch(query, target) {
   if (end < 0) return null;
   const positions = new Array(m);
   for (let i = m - 1, j = end; i >= 0; j = from[i * n + j], i--) positions[i] = j;
-  const name = tl.slice(base);
+  const name = lower.slice(base);
   if (name === q.join('') || name.replace(/\.[^.]*$/, '') === q.join('')) score += 20;
   return { score: score - 0.01 * n, positions };
 }

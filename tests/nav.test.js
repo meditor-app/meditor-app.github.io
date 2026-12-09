@@ -1,7 +1,7 @@
 // #31: opening a location reads everything before the editor takes any of it over.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadLocation, latest, defaultFile, sameRepo, NotTextError, restoredTabFailed } from '../src/nav.js';
+import { loadLocation, latest, defaultFile, sameRepo, NotTextError, restoredTabFailed, restoredTabMissing } from '../src/nav.js';
 import { GitHub } from '../src/github.js';
 
 const R1 = { owner: 'o1', name: 'r1', defaultBranch: 'main', canPush: true };
@@ -171,7 +171,7 @@ test('a directory opens its README; a file that is not text is refused, changing
   assert.ok(!gh.calls.some((c) => c.startsWith('file ')));
   assert.deepEqual(cur, { repo: null, tree: null, loc: null });
   assert.equal(defaultFile([file('a/README.md'), file('b.md')], 'a'), 'a/README.md');
-  assert.equal(defaultFile([file('a/b/README.md'), file('b.md')], 'a'), 'b.md', 'not a README further down');
+  assert.equal(defaultFile([file('a/b/README.md'), file('a/x.md'), file('b.md')], 'a'), 'a/x.md', 'not a README further down');
 });
 
 test('a restored tab is closed only when the repository was read; a hidden one is kept (#123)', async () => {
@@ -199,4 +199,52 @@ test('a restored tab is closed only when the repository was read; a hidden one i
   assert.equal(restoredTabFailed(Object.assign(new Error('offline'), { status: 0 })), null);
   assert.equal(restoredTabFailed(Object.assign(new Error('x'), { status: 500, repoUnread: true })), null);
   assert.equal(restoredTabFailed(new NotTextError(want, 'binary', 1)), null);
+});
+
+test('a directory with no README opens one of its own files, not the repository\'s README (#129)', () => {
+  const files = [file('README.md'), file('docs/guide.md'), file('docs/index.md'), file('docs/deep/a.md'), file('docs/x.txt')];
+  assert.equal(defaultFile(files, 'docs'), 'docs/index.md');
+  assert.equal(defaultFile(files.filter((f) => f.path !== 'docs/index.md'), 'docs'), 'docs/guide.md');
+  assert.equal(defaultFile([file('README.md'), file('docs/deep/a.md')], 'docs'), 'docs/deep/a.md', 'one further down');
+  assert.equal(defaultFile([file('README.md'), file('docs/x.txt')], 'docs'), 'README.md', 'no Markdown in it: the repository\'s');
+  assert.equal(defaultFile([file('docs-old/a.md'), file('b.md')], 'docs'), 'b.md', 'not a directory of a longer name');
+});
+
+test('a branch switched to without the open file opens its README, saying so; a new file is not made (#129)', async () => {
+  const gh = fakeGh({
+    trees: { 'o1/r1@main': [file('README.md')], 'o1/r1@feature': [file('README.md'), file('docs/feature.md')] },
+    files: { 'o1/r1@main:README.md': 'main', 'o1/r1@feature:docs/feature.md': 'f' },
+  });
+  const cur = { repo: R1, tree: null, loc: { owner: 'o1', name: 'r1', ref: 'feature', path: 'docs/feature.md' } };
+  const want = { owner: 'o1', name: 'r1', ref: 'main', path: 'docs/feature.md' };
+  const r = await loadLocation(gh, cur, { ...want, elseDefault: true });
+  assert.equal(r.loc.path, 'README.md');
+  assert.equal(r.file.text, 'main');
+  assert.equal(r.missing, 'docs/feature.md');
+  // on a branch that has it: that file; any other navigation to a missing path: a new file, as before
+  const there = await loadLocation(gh, cur, { ...want, ref: 'feature', elseDefault: true });
+  assert.equal(there.loc.path, 'docs/feature.md');
+  assert.equal(there.missing, undefined);
+  const asked = await loadLocation(gh, cur, want);
+  assert.equal(asked.loc.path, 'docs/feature.md');
+  assert.equal(asked.file, null);
+  // a file list GitHub cut short cannot tell: the path is tried
+  gh.tree = async () => ({ truncated: true, entries: [file('README.md')] });
+  const cut = await loadLocation(gh, cur, { ...want, elseDefault: true });
+  assert.equal(cut.loc.path, 'docs/feature.md');
+  assert.equal(cut.missing, undefined);
+});
+
+test('a restored tab whose file GitHub no longer has is closed, unless a draft keeps it (#129)', async () => {
+  const gh = fakeGh({ trees: { 'o1/r1@main': [file('README.md')] }, files: { 'o1/r1@main:README.md': 'hi' } });
+  const none = { repo: null, tree: null, loc: null };
+  const want = { owner: 'o1', name: 'r1', ref: 'main', path: 'docs/x.md' };
+  const r = await loadLocation(gh, none, want);
+  assert.equal(r.file, null);
+  assert.equal(restoredTabMissing(r, want, false), true);
+  assert.equal(restoredTabMissing(r, want, true), false, 'a new file begun earlier, with a draft');
+  const readme = { ...want, path: 'README.md' };
+  assert.equal(restoredTabMissing(await loadLocation(gh, none, readme), readme, false), false);
+  const same = await loadLocation(gh, { ...none, isOpen: () => true }, want);
+  assert.equal(restoredTabMissing(same, want, false), false, 'open already: not read, so not known');
 });

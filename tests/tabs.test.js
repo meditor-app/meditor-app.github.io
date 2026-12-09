@@ -123,4 +123,8 @@ test('keys: Ctrl+Tab, Ctrl+PageDown/Up, ⌥⌘←/→ on a Mac, Alt+digit (^digi
   assert.deepEqual(tabShortcut(k('w', { metaKey: true }), { app: true, mac: true }), { close: true });
   assert.equal(tabShortcut(k('w', { ctrlKey: true }), { app: true, mac: true }), null);
   assert.equal(tabShortcut(k('w', { ctrlKey: true, shiftKey: true }), { app: true }), null);
+  // a layout without Latin letters (#129): Russian 'ц' is on W's key
+  assert.deepEqual(tabShortcut(k('ц', { ctrlKey: true }, 'KeyW'), { app: true }), { close: true });
+  assert.deepEqual(tabShortcut(k('ц', { metaKey: true }, 'KeyW'), { app: true, mac: true }), { close: true });
+  assert.equal(tabShortcut(k('ы', { ctrlKey: true }, 'KeyS'), { app: true }), null);
 });

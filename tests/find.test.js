@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   compile, findAll, matchFrom, matchBefore, expand, replaceOne, replaceAll, MAX_MATCHES,
-  anchorAfter, findShortcut, findOptionKey, shortcutText, commandHeld, quickOpenShortcut,
+  anchorAfter, findShortcut, findOptionKey, shortcutText, commandHeld, quickOpenShortcut, keyLetter,
   shown, wordStarts, wordOrdinal, findWordInLines, findWordInText,
 } from '../src/find.js';
 
@@ -246,6 +246,17 @@ test('Ctrl+P (⌘P) opens the quick switcher; AltGr, Shift and Alt do not', () =
   assert.equal(quickOpenShortcut(k('з', 'KeyP', { ctrlKey: true }), false), true);
   assert.equal(quickOpenShortcut(k('p', 'KeyR', { ctrlKey: true }), false), true);
   assert.equal(quickOpenShortcut(k('l', 'KeyP', { ctrlKey: true }), false), false);
+});
+
+test('the letter of a shortcut (Ctrl+S, Ctrl+O): typed, or at its place on a layout without Latin letters (#129)', () => {
+  const k = (key, code, mods = {}) => ({ key, code, ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, ...mods });
+  assert.equal(keyLetter(k('s', 'KeyS'), false), 's');
+  assert.equal(keyLetter(k('S', 'KeyS', { shiftKey: true }), false), 's');
+  assert.equal(keyLetter(k('ы', 'KeyS'), false), 's'); // Russian
+  assert.equal(keyLetter(k('щ', 'KeyO'), false), 'o');
+  assert.equal(keyLetter(k('ς', 'KeyW'), false), 'w'); // Greek
+  assert.equal(keyLetter(k('o', 'KeyS'), false), 'o'); // Dvorak: the letter typed
+  assert.equal(keyLetter(k('š', 'Digit3'), false), ''); // Czech: a Latin letter, not a shortcut's
 });
 
 test('what a line shows: entities, escapes, tags, images and destinations', () => {

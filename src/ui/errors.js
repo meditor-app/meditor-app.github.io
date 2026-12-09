@@ -256,7 +256,7 @@ async function copyDiagnostics() {
   $('diagReport').textContent = text;
   try {
     await navigator.clipboard.writeText(text);
-    $('diagNote').textContent = 'Copied. Paste it into an issue (the report holds no token, nor the text of your documents).';
+    $('diagNote').textContent = 'Copied. Paste it into an issue (the report holds no token, nor the text of your documents; an error may name a repository or a file).';
   } catch {
     // no clipboard: the report is selected, to copy by hand
     $('diagReportBox').open = true;

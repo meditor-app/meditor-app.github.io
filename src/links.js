@@ -112,6 +112,16 @@ export function joinPath(dir, rel) {
   return parts.join('/');
 }
 
+/**
+ * The path a file at `from` is renamed or moved to, as typed (from the repository's root):
+ * one ending in '/' is a directory, which the file moves into under its own name (#129).
+ * '' for nothing typed; null for a path that leaves the repository (see joinPath).
+ */
+export function movePath(from, typed) {
+  const t = String(typed).trim();
+  return joinPath('', /\/$/.test(t) ? t + basename(from) : t);
+}
+
 const isAbsolute = (url) => /^[a-zA-Z][a-zA-Z0-9+.-]*:|^\/\//.test(url);
 
 /**

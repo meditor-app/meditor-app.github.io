@@ -1,7 +1,7 @@
 // A file of the branch renamed, moved or deleted (each a commit), or a new one begun.
 
 import { escapeHtml } from '../markdown.js';
-import { formatFragment, dirname, basename, joinPath, removeRecent, renameRecent } from '../links.js';
+import { formatFragment, dirname, basename, joinPath, movePath, removeRecent, renameRecent } from '../links.js';
 import { newFilePath } from '../filetypes.js';
 import { $, K, store, drafts, state, toast, status, busy, draftWarning } from './context.js';
 import { report } from './errors.js';
@@ -70,16 +70,16 @@ export function suggestMoveMessage() {
   const msg = $('fileMsg');
   if (msg.dataset.edited === '1' && msg.value) return;
   const from = fileAction.path;
-  const to = joinPath('', $('fileTo').value.trim()) || '';
+  const to = movePath(from, $('fileTo').value) || '';
   msg.value = !to || to === from ? '' : dirname(to) === dirname(from) ? `Rename ${basename(from)} to ${basename(to)}` : `Move ${from} to ${to}`;
   msg.dataset.edited = '';
 }
 
 /** Why `to` cannot be the new path of `from`, or '' if it can. */
 function badMovePath(from, to) {
+  if (to === null) return 'Give a path inside the repository.';
   if (!to) return 'Give the new path.';
   if (to === from) return 'That is where it is already.';
-  if (/\/$/.test(to)) return 'Give a file name, not a directory.';
   const entries = state.tree.entries;
   const hit = entries.find((e) => e.path === to);
   if (hit) return hit.type === 'dir' ? `${to} is a directory.` : `There is already a file ${to}.`;
@@ -102,7 +102,7 @@ export async function doFileAction() {
   if (isOpen) saveDraftNow();
   const err = $('fileError');
   err.hidden = true;
-  const to = act === 'move' ? joinPath('', $('fileTo').value.trim().replace(/^\/+/, '')) : null;
+  const to = act === 'move' ? movePath(path, $('fileTo').value) : null;
   if (act === 'move') {
     const why = badMovePath(path, to);
     if (why) {
@@ -203,9 +203,8 @@ export function openNewDialog() {
 
 export function createNew() {
   const typed = joinPath('', $('newPath').value.trim());
-  if (!typed) return false;
   // any text file: as typed if it has an extension (or is a Makefile, a .gitignore…), else .md
-  const r = newFilePath(typed);
+  const r = typed === null ? { error: 'Give a path inside the repository.' } : newFilePath(typed);
   if (r.error) {
     $('newError').textContent = r.error;
     $('newError').hidden = false;

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { GitHub } from '../src/github.js';
-import { parseFragment, formatFragment, parseGitHubUrl, splitRefPath, joinPath, resolveRef, mapSrcset } from '../src/links.js';
+import { parseFragment, formatFragment, parseGitHubUrl, splitRefPath, joinPath, movePath, resolveRef, mapSrcset } from '../src/links.js';
 import { referencedPaths } from '../src/images.js';
 
 /** A fetch that answers everything and records the URL as fetch would resolve it. */
@@ -86,6 +86,17 @@ test('joinPath refuses climbs, backslashes and encoded dots, also in the directo
   assert.equal(joinPath('docs', '%2e%2e/%2e%2e/a.md'), null);
   assert.equal(joinPath('docs/./x', '../a.md'), 'docs/a.md');
   assert.equal(joinPath('', ' new/./doc.md'), ' new/doc.md');
+});
+
+test('a file moved to a path ending in /: into that directory, under its own name (#129)', () => {
+  assert.equal(movePath('notes.md', 'archive/'), 'archive/notes.md');
+  assert.equal(movePath('docs/notes.md', ' archive/2024/ '), 'archive/2024/notes.md');
+  assert.equal(movePath('docs/notes.md', 'docs/renamed.md'), 'docs/renamed.md');
+  assert.equal(movePath('docs/notes.md', '/docs//x.md'), 'docs/x.md');
+  assert.equal(movePath('docs/notes.md', '/'), 'notes.md');
+  assert.equal(movePath('notes.md', ''), '');
+  assert.equal(movePath('notes.md', '../x.md'), null);
+  assert.equal(movePath('notes.md', '../'), null);
 });
 
 test('links and images in a document cannot reach outside the repository', () => {
