@@ -147,10 +147,11 @@ function sanitizeTag(tag) {
 
 /**
  * Raw HTML from the document, reduced to an allowlist of tags and attributes. Text between
- * tags is kept (a stray `<` is escaped); comments vanish.
+ * tags is kept (a stray `<` is escaped); comments vanish, and so do what browsers (and
+ * GitHub) take for them up to the next `>`: `<?xml …?>`, `<!DOCTYPE …>`, `<![CDATA[…`.
  */
 export function sanitizeHtml(html) {
-  return dropContent(String(html).replace(/<!--[\s\S]*?(?:-->|$)/g, ''))
+  return dropContent(String(html).replace(/<!--[\s\S]*?(?:-->|$)|<[?!][^>]*>/g, ''))
     .replace(TAG_OR_BRACKET, (t) => (t === '<' ? '&lt;' : t === '>' ? '&gt;' : sanitizeTag(t)));
 }
 
@@ -501,7 +502,7 @@ class Renderer {
           i++;
         }
         i++;
-        const lang = unescapeMd(decodeEntities(m[3].split(/\s+/)[0] || ''));
+        const lang = unescapeMd(m[3]).split(/\s+/)[0] || '';
         const cls = lang ? ` class="language-${escapeHtml(lang)}"` : '';
         const code = body.join('\n');
         if (lang.toLowerCase() === 'math') {
@@ -691,6 +692,8 @@ class Renderer {
         if (RE.blank.test(l)) {
           blankRun++;
           add = '';
+        } else if (blankRun && blankRun === body.length - 1 && RE.blank.test(body[0])) {
+          break; // an item may begin with at most one blank line
         } else if (indentOf(l) >= content) {
           add = l.slice(content);
           blankRun = 0;
@@ -969,31 +972,58 @@ class Renderer {
       }
     }
 
-    let url = null;
-    let title = null;
-    let end = close + 1;
-    if (text[end] === '(') {
-      const d = parseDestination(text, end + 1);
-      if (d) ({ url, title, end } = d);
-    }
-    if (url === null) {
-      let key = null;
-      const m = text.slice(end).match(/^\[((?:[^[\]\\]|\\.){0,999})\]/);
-      if (m && m[1].trim()) { key = m[1]; end += m[0].length; } else {
-        if (m) end += m[0].length;
-        key = label;
-      }
-      const ref = this.refs.get(normLabel(key));
-      if (!ref) return null;
-      url = ref.url;
-      title = ref.title;
-    }
+    const target = this.target(text, open, close);
+    if (!target) return null;
+    const { url, title, end } = target;
     if (isImage) {
       const alt = this.inline(label, true).replace(/<[^>]*>/g, '');
       return { html: this.image(url, decodeEntities(alt), title), end };
     }
+    // Links cannot contain links: as in CommonMark, a link in the text wins, and this
+    // bracket stays text.
+    if (this.hasLink(ctx, open, close)) return null;
     const inner = this.inline(label, true);
     return { html: this.anchor(url, inner, title), end };
+  }
+
+  /**
+   * Where the bracket text[open..close) points, if anywhere: the {url, title} of an inline
+   * link or a defined reference, and where the link ends.
+   */
+  target(text, open, close) {
+    let end = close + 1;
+    if (text[end] === '(') {
+      const d = parseDestination(text, end + 1);
+      if (d) return d;
+    }
+    let key = null;
+    const m = text.slice(end).match(/^\[((?:[^[\]\\]|\\.){0,999})\]/);
+    if (m && m[1].trim()) { key = m[1]; end += m[0].length; } else {
+      if (m) end += m[0].length;
+      key = text.slice(open, close);
+    }
+    const ref = key.length <= 999 && this.refs.get(normLabel(key));
+    return ref ? { url: ref.url, title: ref.title, end } : null;
+  }
+
+  /** Whether text[from..to) has a bracket that is a link (an image's is not). */
+  hasLink({ text, codeEnd, close }, from, to) {
+    for (let k = from; k < to; k++) {
+      const c = text[k];
+      if (c === '\\') { k++; continue; }
+      if (c === '`') {
+        let e = k;
+        while (text[e] === '`') e++;
+        const end = codeEnd(e, e - k);
+        k = end < 0 ? e - 1 : end + (e - k) - 1;
+        continue;
+      }
+      if (c === '!' && text[k + 1] === '[') { k++; continue; }
+      if (c !== '[') continue;
+      const c2 = close(k);
+      if (c2 >= 0 && c2 < to && this.target(text, k + 1, c2)) return true;
+    }
+    return false;
   }
 
   footnoteSection() {
@@ -1019,13 +1049,47 @@ class Renderer {
 
 // GitHub typesets math with MathJax; this page lets the browser do it, as MathML (texmath.js),
 // the TeX in the tooltip. GitHub draws Mermaid diagrams with a script of its own, which this
-// page does not load: it shows their source, set apart (and only GitHub's renderer draws
-// them). The classes are the renderer's own: the sanitiser does not let documents use them.
+// page does not load: it shows their source, set apart (whichever renderer). The classes are the renderer's own: the sanitiser does not let documents use them.
 // A `\newcommand` (`\def`, `\DeclareMathOperator` …) in one formula holds for the formulas
 // after it, as MathJax has it: `macros` is the page's, filled in reading order.
 const mathBlock = (tex, at, macros) => `<div class="math math-display"${at} title="${escapeHtml(tex)}">${texToMathML(tex, { display: true, macros })}</div>`;
 const mathInline = (tex, macros) => `<span class="math math-inline" title="$${escapeHtml(tex)}$">${texToMathML(tex, { macros })}</span>`;
-const mermaidBlock = (pre, at) => `<div class="mermaid-source"${at}><p class="mermaid-note">Mermaid diagram — shown by GitHub; <button type="button" class="mermaid-switch" data-renderer="github">switch the renderer to GitHub (exact)</button> to see it</p>${pre}</div>`;
+const mermaidBlock = (pre, at) => `<div class="mermaid-source"${at}><p class="mermaid-note">Mermaid diagram — drawn on github.com; its source:</p>${pre}</div>`;
+
+// GitHub's renderer leaves maths and Mermaid diagrams to scripts of github.com's own: a
+// formula comes as its TeX (escaped, so with no `<` in it) in a <math-renderer>, $…$ or $$…$$,
+// and a diagram as its source in a <section> along with a loading spinner. Both are shown
+// here as this page's renderer shows them.
+const GITHUB_ENRICHED = new RegExp([
+  String.raw`(<p\b[^>]*>)?<math-renderer\b[^>]*\bclass="js-(inline|display)-math"[^>]*>([^<]*)<\/math-renderer>(<\/p>)?`,
+  String.raw`<section\b[^>]*\bdata-type="mermaid"[^>]*>[\s\S]*?<pre\b[^>]*\blang="mermaid"[^>]*>([^<]*)<\/pre>[\s\S]*?<\/section>`,
+].join('|'), 'g');
+
+/** HTML from GitHub's renderer, sanitised, with its maths typeset and its diagrams' source shown. */
+export function sanitizeGithubHtml(html) {
+  html = String(html);
+  const macros = new Map();
+  let out = '';
+  let last = 0;
+  for (const m of html.matchAll(GITHUB_ENRICHED)) {
+    out += sanitizeHtml(html.slice(last, m.index));
+    last = m.index + m[0].length;
+    const [, p = '', kind, raw, endP = '', mermaid] = m;
+    if (mermaid !== undefined) {
+      out += mermaidBlock(`<pre lang="mermaid"><code class="language-mermaid">${sanitizeHtml(mermaid)}</code></pre>`, '');
+      continue;
+    }
+    const tex = decodeEntities(raw).trim().replace(/^(\$\$?)([\s\S]*)\1$/, '$2');
+    if (kind === 'inline') {
+      out += sanitizeHtml(p) + mathInline(tex, macros) + sanitizeHtml(endP);
+    } else {
+      // a paragraph of its own, as GitHub sends it, is not one around a block
+      const alone = p && endP;
+      out += (alone ? '' : sanitizeHtml(p)) + mathBlock(tex, '', macros) + (alone ? '' : sanitizeHtml(endP));
+    }
+  }
+  return out + sanitizeHtml(html.slice(last));
+}
 
 const isAlnum = (ch) => ch !== undefined && /[\p{L}\p{N}]/u.test(ch);
 
@@ -1176,12 +1240,12 @@ function parseDestination(text, k) {
       e++;
     }
     if (e >= n) return null;
-    title = unescapeMd(decodeEntities(text.slice(k + 1, e)));
+    title = unescapeMd(text.slice(k + 1, e));
     k = e + 1;
     while (k < n && /[ \t\n]/.test(text[k])) k++;
   }
   if (text[k] !== ')') return null;
-  return { url: unescapeMd(decodeEntities(url)), title, end: k + 1 };
+  return { url: unescapeMd(url), title, end: k + 1 };
 }
 
 /** GFM's extended autolink end: no trailing punctuation, unbalanced `)` or entity. */
@@ -1209,7 +1273,10 @@ function trimAutolink(url) {
 
 const EMOJI_NAME = /:([a-z0-9_+-]+):/y;
 
-const unescapeMd = (s) => s.replace(/\\([!-/:-@[-`{-~])/g, '$1');
+// A link's destination or title, or a fence's info string: its backslash escapes and its
+// entities, read in one pass, so that `\&lt;` stays "&lt;".
+const ESCAPE_OR_ENTITY = new RegExp(String.raw`\\([!-/:-@[-\`{-~])|${ENTITY.source}`, 'g');
+const unescapeMd = (s) => s.replace(ESCAPE_OR_ENTITY, (m, esc) => esc ?? decodeEntities(m));
 const encodeUrl = (s) => s.replace(/[\s<>"`]/g, (c) => encodeURIComponent(c));
 
 /**

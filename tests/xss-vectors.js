@@ -115,6 +115,17 @@ export const VECTORS = [
   '$$\n\\href{javascript:__xss()}{x} \\unicode{60}script\\unicode{62}__xss()\n$$',
   '```math\n</math><img src=x onerror=__xss()>\n```',
   '$\\begin{array}{l" onclick="__xss()} a \\end{array}$',
+  // GitHub's renderer's maths and diagrams, which the page shows itself (sanitizeGithubHtml)
+  '<math-renderer class="js-inline-math">$\\href{javascript:__xss()}{x}$</math-renderer>',
+  '<p><math-renderer class="js-display-math">$$&lt;/math&gt;&lt;img src=x onerror=__xss()&gt;$$</math-renderer></p><img src=x onerror=__xss()>',
+  '<math-renderer class="js-inline-math" onclick="__xss()">$x$</math-renderer><math-renderer class="js-inline-math"><img src=x onerror=__xss()></math-renderer>',
+  '<section data-type="mermaid"><pre lang="mermaid">&lt;img src=x onerror=__xss()&gt;</pre><img src=x onerror=__xss()></section>',
+  '<section data-type="mermaid"><img src=x onerror=__xss()><pre lang="mermaid"><script>__xss()</script></pre></section>',
+  // what browsers take for comments: gone, and nothing joined across them gets through
+  '<scr<?x?>ipt>__xss()</scr<!x>ipt>',
+  '<img src=x <!x> onerror=__xss()>',
+  '<img src="<?" onerror=__xss() ?>">',
+  '<![CDATA[<img src=x onerror=__xss()>]]>',
 ];
 
 // The MathML the page writes itself (texmath.js): its tags and attributes.

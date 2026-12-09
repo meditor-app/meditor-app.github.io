@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { GitHub } from '../src/github.js';
-import { parseFragment, parseGitHubUrl, splitRefPath, joinPath, resolveRef, mapSrcset } from '../src/links.js';
+import { parseFragment, formatFragment, parseGitHubUrl, splitRefPath, joinPath, resolveRef, mapSrcset } from '../src/links.js';
 import { referencedPaths } from '../src/images.js';
 
 /** A fetch that answers everything and records the URL as fetch would resolve it. */
@@ -140,4 +140,17 @@ test('a srcset: each candidate\'s URL resolved, its descriptors kept (#106)', ()
   assert.equal(mapSrcset('', up), '');
   // one that cannot be resolved: none
   assert.equal(mapSrcset('a.png 1x, private.png 2x', (u) => (u === 'private.png' ? null : u)), null);
+});
+
+test('a link to another Markdown file keeps its #fragment, as the anchor to scroll to (#125)', () => {
+  const r = resolveRef('setup.md#install', { owner: 'o', name: 'r', ref: 'main', path: 'docs/README.md' });
+  const frag = formatFragment({ owner: 'o', name: 'r', ref: 'main', path: r.path, anchor: r.hash });
+  assert.equal(frag, '#repo=o/r&ref=main&path=docs/setup.md&anchor=install');
+  assert.deepEqual(parseFragment(frag), { owner: 'o', name: 'r', ref: 'main', path: 'docs/setup.md', anchor: 'install' });
+  // any text survives the trip; with no file, or too long, there is no anchor
+  const odd = 'a b&c=d%20é#';
+  assert.equal(parseFragment(formatFragment({ owner: 'o', name: 'r', path: 'a.md', anchor: odd })).anchor, odd);
+  assert.deepEqual(parseFragment('#repo=o/r&anchor=x'), { owner: 'o', name: 'r' });
+  assert.equal(parseFragment(`#repo=o/r&path=a.md&anchor=${'x'.repeat(513)}`).anchor, undefined);
+  assert.equal(formatFragment({ owner: 'o', name: 'r', path: 'a.md', anchor: '' }), '#repo=o/r&path=a.md');
 });

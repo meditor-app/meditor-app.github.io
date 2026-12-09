@@ -56,7 +56,7 @@ test('the page puts HTML into the document only sanitised, or as a job of the re
   const ui = read('src/ui/preview.js');
   const sets = [...ui.matchAll(/\.innerHTML = ([^;]+);/g)].map((m) => m[1]);
   // GitHub's HTML, and the renderers' (read into an inert document first)
-  assert.deepEqual(sets, ['sanitizeHtml(html)', 'html']);
+  assert.deepEqual(sets, ['sanitizeGithubHtml(html)', 'html']);
   assert.match(ui, /function parse\(html\) \{\n\s+inert \?\?= document\.implementation\.createHTMLDocument\(''\);/);
 });
 
