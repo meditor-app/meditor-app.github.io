@@ -5,6 +5,7 @@ import { isDeck, looksLikeDeck, isMarkdown, fileLanguage } from '../src/filetype
 import { brokenLinks } from '../src/linkassist.js';
 import { VECTORS, withoutOwnMath } from './xss-vectors.js';
 import { assertLinear } from './timing.js';
+import { macroEnd } from '../src/texmacros.js';
 
 // Small decks, one construct (or a few) each; the shapes are those of jimbeamer's README and
 // of the example deck in its tests (tests/conftest.py, EXAMPLE).
@@ -1425,6 +1426,43 @@ test('macros: linear time, uses and definitions by the thousand', () => {
       const s = make(n);
       return () => renderDeck(s);
     }, { n: 2000 });
+  }
+});
+
+test('an unknown macro with an unclosed option or overlay: as written, in linear time (#130)', () => {
+  // each \foo used to read the rest of its line for the ']' (or '>'): seconds for a line of them
+  const inputs = {
+    'a line of \\foo[': (n) => '\\foo['.repeat(n),
+    '\\foo[ and words': (n) => '\\foo[ a '.repeat(n),
+    'words, then \\foo[ and words': (n) => `x ${'\\foo[ a '.repeat(n)}`,
+    'a line of \\foo<': (n) => '\\foo< a '.repeat(n),
+    'closed far away': (n) => `${'\\foo[ a '.repeat(n)}]`,
+  };
+  for (const [label, make] of Object.entries(inputs)) {
+    assertLinear(label, (n) => {
+      const [deck, document] = [`# F\n${make(n)}`, `---\ndocumentclass: article\n---\n# F\n${make(n)}`];
+      return () => { renderDeck(deck); renderDeck(document); };
+    }, { n: 6000 });
+  }
+  assert.match(renderDeck('# F\nx \\foo[a \\bar[b] c'), /<code class="jb-tex"[^>]*>\\foo\[a \\bar\[b\]<\/code> c/);
+  assert.match(renderDeck('# F\n\\foo[a\nb] c'), /<code class="jb-tex"[^>]*>\\foo<\/code>\[a/);
+});
+
+test('macroEnd: where the regular expression for a macro call ends, on random text', () => {
+  const BRACED = String.raw`\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}`;
+  const re = new RegExp(String.raw`\\[A-Za-z@]+\*?(?:<[^>\n]*>)?(?:\[[^\]\n]*\])?(?:${BRACED})*`, 'y');
+  const braced = new RegExp(BRACED, 'y');
+  const parts = ['\\', 'a', 'b@', '*', '<', '>', '[', ']', '{', '}', ' ', '\n', 'x'];
+  let seed = 7;
+  const rand = (k) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % k; };
+  for (let t = 0; t < 3000; t++) {
+    const s = Array.from({ length: 1 + rand(30) }, () => parts[rand(parts.length)]).join('');
+    // (forwards, as a scan asks, then in any order: what was found once must not mislead)
+    for (const i of [...s].map((_, k) => k).concat(Array.from({ length: 10 }, () => rand(s.length)))) {
+      re.lastIndex = i;
+      const want = re.test(s) ? re.lastIndex : -1;
+      assert.equal(macroEnd(s, i, braced), want, `${JSON.stringify(s)} at ${i}`);
+    }
   }
 });
 

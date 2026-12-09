@@ -68,7 +68,7 @@
 
 import { renderMarkdown, escapeHtml, safeUrl, ID_PREFIX } from './markdown.js';
 import { texToMathML } from './texmath.js';
-import { expandMacros, hasMacros, definitionEnd, ERR_OPEN, ERR_CLOSE } from './texmacros.js';
+import { expandMacros, hasMacros, definitionEnd, macroEnd, ERR_OPEN, ERR_CLOSE } from './texmacros.js';
 
 // ---------------------------------------------------------------- the deck's lines
 
@@ -87,7 +87,8 @@ const META_OPEN = /^===[ \t]*$/;
 const META_CLOSE = /^(?:---|\.\.\.)[ \t]*$/;
 const BRACED = String.raw`\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}`;
 const MACRO_SRC = String.raw`\\[A-Za-z@]+\*?(?:<[^>\n]*>)?(?:\[[^\]\n]*\])?(?:${BRACED})*`;
-const MACRO = new RegExp(MACRO_SRC, 'y');
+// (a macro call where one starts: macroEnd(text, i, BRACED_Y), MACRO_SRC's end in linear time)
+const BRACED_Y = new RegExp(BRACED, 'y');
 const MACRO_LINE = new RegExp(String.raw`^[ \t]*(?:${MACRO_SRC}[ \t]*)+$`);
 const PAUSE_NAMES = new Set(['pause', 'pausex', 'xpause']);
 const LIST_MARK = /^(\s*)(\((\d{1,9}|[A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})\)|([A-Za-z]|[ivxlcdm]{2,}|[IVXLCDM]{2,})\))([ \t]+)/;
@@ -1842,9 +1843,7 @@ function inlinePre(text, ctx) {
     if (c === '\\') {
       const d = text[i + 1];
       if (d && /[A-Za-z@]/.test(d)) {
-        MACRO.lastIndex = i;
-        MACRO.test(text);
-        let end = MACRO.lastIndex;
+        let end = macroEnd(text, i, BRACED_Y);
         const name = text.slice(i + 1, i + 65).match(/^[A-Za-z@]+/)[0];
         // a definition, all of it (its `[1]` too); a macro of the deck's own with its
         // arguments, or, as a control word does, the spaces after it
@@ -3324,9 +3323,7 @@ function latexRun(s, from, to, ctx, seek = seeker(s)) {
         }
       }
       // not known: as written, arguments and all
-      MACRO.lastIndex = i;
-      MACRO.test(s);
-      const e = Math.min(Math.max(MACRO.lastIndex, i + m[0].length), to);
+      const e = Math.min(Math.max(macroEnd(s, i, BRACED_Y), i + m[0].length), to);
       flush();
       // (\onslide<…> with no argument: what follows is uncovered on its slides)
       const sw = name === 'onslide' && !ctx.doc ? ovData('switch', overlay) : '';

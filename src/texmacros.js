@@ -383,3 +383,41 @@ export function definitionEnd(s, i) {
   if (s[j] === '\\') return cs() ? j : -1;
   return braced() ? j : -1;
 }
+
+// What closing() last found, by the character it looked for: in `s`, between s[from] and s[to]
+// (that character, a newline, or the end) there is neither.
+const closed = { '>': { s: null, from: 0, to: 0 }, ']': { s: null, from: 0, to: 0 } };
+
+/** Where the `ch` that closes s[j] is on its line, or -1. An answer stands for the rest of its scan. */
+function closing(s, j, ch) {
+  const c = closed[ch];
+  if (c.s !== s || j < c.from || j >= c.to) {
+    let k = j + 1;
+    while (k < s.length && s[k] !== ch && s[k] !== '\n') k++;
+    Object.assign(c, { s, from: j, to: k });
+  }
+  return s[c.to] === ch ? c.to : -1;
+}
+
+/**
+ * Where the LaTeX macro call at s[i] ends, or -1 if s[i] does not start one: where the regular
+ * expression \\[A-Za-z@]+\*?(?:<[^>\n]*>)?(?:\[[^\]\n]*\])?(?:BRACED)* matching there ends,
+ * BRACED being `braced` (a sticky regular expression for one {group}). But in time linear over
+ * the calls of one text: where an overlay or an option was looked for, the answer stands for
+ * every later '<' or '[' up to where that scan stopped, so a line of `\foo[\foo[\foo[…` with no
+ * ']', or a long one after an unclosed `\foo[`, is not read again to its end from each (#130).
+ */
+export function macroEnd(s, i, braced) {
+  if (s[i] !== '\\') return -1;
+  let j = i + 1;
+  while (j < s.length && /[A-Za-z@]/.test(s[j])) j++;
+  if (j === i + 1) return -1;
+  if (s[j] === '*') j++;
+  for (const [open, close] of [['<', '>'], ['[', ']']]) {
+    if (s[j] !== open) continue;
+    const k = closing(s, j, close);
+    if (k >= 0) j = k + 1;
+  }
+  for (braced.lastIndex = j; braced.test(s);) j = braced.lastIndex;
+  return j;
+}

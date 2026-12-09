@@ -27,6 +27,7 @@
 // (transparent) text, so nothing here may change the width of a character.
 
 import { tokenizeCode, languageOf, CODE_START } from './highlight.js';
+import { macroEnd } from './texmacros.js';
 
 /**
  * @typedef {{first: boolean, fence: string, fq: boolean, front: boolean, comment: boolean, para: boolean,
@@ -93,8 +94,9 @@ const SLIDE_KEYS = new Set(['title', 'label', 'options', 'itemsep', 'part', 'sec
 // LaTeX environments whose contents are taken literally: only their \end closes them.
 const VERBATIM_ENVS = new Set(['lstlisting', 'verbatim', 'Verbatim', 'alltt', 'minted', 'semiverbatim', 'comment']);
 // A LaTeX macro call, as vim's jimbeamerLatexMacro: \name, \name*, [opt], {args} (unnested);
-// and an overlay, \only<2->{…}
-const MACRO = /\\[A-Za-z@]+\*?(?:<[^>\n]*>)?(?:\[[^\]\n]*\])?(?:\{[^{}]*\})*/y;
+// and an overlay, \only<2->{…}: where /\\[A-Za-z@]+\*?(?:<[^>\n]*>)?(?:\[[^\]\n]*\])?(?:\{[^{}]*\})*/y
+// ends, which macroEnd(line, i, GROUP) finds in linear time over a line
+const GROUP = /\{[^{}]*\}/y;
 const PAUSE = /^\\(?:pausex|xpause|pause)(?![A-Za-z@])/;
 // ==x==, =+=x== (green), =-=x== (red); a repeated sign is a higher level, and the plain one's
 // sign is '=' (===x==); not against a space, and a line of nothing but '=' is never one
@@ -150,11 +152,11 @@ function latexTokens(line, from, to, base, out) {
       return;
     }
     if (c === '\\') {
-      MACRO.lastIndex = i;
-      if (MACRO.test(line) && MACRO.lastIndex <= to) {
+      const end = macroEnd(line, i, GROUP);
+      if (end >= 0 && end <= to) {
         flush(i);
-        out.push([i, MACRO.lastIndex, PAUSE.test(line.slice(i, i + 8)) ? 'pause' : 'tex']);
-        i = plain = MACRO.lastIndex;
+        out.push([i, end, PAUSE.test(line.slice(i, i + 8)) ? 'pause' : 'tex']);
+        i = plain = end;
       } else i += 2;
       continue;
     }
@@ -627,10 +629,10 @@ function inline(line, from, to, base, out, st) {
 
     if (jb && c === '\\') {
       // raw LaTeX: a macro and its arguments, \pausex, and \( maths \)
-      MACRO.lastIndex = i;
-      if (/[A-Za-z@]/.test(line[i + 1] || '') && MACRO.test(line) && MACRO.lastIndex <= to) {
-        emit(i, MACRO.lastIndex, PAUSE.test(line.slice(i, i + 8)) ? 'pause' : 'tex');
-        i = MACRO.lastIndex;
+      const end = macroEnd(line, i, GROUP);
+      if (end >= 0 && end <= to) {
+        emit(i, end, PAUSE.test(line.slice(i, i + 8)) ? 'pause' : 'tex');
+        i = end;
         continue;
       }
       if (line[i + 1] === '(') {

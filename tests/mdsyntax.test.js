@@ -331,3 +331,10 @@ test('a deck: tokenizing again after an edit gives what tokenizing everything do
   }
   assert.equal(syntaxFor('jimbeamer'), JIMBEAMER);
 });
+
+test('a deck line: a macro, its overlay and its option, closed or not', () => {
+  const tex = (line) => tokenizeDeckLine(line).tokens.filter(([, , c]) => c === 'tex').map(([a, b]) => line.slice(a, b));
+  assert.deepEqual(tex('x \\foo[a \\bar[b] c'), ['\\foo[a \\bar[b]']);
+  assert.deepEqual(tex('\\foo<2>[a]{b}{c} \\foo<2 \\bar[x'), ['\\foo<2>[a]{b}{c}', '\\foo', '\\bar']);
+  assert.deepEqual(tex('\\a< \\b<1> \\c[ \\d[2]'), ['\\a< \\b<1>', '\\c[ \\d[2]']);
+});
