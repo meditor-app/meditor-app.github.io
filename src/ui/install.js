@@ -1,6 +1,7 @@
 // Installing meditor as an app, and its service worker.
 
 import { $, toast } from './context.js';
+import { SKIP } from './deploy.js';
 
 // ---------------------------------------------------------------- installing as an app
 //
@@ -41,7 +42,6 @@ export function initInstall() {
 // serving stale. A page it already controls (localhost too, if registered by hand, as the smoke
 // test does) watches for a new deploy: when one has installed, a toast offers to reload into it.
 
-const SKIP = 'meditor:skip-waiting'; // (sw.js)
 const CACHE_FONTS = 'meditor:cache-fonts';
 const CHECK_EVERY = 60 * 60 * 1000; // how often a page left open asks whether there is a new deploy
 

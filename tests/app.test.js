@@ -227,7 +227,7 @@ async function swWorker(env, version, { activate = true } = {}) {
     env.live.add(id);
     return get(url, { mode: 'navigate', resultingClientId: id });
   };
-  return { did, get, open, run, message: (data) => run('message', { data }) };
+  return { did, get, open, run, message: (data, source = null) => run('message', { data, source }) };
 }
 
 const SITE = 'https://meditor-app.github.io/';
@@ -309,6 +309,58 @@ test('a page, and what it or its render worker loads later, stay on their deploy
   env.live.delete('w1');
   await b2.open(SITE, 'p3');
   assert.deepEqual([...env.store.keys()], [`meditor-v5-${env.sha('b')}`]);
+});
+
+test('a page back from the back/forward cache is marked again, or told to reload if its deploy is gone', async () => {
+  // (in that cache a page is not among the clients: its deploy's cache may be dropped meanwhile)
+  const env = swEnv();
+  const a = await swWorker(env, 'a');
+  await a.open(SITE, 'p1');
+  await a.open(SITE, 'p2');
+  env.net.version = 'b';
+  const b = await swWorker(env, 'b');
+  const told = [];
+  const page = (id) => ({ id, postMessage: (m) => told.push([id, m]) });
+  // p1 in the back/forward cache, p2 still open: a's cache is kept; p1, back, is marked again
+  env.live.delete('p1');
+  await b.open(SITE, 'p3');
+  env.live.add('p1');
+  await b.message({ type: 'meditor:hello', commit: env.sha('a') }, page('p1'));
+  assert.deepEqual(told, []);
+  const b2 = await swWorker(env, 'b'); // (started again: only the marks tell)
+  assert.equal(await b2.get(`${SITE}src/jimbeamer.js`, { clientId: 'p1' }), 'a /src/jimbeamer.js');
+  // both away, a's cache dropped: p1, back, is told its deploy is gone (it reloads)
+  env.live.delete('p1');
+  env.live.delete('p2');
+  await b2.open(SITE, 'p4');
+  assert.ok(![...env.store.keys()].includes(`meditor-v5-${env.sha('a')}`));
+  env.live.add('p1');
+  await b2.message({ type: 'meditor:hello', commit: env.sha('a') }, page('p1'));
+  assert.deepEqual(told, [['p1', 'meditor:deploy-gone']]);
+  // a page of the deploy in front, back: marked, nothing to say
+  await b2.message({ type: 'meditor:hello', commit: env.sha('b') }, page('p5'));
+  assert.equal(told.length, 1);
+});
+
+test('a page that fails to start lets a newer deploy take over, from a module graph of its own', () => {
+  // errors.js is loaded apart from main.js (index.html); what it imports must not lead to ui.js
+  const html = read('index.html');
+  assert.ok(html.indexOf('src="src/ui/errors.js"') < html.indexOf('src="src/main.js"'));
+  const seen = new Set();
+  const walk = (f) => {
+    if (seen.has(f)) return;
+    seen.add(f);
+    for (const [, to] of read(f).matchAll(/^import [^;]*? from '([^']+)';/gm)) walk(new URL(to, new URL(f, root)).pathname.slice(new URL(root).pathname.length));
+  };
+  walk('src/ui/errors.js');
+  assert.ok(seen.has('src/ui/deploy.js'), [...seen].join());
+  assert.ok(![...seen].some((f) => f === 'src/ui.js' || f === 'src/ui/context.js' || f === 'src/main.js'), [...seen].join());
+  // the notice, while starting, asks for the rescue; the rescue takes over and offers a reload
+  assert.match(read('src/ui/errors.js'), /if \(!booted\) rescue\(\);/);
+  const d = read('src/ui/deploy.js');
+  assert.match(d, /w\.postMessage\(SKIP\)/);
+  assert.match(d, /reg\.update\(\)/);
+  assert.match(html, /<button type="button" id="errUpdate"[^>]*hidden>/);
 });
 
 test('a worker of the network-first kind (v4) is replaced at once, its cache dropped', async () => {

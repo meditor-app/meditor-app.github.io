@@ -11,6 +11,7 @@
 import { ErrorLog, describe, isNoise, diagnosticsReport } from '../errorlog.js';
 import { AUTH_KEY } from '../auth.js';
 import { buildLabel } from '../config.js';
+import { rescue } from './deploy.js';
 
 const log = new ErrorLog();
 const $ = (id) => document.getElementById(id);
@@ -151,6 +152,8 @@ function notify(entry, repeat) {
   const more = shownEntries.length - 1;
   $('errCount').textContent = [entry.count > 1 ? `×${entry.count}` : '', more ? `+${more} more` : ''].filter(Boolean).join(' · ');
   n.hidden = false;
+  // (while starting: this deploy may be broken, and a newer one would mend it: deploy.js)
+  if (!booted) rescue();
 }
 
 function dismiss() {
