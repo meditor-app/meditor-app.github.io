@@ -122,10 +122,10 @@ export function dropSource(d) {
 
 export const WELCOME = `# Welcome to meditor
 
-This is the **scratchpad**: it lives only in this browser. Type on the left, see the page on
-the right.
+This is the **scratchpad**: it lives only in this browser. Type Markdown in the source, and
+the rendered page follows as you type.
 
-To edit a file on GitHub, choose **open repository…** above, pick a repository and a file,
+To edit a file on GitHub, choose **open…** above, pick a repository and a file,
 edit, and **commit…** (\`Ctrl+S\`). You can commit straight to the branch or open a pull
 request.
 
