@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { changedLines, patchTops, lineAtY, visibleLines, lineOf, caretAt, gutterDigits } from '../src/linetops.js';
+import { changedLines, patchTops, lineAtY, visibleLines, lineOf, caretAt, gutterDigits, shiftWindow } from '../src/linetops.js';
 
 // a line's height, as a layout would give it: one row of 20 px per 10 characters begun
 const height = (l) => 20 * Math.max(1, Math.ceil(l.length / 10));
@@ -83,4 +83,23 @@ test('gutterDigits: as many as the last number takes, two at least', () => {
   assert.equal(gutterDigits(99), 2);
   assert.equal(gutterDigits(100), 3);
   assert.equal(gutterDigits(5000), 4);
+});
+
+test('shiftWindow: the lines drawn, [first, end), after an edit, in the edited text', () => {
+  // (lines 100–200 drawn)
+  assert.deepEqual(shiftWindow(100, 200, 250, 251, 253), [100, 200]); // below: as it was
+  assert.deepEqual(shiftWindow(100, 200, 200, 200, 202), [100, 200]); // right after the last
+  assert.deepEqual(shiftWindow(100, 200, 150, 151, 151), [100, 200]); // typing in a line
+  assert.deepEqual(shiftWindow(100, 200, 150, 151, 153), [100, 202]); // Enter twice
+  assert.deepEqual(shiftWindow(100, 200, 150, 160, 151), [100, 191]); // lines deleted
+  assert.deepEqual(shiftWindow(100, 200, 100, 100, 105), [100, 205]); // lines put before the first
+  assert.deepEqual(shiftWindow(100, 200, 190, 260, 192), [100, 192]); // past its end: to the edit's
+  assert.deepEqual(shiftWindow(100, 200, 199, 200, 230), [100, 230]); // the last line made 31
+  assert.deepEqual(shiftWindow(100, 200, 10, 20, 25), [105, 205]); // wholly above: moved
+  assert.deepEqual(shiftWindow(100, 200, 10, 100, 12), [12, 112]); // up to the first
+  assert.equal(shiftWindow(100, 200, 90, 110, 95), null); // from above into it
+  assert.equal(shiftWindow(100, 200, 90, 250, 95), null); // over all of it
+  assert.deepEqual(shiftWindow(0, 30, 0, 0, 3), [0, 33]); // a short document drawn whole
+  assert.deepEqual(shiftWindow(0, 30, 29, 30, 29), [0, 29]); // its last line deleted
+  assert.deepEqual(shiftWindow(5, 5, 0, 10, 3), [5, 5]); // nothing drawn
 });

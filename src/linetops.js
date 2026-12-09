@@ -68,3 +68,18 @@ export const caretAt = (start, end, direction) => (direction === 'backward' ? st
 
 /** How many digits the numbers of a text of `n` lines take (two at least: the gutter's width changes seldom). */
 export const gutterDigits = (n) => Math.max(2, String(Math.max(1, n)).length);
+
+/**
+ * Where a stretch of lines drawn, [first, end), is once lines [a, oldEnd) were replaced by
+ * [a, newEnd): the same, if the edit is below it; longer or shorter by the lines it added or
+ * took, if it begins in it (and reaching to newEnd at least, if it reached past its end); moved
+ * with the lines, if it is wholly above it. An edit that begins above it and reaches into it
+ * leaves nothing of it worth keeping: `null`.
+ */
+export function shiftWindow(first, end, a, oldEnd, newEnd) {
+  const delta = newEnd - oldEnd;
+  if (end <= first || a >= end) return [first, end];
+  if (a >= first) return [first, oldEnd >= end ? newEnd : end + delta];
+  if (oldEnd <= first) return [first + delta, end + delta];
+  return null;
+}

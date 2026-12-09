@@ -84,6 +84,7 @@ export function makeSource(d) {
   if (d.ta) return;
   const wrap = blank.wrap.cloneNode(true);
   for (const el of [wrap, ...wrap.querySelectorAll('[id]')]) el.removeAttribute('id');
+  wrap.querySelector('[data-mirror]')?.remove(); // (scrollsync.js's hidden copy, if it was in blank's)
   wrap.classList.add('away');
   wrap.classList.remove('coloured');
   d.wrap = wrap;
