@@ -412,9 +412,12 @@ class Src {
   }
 }
 
+// The number \char takes with no braces, as TeX reads it
+const CHAR_CODE = /"[0-9A-Fa-f]+|'[0-7]+|`\\?[\s\S]|\d+/y;
+
 /** A dimension (`2pt`, `-1.5em`, `3mu`) in em; null if it is not one. */
 function length(t) {
-  const m = String(t).trim().match(/^([+-]?(?:\d+\.?\d*|\.\d+))\s*(em|ex|mu|pt|px|bp|mm|cm|in|pc)$/);
+  const m = String(t).trim().match(/^([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*(em|ex|mu|pt|px|bp|mm|cm|in|pc)$/);
   if (!m) return null;
   return +m[1] * { em: 1, ex: 0.43, mu: 1 / 18, pt: 0.1, px: 0.075, bp: 0.1, mm: 0.2845, cm: 2.845, in: 7.227, pc: 1.2 }[m[2]];
 }
@@ -873,7 +876,7 @@ function command(src, name, ctx, inner, push) {
       if (name === 'hspace' || name === 'mspace' || src.s[src.i] === '{') t = src.rawArg();
       else {
         src.skipSpace();
-        const m = src.s.slice(src.i, src.i + 24).match(/^[+-]?(?:\d+\.?\d*|\.\d+)\s*(?:em|ex|mu|pt|px|bp|mm|cm|in|pc)/);
+        const m = src.s.slice(src.i, src.i + 24).match(/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)\s*(?:em|ex|mu|pt|px|bp|mm|cm|in|pc)/);
         t = m ? m[0] : '';
         src.i += t.length;
       }
@@ -895,8 +898,14 @@ function command(src, name, ctx, inner, push) {
       push(node(sub()));
       return;
     case 'unicode': case 'char': {
-      const t = src.rawArg();
-      const cp = /^\s*x/i.test(t) ? parseInt(t.trim().slice(1), 16) : parseInt(t, /^\s*"/.test(t) ? 16 : 10);
+      // a number, braced or (as TeX reads \char's) not: 65, x41 or "41 (hex), '101 (octal), `A
+      src.skipSpace();
+      CHAR_CODE.lastIndex = src.i;
+      const n = src.s[src.i] !== '{' && CHAR_CODE.exec(src.s);
+      if (n) src.i += n[0].length;
+      const t = (n ? n[0] : src.rawArg()).trim();
+      const cp = t[0] === '`' ? t.replace(/^`\\?/, '').codePointAt(0)
+        : /^["x]/i.test(t) ? parseInt(t.slice(1), 16) : t[0] === "'" ? parseInt(t.slice(1), 8) : parseInt(t, 10);
       if (cp > 31 && cp < 0x110000 && !(cp >= 0xD800 && cp < 0xE000)) push(node(`<mi>${esc(String.fromCodePoint(cp))}</mi>`));
       return;
     }

@@ -1589,3 +1589,39 @@ test('a not-taken @if branch has no overlays: the preview steps through no slide
   // the branch taken keeps them
   assert.match(slides(renderDeck('# F\n\n@ifnot handout\n- a \\pause\n@end ifnot\n'))[0].body, /data-jb-mode="pause"/);
 });
+
+// ---------------------------------------------------------------- #126
+
+test('raw LaTeX nested deeper than a page shows is text, not a stack overflow (#126)', () => {
+  const env = (body) => `# F\n\n\\begin{center}\n${body}\n\\end{center}\n`;
+  for (const [open, close] of [['{', '}'], ['\\textbf{', '}'], ['{\\bfseries ', '}'], ['\\href{u}{', '}']]) {
+    const html = renderDeck(env(open.repeat(20000) + 'x' + close.repeat(20000)));
+    assert.match(html, /<div data-line="2" class="jb-center"><p>/, open);
+  }
+  // shallow groups are read as before
+  assert.match(renderDeck(env('{a {\\bfseries b}}')), /<p>a <(?:b|strong)[^>]*>b<\/(?:b|strong)><\/p>/);
+});
+
+test('\\begin{column}…\\end{column}, beamer\'s environment form, makes columns too (#126)', () => {
+  const html = renderDeck('# F\n\n\\begin{columns}\n\\begin{column}{0.5\\textwidth}\nA\n\\end{column}\n\\begin{column}[t]{0.3\\textwidth}\nB\n\\end{column}\n\\end{columns}\n');
+  assert.match(html, /<div data-line="2" class="jb-columns"><div class="jb-column" data-jb-width="[\d.]+cqw"><p>A<\/p><\/div><div class="jb-column" data-jb-width="[\d.]+cqw"><p>B<\/p><\/div><\/div>/);
+  assert.doesNotMatch(html, /jb-latex/);
+});
+
+test('raw LaTeX: unclosed \\( \\[ { [ and comments, long digit runs in lengths, all in linear time (#126)', () => {
+  const env = (body) => `# F\n\n\\begin{center}\n${body}\n\\end{center}\n`;
+  for (const [label, make] of [
+    ['unclosed \\(', (n) => 'a\\( '.repeat(n)],
+    ['unclosed \\[', (n) => 'a\\[ '.repeat(n)],
+    ['unclosed {', (n) => '{'.repeat(n)],
+    ['unclosed [', (n) => '\\textbf['.repeat(n)],
+    ['comments in groups', (n) => '{%}'.repeat(n)],
+    ['a length\'s digits', (n) => `\\vspace{${'1'.repeat(n)}x} \\hspace{${'1'.repeat(n)}}`],
+    ['a column\'s width', (n) => `\\begin{columns}\\column{${'1'.repeat(n)}x}a\\end{columns}`],
+  ]) {
+    assertLinear(label, (n) => {
+      const s = env(make(n));
+      return () => renderDeck(s);
+    }, { n: 6000 });
+  }
+});

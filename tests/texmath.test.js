@@ -452,3 +452,19 @@ test('\\\\ takes its [length] only right after it: a row may start with a bracke
   // LaTeX's own array still looks past the space
   assert.doesNotMatch(body('\\begin{array}{c} a \\\\ [2pt] b \\end{array}', { display: true }), /2pt|<mn>2/);
 });
+
+test('\\char reads a whole number, as TeX does: decimal, "hex, \'octal, `character (#126)', () => {
+  for (const t of ['\\char65', '\\char"41', "\\char'101", '\\char`A', '\\char 65', '\\char{65}', '\\char{"41}', '\\unicode{65}', '\\unicode{x41}']) {
+    assert.equal(body(t), '<mi>A</mi>', t);
+  }
+  assert.equal(body('\\char65 1'), '<mi>A</mi><mn>1</mn>');
+});
+
+test('a length\'s long run of digits: linear time (#126)', () => {
+  for (const [label, make] of [['\\hspace', (d) => `\\hspace{${d}}`], ['\\hspace with no unit', (d) => `\\hspace{${d}x}`], ['\\kern', (d) => `\\kern${d}x`]]) {
+    assertLinear(label, (n) => {
+      const s = make('1'.repeat(n));
+      return () => texToMathML(s);
+    }, { n: 20000 });
+  }
+});
