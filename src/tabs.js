@@ -7,6 +7,7 @@
 // Pure: the list as data, its keys, what is stored of it, and the keys that switch tabs.
 
 import { isOwner, isRepoName, isSafePath, isSafeRef } from './github.js';
+import { keyLetter } from './find.js';
 
 /** The scratchpad's key. */
 export const SCRATCH = 'scratch';
@@ -159,6 +160,6 @@ export function tabShortcut(k, { mac = false, app = false } = {}) {
   const digit = /^Digit([1-9])$/.exec(k.code || '')?.[1];
   const nth = mac ? k.ctrlKey && !k.metaKey && !k.altKey : k.altKey && !k.ctrlKey && !k.metaKey;
   if (digit && nth && !k.shiftKey) return { go: Number(digit) };
-  if (app && cmd && !k.altKey && !k.shiftKey && (k.key === 'w' || k.key === 'W')) return { close: true };
+  if (app && cmd && !k.altKey && !k.shiftKey && keyLetter(k, mac) === 'w') return { close: true }; // (a Russian 'ц' too)
   return null;
 }

@@ -11,8 +11,9 @@ export const MAX_STACK = 4000; // and of its stack
 const R = '[redacted]';
 
 // GitHub's tokens: personal (classic ghp_, fine-grained github_pat_), OAuth (gho_), a GitHub
-// App's user tokens and their refresh tokens (ghu_, ghr_), installation tokens (ghs_)
-const GH_TOKEN = /\b(?:gh[pousr]_[A-Za-z0-9]{12,}|github_pat_[A-Za-z0-9_]{20,})/g;
+// App's user tokens and their refresh tokens (ghu_, ghr_), installation tokens (ghs_). Not only
+// at a word's start: percent-encoding glues one to a hex digit ('%3Dghr_…'), a name to a '_'.
+const GH_TOKEN = /(?:gh[pousr]_[A-Za-z0-9]{12,}|github_pat_[A-Za-z0-9_]{20,})/g;
 // an Authorization header's value, wherever it is written down
 const AUTH_HEADER = /(\bauthorization\b["']?\s*[:=]\s*["']?)[^"'\n,}]+/gi;
 // a scheme and a credential after it ("Bearer x", "token x"): only something that looks like
@@ -20,10 +21,13 @@ const AUTH_HEADER = /(\bauthorization\b["']?\s*[:=]\s*["']?)[^"'\n,}]+/gi;
 const AUTH_VALUE = /\b(bearer|token|basic)(\s+)[A-Za-z0-9._~+/-]{16,}=*/gi;
 // what OAuth (and auth.js's stored credentials and pending sign-in) keeps under these names
 const SECRET_NAMES = 'code|state|access_token|refresh_token|id_token|code_verifier|client_secret|token|refresh|verifier|password|secret';
-// in a URL's query or fragment, or a form body: name=value
-const PARAM = new RegExp(`([?&#;]\\s*(?:${SECRET_NAMES})=)[^&#;\\s"'<>]*`, 'gi');
+// in a URL's query or fragment, or a form body: name=value; percent-encoded too, as in a URL
+// inside another's query (?, &, #, ;, = as %3F, %26, %23, %3B, %3D)
+const PARAM = new RegExp(`((?:[?&#;]|%(?:3F|26|23|3B))\\s*(?:${SECRET_NAMES})(?:=|%3D))(?:(?!%26|%23|%3B)[^&#;\\s"'<>])*`, 'gi');
 // in JSON: "name": "value" (or a number)
 const JSON_FIELD = new RegExp(`("(?:${SECRET_NAMES})"\\s*:\\s*)(?:"(?:[^"\\\\]|\\\\.)*"|[0-9]+)`, 'gi');
+// and percent-encoded: %22name%22%3A%22value%22
+const JSON_ENCODED = new RegExp(`(%22(?:${SECRET_NAMES})%22(?:\\s|%20)*(?::|%3A)(?:\\s|%20)*)(?:%22(?:(?!%22)[^"\\s])*%22|[0-9]+)`, 'gi');
 
 /**
  * `text` with credentials taken out: GitHub tokens, Authorization values, OAuth codes,
@@ -41,7 +45,8 @@ export function redact(text, secrets = []) {
     .replace(AUTH_HEADER, `$1${R}`)
     .replace(AUTH_VALUE, `$1$2${R}`)
     .replace(PARAM, `$1${R}`)
-    .replace(JSON_FIELD, `$1"${R}"`);
+    .replace(JSON_FIELD, `$1"${R}"`)
+    .replace(JSON_ENCODED, `$1%22${R}%22`);
 }
 
 /** `s` cut to `max` characters, saying so. */

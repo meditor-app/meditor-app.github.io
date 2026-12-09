@@ -53,10 +53,26 @@ export function fuzzyMatch(query, target) {
   return matchQuery(prepareQuery(query), target);
 }
 
-/** The query as fuzzyMatch compares it: its characters, lower case, without spaces. */
+/**
+ * `s` in lower case, as fuzzyMatch compares it: character by character where lower-casing
+ * the whole would change its length (U+0130 İ is 'i̇', two), which would put the positions
+ * off; such a character stays as it is (#129).
+ */
+function fold(s) {
+  const l = s.toLowerCase();
+  if (l.length === s.length) return l;
+  let out = '';
+  for (const c of s) out += c.toLowerCase().length === c.length ? c.toLowerCase() : c;
+  return out;
+}
+
+/**
+ * The query as fuzzyMatch compares it: lower case, without spaces, in UTF-16 units as the
+ * target is (an emoji is two, each matched in turn: #129).
+ */
 function prepareQuery(query) {
-  const q = [...String(query).toLowerCase().replace(/\s+/g, '')];
-  return { q, typed: q.join('') };
+  const typed = fold(String(query).replace(/\s+/g, ''));
+  return { q: typed.split(''), typed };
 }
 
 // The scratch space of matchQuery, grown as needed and kept: a switcher that ranks every file
@@ -69,10 +85,8 @@ const hi = [];
 
 function matchQuery({ q, typed }, target) {
   const t = String(target);
-  const tl = t.toLowerCase();
   if (!q.length) return { score: 0, positions: [] };
-  // a toLowerCase that changes the length (İ) would put the positions off: compare as is
-  const lower = tl.length === t.length ? tl : t;
+  const lower = fold(t);
   const n = lower.length;
   const m = q.length;
   if (m > n) return null;
@@ -165,7 +179,7 @@ function matchQuery({ q, typed }, target) {
   const positions = new Array(m);
   for (let i = m - 1, j = end; i >= 0; j = from[i * n + j], i--) positions[i] = j;
   // the whole base name typed (with or without its extension) beats any partial one
-  const name = tl.slice(base);
+  const name = lower.slice(base);
   if (name === typed || name.replace(/\.[^.]*$/, '') === typed) score += 20;
   return { score: score - LENGTH * n, positions };
 }

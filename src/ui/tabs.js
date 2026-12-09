@@ -32,7 +32,7 @@ import { hlState, setHlState, fitHl, scrollHl } from './highlighting.js';
 import { saveDraftNow, offerIncoming } from './keepdrafts.js';
 import { download } from './download.js';
 import { saveLocal, forgetLocalTab, localTabDraft } from './localfiles.js';
-import { go, routing, showDoc, stashBanner, unstashBanner } from './navigation.js';
+import { go, routing, navigating, showDoc, stashBanner, unstashBanner } from './navigation.js';
 import { stashPreview, showPreview, forgetPreview } from './preview.js';
 import { sync, keepLines, takeLines } from './scrollsync.js';
 import { closeSuggest } from './suggest.js';
@@ -194,10 +194,18 @@ export function dropDoc(d, { keep = true, forget = true } = {}) {
   const next = tabs.remove(d);
   if (wasActive) {
     // (a tab not read yet is read as it comes to the front: blank waits in front meanwhile)
-    activateDoc(next?.loaded ? next : blank, { show: true });
-    if (!next) go(null, true);
-    else if (!next.loaded) go(next.kind === 'repo' ? next.loc : next.kind === 'local' ? { local: next.localId } : null, true);
-    else history.replaceState(null, '', next.kind === 'repo' ? formatFragment(next.loc) : next.kind === 'local' ? `#local=${next.localId}` : location.pathname + location.search);
+    const front = next?.loaded ? next : blank;
+    activateDoc(front, { show: true });
+    const address = () => {
+      if (!next) go(null, true);
+      else if (!next.loaded) go(next.kind === 'repo' ? next.loc : next.kind === 'local' ? { local: next.localId } : null, true);
+      else history.replaceState(null, '', next.kind === 'repo' ? formatFragment(next.loc) : next.kind === 'local' ? `#local=${next.localId}` : location.pathname + location.search);
+    };
+    // another file on its way to the front (opened, and not read yet): the address is its, and
+    // so is the front once it is read; this tab's neighbour only if it is still in front then
+    // (it failed, say) (#129)
+    if (navigating()) routing.then(() => { if (active === front && !navigating()) address(); });
+    else address();
   }
   forgetPreview(d);
   for (const p of d.pending.values()) URL.revokeObjectURL(p.url);

@@ -59,6 +59,21 @@ test('redact: OAuth codes, states, verifiers and tokens in URLs and JSON', () =>
   assert.equal(redact('{"code_verifier":"a\\"b"}'), '{"code_verifier":"[redacted]"}');
 });
 
+test('redact: tokens glued to a word or percent-encoded, and encoded parameters and JSON (#129)', () => {
+  for (const t of Object.values(TOKENS)) {
+    for (const text of [`refresh_token%3D${t}`, `x_${t}`, `%22${t}%22`, `a${t}`]) {
+      const out = redact(text);
+      assert.ok(!out.includes(t.slice(4, 20)), `left in ${out}`);
+    }
+  }
+  assert.equal(redact('redirect=https%3A%2F%2Fx.org%2F%3Fcode%3Dabc123%26state%3Dxyz%26ok%3D1'),
+    'redirect=https%3A%2F%2Fx.org%2F%3Fcode%3D[redacted]%26state%3D[redacted]%26ok%3D1');
+  assert.equal(redact('body=%7B%22refresh_token%22%3A%22opaque-9%22%2C%22kind%22%3A%22app%22%7D'),
+    'body=%7B%22refresh_token%22%3A%22[redacted]%22%2C%22kind%22%3A%22app%22%7D');
+  // and what is no secret stays
+  assert.equal(redact('see %3Fpage%3D2%26q%3Dcode'), 'see %3Fpage%3D2%26q%3Dcode');
+});
+
 test('redact: secrets known to the page, wherever they appear; short ones are not taken', () => {
   assert.equal(redact('xx my-secret-value yy my-secret-value', ['my-secret-value']), 'xx [redacted] yy [redacted]');
   assert.equal(redact('a b c', ['a', '', null]), 'a b c');

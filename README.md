@@ -19,9 +19,10 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
 
 - **Open a repository** with *open…* (`Ctrl+O`): pick one of yours, or paste a GitHub URL or
   `owner/name`. A link to a file (`https://github.com/owner/name/blob/main/docs/x.md`) opens
-  that file, a link to a directory its README. A repository opens on its README (or another
-  Markdown file). The file list on the left shows all the branch's files (*md* shows the
-  Markdown ones only); switch branches above it, create a file with *＋ new*. Hover over a
+  that file, a link to a directory its README (or another Markdown file in it). A repository
+  opens on its README (or another Markdown file). The file list on the left shows all the
+  branch's files (*md* shows the Markdown ones only); switch branches above it (a file the
+  other branch lacks gives way to its README), create a file with *＋ new*. Hover over a
   file for *✎* (rename or move it) and *✕* (delete it): each is one commit to the branch, and
   the file's draft and its place among the recent files go with it.
 - **What can be edited**: any text file up to 2 MB in UTF-8 (committed with the line endings
@@ -380,8 +381,9 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   you dismiss it. Its *details…* (or the version at the right of the status bar, or
   *diagnostics…* in the sign-in dialog) lists the errors recorded in this tab, and *copy
   diagnostics* copies a report for an issue: the errors, meditor's version, the browser, the
-  kind of document open, with tokens, sign-in codes and the like taken out. Nothing is sent
-  anywhere.
+  kind of document open (not its name), with tokens, sign-in codes and the like taken out.
+  An error's message may name a repository or a file: look the report over before posting
+  it. Nothing is sent anywhere.
 
 ## Installing it as an app
 

@@ -5,7 +5,7 @@
 import { escapeHtml } from './markdown.js';
 import { GitHub } from './github.js';
 import { AUTH_KEY, keepSignIn } from './auth.js';
-import { findShortcut, commandHeld, quickOpenShortcut } from './find.js';
+import { findShortcut, commandHeld, quickOpenShortcut, keyLetter } from './find.js';
 import { LOCAL_ACCEPT, launchPick } from './localfile.js';
 import {
   credStore, auth, useCredentials, signInWithToken, signInWithGitHub, finishSignIn, signOut, accountChanged,
@@ -17,7 +17,7 @@ import {
 import { nextBrokenLink } from './ui/brokenlinks.js';
 import { commitSet, openCommitDialog, showDiff, doCommit, wireCommitDialog } from './ui/commit.js';
 import { $, IS_MAC, keyInfo, K, store, drafts, state, narrow, phone, toast, busy } from './ui/context.js';
-import { renderer, setRenderer, eachSource, onDropSource, local, active, tabs, isDeckDoc } from './ui/document.js';
+import { renderer, setRenderer, eachSource, onDropSource, local, active, tabs, isDeckDoc, isMdDoc } from './ui/document.js';
 import { onDownloadClick } from './ui/download.js';
 import { report, started, setDocumentInfo } from './ui/errors.js';
 import { onShareClick } from './ui/share.js';
@@ -36,7 +36,7 @@ import { saveDraftNow, askKeep, onStorage } from './ui/keepdrafts.js';
 import { openLocal, pickLocal, saveAs, saveLocal } from './ui/localfiles.js';
 import { menuFor, closeMenu, onMenuKey } from './ui/menus.js';
 import { onSrcMoreClick, onSrcSettingsClick, onViewSettingsClick } from './ui/srcmenu.js';
-import { go, route } from './ui/navigation.js';
+import { go, route, switchBranch } from './ui/navigation.js';
 import { onPaste, onDragOver, onDrop } from './ui/paste.js';
 import { renderPreview } from './ui/preview.js';
 import { onPreviewClick, onPreviewCopy, onPreviewDblClick } from './ui/previewevents.js';
@@ -67,10 +67,14 @@ function save() {
   return (local?.handle ? saveLocal() : saveAs()).then((ok) => ok !== false, () => false); // (or download(), without showSaveFilePicker)
 }
 
-/** What the diagnostics report says of the open document: its kind (a repository file's name is redacted there like the rest). */
+/**
+ * What the diagnostics report says of the open document: its kind only. Not a repository
+ * file's repository, branch or path, which may be private and the report is for an issue
+ * (#129). (An error's message may name them: the dialog says so.)
+ */
 function documentInfo() {
   const d = active;
-  const what = d.kind === 'repo' && d.loc ? `repository file ${d.loc.owner}/${d.loc.name} @ ${d.loc.ref}: ${d.loc.path}`
+  const what = d.kind === 'repo' && d.loc ? `a file of a ${d.repo?.visibility ?? 'not yet read'} repository${isMdDoc() ? ', Markdown' : ''}`
     : d.kind === 'local' ? 'a file on this computer, in a tab of its own'
       : d.kind === 'scratch' ? `the scratchpad${local ? ` (a file on this computer${local.handle ? '' : ', without a handle'})` : ''}`
         : d.kind;
@@ -241,11 +245,7 @@ export async function boot() {
     state.tree = { ...t, ref };
     renderTree();
   });
-  $('branch').addEventListener('change', (e) => {
-    const ref = e.target.value;
-    const path = state.loc?.path;
-    go({ owner: state.repo.owner, name: state.repo.name, ref, path });
-  });
+  $('branch').addEventListener('change', (e) => switchBranch(e.target.value));
 
   // account
   $('account').addEventListener('click', openSignin);
@@ -382,7 +382,7 @@ export async function boot() {
       return;
     }
     if (!commandHeld(e, IS_MAC) || e.altKey) return;
-    const k = e.key.toLowerCase();
+    const k = keyLetter(keyInfo(e), IS_MAC); // (on a Russian layout too: 'ы' is S's place)
     // not over a dialog: Ctrl+S would reopen (and so reset) the commit dialog (#122), Ctrl+O
     // stack a dialog on another; Ctrl+S is still kept from the browser's 'save page'
     if (document.querySelector('dialog[open]')) {
@@ -397,11 +397,13 @@ export async function boot() {
       openRepoDialog();
     }
   });
+  // the address changed by hand, a link to a fragment, back and forward: popstate is fired for
+  // each (hashchange too, for most, which would open the same twice: #129). What the page
+  // changes itself (pushState, replaceState) fires neither: go() routes.
   addEventListener('popstate', route);
   // signing in or out in another tab (sessionStorage changes are not shared, so no event for them)
   auth.onchange = accountChanged;
   addEventListener('storage', (e) => { if (e.key === AUTH_KEY || e.key === null) auth.sync(); });
-  addEventListener('hashchange', route);
   addEventListener('pagehide', () => {
     lifecycle.leaving = true;
     saveDraftNow();

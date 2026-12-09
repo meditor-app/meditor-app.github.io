@@ -12,14 +12,20 @@ export const sameRepo = (a, b) => !!(a && b && a.owner.toLowerCase() === b.owner
 
 const sameFile = (a, b) => !!(a && b && a.owner === b.owner && a.name === b.name && a.ref === b.ref && a.path === b.path);
 
+/** Of Markdown `files`, the one to open first: a README, an index, one at the top, any. `rel`: a file's path where they are. */
+function firstOf(files, rel = (e) => e.path) {
+  return files.find((e) => /^readme\.(md|markdown)$/i.test(rel(e))) || files.find((e) => /^index\.(md|markdown)$/i.test(rel(e)))
+    || files.find((e) => !rel(e).includes('/')) || files[0];
+}
+
 /**
- * The Markdown file a branch opens with: its README, else a top-level file, else any. For a
- * directory (`dir`, a github.com/…/tree/… link), its own README comes first.
+ * The Markdown file a branch opens with: its README, else its index.md, else a top-level
+ * file, else any. For a directory (`dir`, a github.com/…/tree/… link), one of its own, by the
+ * same rule; the branch's only when it holds none (#129).
  */
 export function defaultFile(entries, dir = '') {
   const md = entries.filter((e) => e.type === 'file' && MARKDOWN_EXT.test(e.path));
-  const inDir = dir && md.find((e) => e.path.startsWith(`${dir}/`) && /^readme\.(md|markdown)$/i.test(e.path.slice(dir.length + 1)));
-  const f = inDir || md.find((e) => /^readme\.(md|markdown)$/i.test(e.path)) || md.find((e) => !e.path.includes('/')) || md[0];
+  const f = (dir && firstOf(md.filter((e) => e.path.startsWith(`${dir}/`)), (e) => e.path.slice(dir.length + 1))) || firstOf(md);
   return f ? f.path : undefined;
 }
 
@@ -51,7 +57,9 @@ export class NotTextError extends Error {
  * NotTextError for a file that is not text or too large (known by its name, its size in the
  * list, `cur.notText(loc)` — what an earlier try found — or once read), so that it is not
  * opened either. A path that is a directory opens its README. An error reading the
- * repository itself has `repoUnread` set.
+ * repository itself has `repoUnread` set. With `want.elseDefault` (a branch switched to,
+ * #129), a path the branch's complete file list lacks opens the branch's README instead, not
+ * a new file: `missing` is then that path.
  */
 export async function loadLocation(gh, cur, want, step = (label, fn) => fn()) {
   const newRepo = !sameRepo(want, cur.repo);
@@ -71,7 +79,9 @@ export async function loadLocation(gh, cur, want, step = (label, fn) => fn()) {
   }
   const loc = { owner: repo.owner, name: repo.name, ref };
   const dir = want.path && tree.entries.some((e) => e.type === 'dir' && e.path === want.path);
-  const path = dir || !want.path ? defaultFile(tree.entries, dir ? want.path : '') : want.path;
+  // (a file the branch does not have, when `want` says to open its own file then)
+  const missing = !!(want.elseDefault && want.path && !dir && !tree.truncated && !tree.entries.some((e) => e.path === want.path));
+  const path = dir || missing || !want.path ? defaultFile(tree.entries, dir ? want.path : '') : want.path;
   if (path) loc.path = path;
   // (open already: in front, or in another tab, `cur.isOpen`)
   const same = !!path && (sameFile(loc, cur.loc) || !!cur.isOpen?.(loc));
@@ -85,7 +95,17 @@ export async function loadLocation(gh, cur, want, step = (label, fn) => fn()) {
       throw new NotTextError(loc, file.tooLarge ? 'large' : file.notUtf8 ? 'encoding' : 'binary', file.size);
     }
   }
-  return { repo, tree, loc, file, same, branches };
+  return { repo, tree, loc, file, same, branches, ...(missing ? { missing: want.path } : {}) };
+}
+
+/**
+ * Whether a tab restored from an earlier visit is of a file that is gone (#129): loadLocation
+ * resolved (`r`) with no such file where `want` asked for it (GitHub's 404, which getFile
+ * makes a new file), and there is no draft of it here (`hasDraft`), which a new file begun on
+ * an earlier visit would have. Such a tab is closed, as one restoredTabFailed says 'close' of.
+ */
+export function restoredTabMissing(r, want, hasDraft) {
+  return !r.same && r.file === null && !!want.path && r.loc.path === want.path && !hasDraft;
 }
 
 /**

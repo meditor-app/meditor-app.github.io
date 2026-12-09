@@ -297,6 +297,7 @@ function github(req, origin) {
   const query = new URLSearchParams(q);
   const fresh = () => sha(`f${(api.made = (api.made || 0) + 1)}`);
   if (method === 'GET' && p === '/user') return [200, { login: 'smoke-user', id: 1, name: 'Smoke Test', avatar_url: `${origin}/icons/icon-192.png?u=1` }];
+  if (method === 'GET' && p === '/user/repos') return [200, []]; // (the open… dialog's list)
   if (method === 'GET' && p === R) {
     return [200, {
       name: REPO, full_name: `${OWNER}/${REPO}`, owner: { login: OWNER }, private: false, visibility: 'public',
@@ -1766,6 +1767,44 @@ async function main() {
     await waitFor('its tab closed', `!${tabOf('plan.md')}`);
   }, ['tabs']);
 
+  await check('app shell (#129): a restored tab of a file deleted on GitHub is closed; a link to an address opens it once; Ctrl+O on a Russian layout', async () => {
+    const tabOf = (name) => `[...document.querySelectorAll('#tabList .tab')].find((t) => t.querySelector('.nm').textContent === ${JSON.stringify(name)})`;
+    const gone = { owner: OWNER, name: REPO, ref: 'main', path: 'docs/gone.md' };
+    await navigate(`${origin}/?gone`);
+    await evaluate(`(() => {
+      const v = JSON.parse(localStorage.getItem('meditor:tabs') || '{"tabs":[]}');
+      const s = JSON.stringify({ tabs: [${JSON.stringify(gone)}].map((loc) => ({ loc })).concat(v.tabs), active: 0 });
+      const put = () => { localStorage.setItem('meditor:tabs', s); sessionStorage.setItem('meditor:tabs', s); };
+      put();
+      addEventListener('pagehide', put);
+    })()`);
+    await navigate(`${origin}/?gone-again`);
+    // (GitHub's 404 for the file reads as a new file: not for a tab restored, without a draft)
+    await waitFor('its tab closed, with a word', `document.getElementById('toast').textContent.includes('no longer on GitHub') && !${tabOf('gone.md')}`);
+    assert(await evaluate(`!document.getElementById('status').textContent.includes('is new')`), 'it was opened as a new file');
+    for (let i = api.unmocked.length - 1; i >= 0; i--) if (api.unmocked[i].includes('/contents/docs/gone.md')) api.unmocked.splice(i, 1);
+    expectProblems(/status of 404 .*\/contents\/docs\/gone\.md/);
+    await settle();
+    // the scratchpad in front instead (named after its file, if it has one): nothing open, a
+    // link to a repository that is not there is asked for once, not twice (popstate and
+    // hashchange both come for it)
+    await waitFor('the scratchpad', `!location.hash.slice(1) && document.querySelector('#tabList .tab.front') && document.getElementById('viewOnGh').hidden`);
+    await settle();
+    const before = api.calls.length;
+    await evaluate(`location.hash = '#repo=${OWNER}/nowhere'`);
+    await waitFor('the failure said', `/not found/i.test(document.getElementById('status').textContent)`);
+    await settle();
+    const asked = api.calls.slice(before).filter((c) => c.path === `/repos/${OWNER}/nowhere`).length;
+    assert(asked === 1, `the repository was asked for ${asked} times`);
+    for (let i = api.unmocked.length - 1; i >= 0; i--) if (api.unmocked[i].includes(`/repos/${OWNER}/nowhere`)) api.unmocked.splice(i, 1);
+    expectProblems(/status of 404 .*\/repos\/[^/]+\/nowhere/);
+    // Ctrl+O where the key types 'щ'
+    await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'щ', code: 'KeyO', ctrlKey: true, bubbles: true, cancelable: true }))`);
+    await waitFor('the repository dialog', `document.getElementById('repoDlg').open`);
+    await evaluate(`document.getElementById('repoDlg').close(); location.hash = ''`);
+    await settle();
+  }, ['tabs']);
+
   // 5b ---------------------------------------------------------------
 
   await check('long document: rendered by the worker, links resolved; typing patches the page and keeps the keystroke cheap', async () => {
@@ -1976,7 +2015,7 @@ async function main() {
     for (const x of ['meditor diagnostics', 'browser: Mozilla/', 'display: browser', 'online: yes', 'smoke: uncaught', 'smoke: rejected', '(×2, first']) {
       assert(text.includes(x), `the report lacks "${x}":\n${text}`);
     }
-    assert(/\ndocument: (?:the scratchpad|repository file octo\/notes @ main: [^\n]+); rendered by /.test(text), `the report's document:\n${text}`);
+    assert(/\ndocument: the scratchpad; rendered by /.test(text), `the report's document:\n${text}`);
     assert(!/ResizeObserver|aborted a request/.test(text), `noise in the report:\n${text}`);
     // the same from the status bar, once closed
     await evaluate(`document.getElementById('diagClose').click()`);
@@ -1985,6 +2024,13 @@ async function main() {
     await waitFor('the diagnostics again', `document.getElementById('diagDlg').open && document.querySelectorAll('#diagList > li').length === 2`);
     await evaluate(`document.getElementById('diagClear').click(); document.getElementById('diagClose').click(); sessionStorage.removeItem('meditor:signin')`);
     assert(await evaluate(`document.getElementById('buildErrors').hidden`), 'the count stayed after clearing');
+    // a repository file: what kind it is, not its repository, branch or path (#129)
+    await evaluate(`[...document.querySelectorAll('#tabList .tab')].find((t) => t.querySelector('.nm').textContent === 'README.md').querySelector('.tabname').click()`);
+    await waitFor('README.md in front', `document.getElementById('docPath').textContent.endsWith('README.md')`);
+    await settle();
+    const report = await evaluate(`import('./src/ui/errors.js').then((m) => m.diagnosticsText())`);
+    assert(/\ndocument: a file of a public repository, Markdown; rendered by /.test(report), `the report's document:\n${report}`);
+    assert(!report.includes(OWNER) && !report.includes(REPO) && !report.includes('README'), `the report names the file:\n${report}`);
   });
 
   // 6 ----------------------------------------------------------------

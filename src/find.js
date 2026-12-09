@@ -340,7 +340,7 @@ const OPTION_CHARS = Object.fromEntries([...'å∫ç∂´ƒ©˙ˆ∆˚¬µ˜øπ
 const placeLetter = (e) => (/^Key[A-Z]$/.test(e.code ?? '') ? e.code.slice(3).toLowerCase() : '');
 
 /** The Latin letter a key stands for in a shortcut, lower case, or ''. */
-function keyLetter(e, mac) {
+export function keyLetter(e, mac) {
   const k = typeof e.key === 'string' ? e.key : '';
   if (/^[a-z]$/i.test(k)) return k.toLowerCase();
   if (mac && e.altKey) {

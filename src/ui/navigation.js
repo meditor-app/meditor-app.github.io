@@ -9,13 +9,13 @@ import { shortcutText } from '../find.js';
 import { notTextKind, MAX_TEXT_BYTES } from '../filetypes.js';
 import { formatSize } from '../images.js';
 import { newFileText } from '../drafts.js';
-import { loadLocation, latest, sameRepo, NotTextError, restoredTabFailed } from '../nav.js';
+import { loadLocation, latest, sameRepo, NotTextError, restoredTabFailed, restoredTabMissing } from '../nav.js';
 import { SCRATCH, locKey, localKey } from '../tabs.js';
 import { parseTextFragment } from '../sharetext.js';
 import { localTitle } from '../localfile.js';
 import { checkOtherDevices } from './backups.js';
 import { updateCommitButton } from './commit.js';
-import { $, IS_MAC, K, drafts, state, toast, status, busy, draftWarning, phone } from './context.js';
+import { $, IS_MAC, K, store, drafts, state, toast, status, busy, draftWarning, phone } from './context.js';
 import { report } from './errors.js';
 import { active, tabs, newDoc, WELCOME, isMdDoc, draftKey, src, local } from './document.js';
 import { toBin, draftsToLose, restoreBinned, openHistory } from './drafthistory.js';
@@ -46,11 +46,31 @@ export function go(loc, replace = false) {
   route();
 }
 
+/**
+ * Another branch of the repository open (the branch selector): its file there, else (not on
+ * that branch, and no draft of it here) the branch's README, not a new file (#129).
+ */
+export function switchBranch(ref) {
+  const loc = { owner: state.repo.owner, name: state.repo.name, ref, path: state.loc?.path };
+  go(loc);
+  switched = loc.path && !store.get(draftKey(loc)) ? { loc, n: routes } : null;
+}
+let switched = null; // the location switchBranch went to, and the navigation that goes there
+
+let routes = 0; // navigations started
+let queued = 0; // and not done
+/** Whether a navigation is under way (or waits for one to finish). */
+export const navigating = () => queued > 0;
+
 export let routing = Promise.resolve();
 export function route() {
   // one navigation at a time, in order
+  const n = ++routes;
+  queued++;
   routing = routing.then(async () => {
-    const want = parseFragment(location.hash);
+    let want = parseFragment(location.hash);
+    const s = switched?.n === n ? switched.loc : null;
+    if (want && s && sameRepo(want, s) && want.ref === s.ref && want.path === s.path) want = { ...want, elseDefault: true };
     // a text shared with a link (#text=…): a tab of its own
     const shared = !want && parseTextFragment(location.hash);
     if (shared) {
@@ -60,7 +80,7 @@ export function route() {
     await applyLocation(want);
     if (want?.line) toLine(want);
     else if (want?.anchor) toHeading(want);
-  }).catch((e) => report(e, 'opening the address', { notice: true }));
+  }).catch((e) => report(e, 'opening the address', { notice: true })).finally(() => { queued--; });
   return routing;
 }
 
@@ -146,24 +166,27 @@ async function applyLocation(want) {
     // repository GitHub does not show (private, and not signed in, say) is kept.
     const fate = open && !open.loaded ? restoredTabFailed(e) : null;
     const gone = fate === 'close';
-    if (gone) {
-      dropDoc(open);
-      toast(`${escapeHtml(want.path)} is no longer on GitHub (${escapeHtml(`${want.owner}/${want.name} @ ${want.ref}`)}): its tab is closed.`, 8000);
-    } else if (fate === 'hidden') {
+    if (gone) closeGone(open, want);
+    else if (fate === 'hidden') {
       const kind = state.gh.auth?.kind;
       const how = !kind ? 'If it is private, sign in to open it.'
         : kind === 'app' ? 'If it is private, meditor may need to be installed on it.'
           : 'If it is private, the token may not reach it.';
       toast(`${escapeHtml(want.path)} could not be opened: GitHub does not show ${escapeHtml(`${want.owner}/${want.name}`)} (it may also have been renamed or deleted). ${how} Its tab is kept.`, 10000);
     }
-    // nothing has changed (busy said why): the address goes back to what is still open. With
-    // nothing open it is kept, so that reloading (signed in, say) tries it again.
-    if (state.loc) history.replaceState(null, '', formatFragment(state.loc));
-    else if (state.repo) history.replaceState(null, '', formatFragment({ owner: state.repo.owner, name: state.repo.name, ref: state.tree?.ref }));
-    else {
-      if (gone) history.replaceState(null, '', location.pathname + location.search);
-      if (active.kind === 'blank') focusScratch();
-    }
+    // nothing has changed (busy said why)
+    addressBack(gone);
+    return;
+  }
+  // a tab closed while its file was read: not opened again
+  if (open && !tabs.items.includes(open)) {
+    addressBack(true);
+    return;
+  }
+  // one restored whose file is gone (GitHub's 404 reads as a new file), and no draft of it here
+  if (open && !open.loaded && restoredTabMissing(r, want, !!store.get(draftKey(r.loc)))) {
+    closeGone(open, want);
+    addressBack(true);
     return;
   }
   const { repo, tree, loc } = r;
@@ -191,12 +214,34 @@ async function applyLocation(want) {
   } else {
     d = showFile(loc, r.file, ctx);
   }
+  if (r.missing && loc.path) status(`${r.missing} is not on ${loc.ref}: ${loc.path} is open instead.`, 'warn');
   renderBranches();
   r.branches?.then((bs) => {
     if (!bs || !current()) return;
     d.branches = bs;
     if (d === active) renderBranches();
   });
+}
+
+/** A tab restored from an earlier visit whose file is gone from GitHub: closed, with a word. */
+function closeGone(d, want) {
+  dropDoc(d);
+  toast(`${escapeHtml(want.path)} is no longer on GitHub (${escapeHtml(`${want.owner}/${want.name} @ ${want.ref}`)}): its tab is closed.`, 8000);
+}
+
+/**
+ * A navigation that opened nothing: the address goes back to what is still open. With nothing
+ * open it is kept, so that reloading (signed in, say) tries it again, unless `cleared`. Left
+ * alone when another navigation waits: the address is its already.
+ */
+function addressBack(cleared = false) {
+  if (queued > 1) return;
+  if (state.loc) history.replaceState(null, '', formatFragment(state.loc));
+  else if (state.repo) history.replaceState(null, '', formatFragment({ owner: state.repo.owner, name: state.repo.name, ref: state.tree?.ref }));
+  else {
+    if (cleared) history.replaceState(null, '', location.pathname + location.search);
+    if (active.kind === 'blank') focusScratch();
+  }
 }
 
 /** Opens the scratchpad's tab (or opens it again), its text read from what is stored. */
