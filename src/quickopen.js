@@ -50,7 +50,24 @@ const LENGTH = 0.01; // per character of the target: of equal matches, the short
  *   characters in `target`, ascending; null when the query does not fit.
  */
 export function fuzzyMatch(query, target) {
+  return matchQuery(prepareQuery(query), target);
+}
+
+/** The query as fuzzyMatch compares it: its characters, lower case, without spaces. */
+function prepareQuery(query) {
   const q = [...String(query).toLowerCase().replace(/\s+/g, '')];
+  return { q, typed: q.join('') };
+}
+
+// The scratch space of matchQuery, grown as needed and kept: a switcher that ranks every file
+// of a large tree at each keystroke (#124) allocates nothing per file but the answer.
+const KEEP = 1 << 18;
+let scores = new Float64Array(256);
+let froms = new Int32Array(256);
+const lo = [];
+const hi = [];
+
+function matchQuery({ q, typed }, target) {
   const t = String(target);
   const tl = t.toLowerCase();
   if (!q.length) return { score: 0, positions: [] };
@@ -59,29 +76,56 @@ export function fuzzyMatch(query, target) {
   const n = lower.length;
   const m = q.length;
   if (m > n) return null;
-  // quick refusal: not even a subsequence
+  // Where each q[i] can be in a match: from its earliest place (each character as early as it
+  // goes; none: not even a subsequence) to its latest (each as late). Only these windows of
+  // the table below are worked out; a cell outside one is on no complete match.
   for (let i = 0, j = 0; i < m; i++, j++) {
     j = lower.indexOf(q[i], j);
     if (j < 0) return null;
+    lo[i] = j;
   }
+  for (let i = m - 1, j = n; i >= 0; i--) hi[i] = j = lower.lastIndexOf(q[i], j - 1);
   const base = t.lastIndexOf('/') + 1;
   const NEG = -Infinity;
-  // s[i*n + j]: the best score with q[i] matched at j; from[i*n + j]: where q[i-1] was
-  const s = new Float64Array(m * n).fill(NEG);
-  const from = new Int32Array(m * n).fill(-1);
+  // s[i*n + j]: the best score with q[i] matched at j; from[i*n + j]: where q[i-1] was.
+  // Row i is written in its window only; row i-1 is read in its own (outside: no match).
+  let s = scores;
+  let from = froms;
+  if (s.length < m * n) {
+    s = new Float64Array(m * n);
+    from = new Int32Array(m * n);
+    if (m * n <= KEEP) [scores, froms] = [s, from]; // (a huge one is not held on to)
+  }
   for (let i = 0; i < m; i++) {
+    const row = i * n;
+    const prow = row - n;
+    const plo = i > 0 ? lo[i - 1] : 0;
+    const phi = i > 0 ? hi[i - 1] : -1;
     let best = NEG; // max over k < j-1 of s[i-1][k] + GAP * k
     let bestK = -1;
-    for (let j = i; j < n; j++) {
-      if (i > 0 && j >= 2) {
+    // (the k before this row's window)
+    for (let k = plo, e = Math.min(lo[i] - 3, phi); k <= e; k++) {
+      const v = s[prow + k];
+      if (v !== NEG && v + GAP * k > best) {
+        best = v + GAP * k;
+        bestK = k;
+      }
+    }
+    for (let j = lo[i]; j <= hi[i]; j++) {
+      if (i > 0) {
         const k = j - 2;
-        const v = s[(i - 1) * n + k];
-        if (v !== NEG && v + GAP * k > best) {
-          best = v + GAP * k;
-          bestK = k;
+        if (k >= plo && k <= phi) {
+          const v = s[prow + k];
+          if (v !== NEG && v + GAP * k > best) {
+            best = v + GAP * k;
+            bestK = k;
+          }
         }
       }
-      if (lower[j] !== q[i]) continue;
+      if (lower[j] !== q[i]) {
+        s[row + j] = NEG;
+        continue;
+      }
       const start = startBonus(t, j);
       const inName = j >= base ? IN_BASENAME : 0;
       const own = start + inName;
@@ -91,7 +135,7 @@ export function fuzzyMatch(query, target) {
       }
       let v = NEG;
       let k = -1;
-      const prev = s[(i - 1) * n + j - 1];
+      const prev = j - 1 <= phi ? s[prow + j - 1] : NEG;
       if (prev !== NEG) {
         // a run goes on (into a new word, if it starts here)
         v = prev + Math.max(CONSECUTIVE, start) + inName;
@@ -104,14 +148,14 @@ export function fuzzyMatch(query, target) {
           k = bestK;
         }
       }
-      s[i * n + j] = v;
-      from[i * n + j] = k;
+      s[row + j] = v;
+      from[row + j] = k;
     }
   }
   let end = -1;
   let score = NEG;
-  for (let j = m - 1; j < n; j++) {
-    const v = s[(m - 1) * n + j];
+  for (let j = lo[m - 1], row = (m - 1) * n; j <= hi[m - 1]; j++) {
+    const v = s[row + j];
     if (v > score) {
       score = v;
       end = j;
@@ -122,7 +166,6 @@ export function fuzzyMatch(query, target) {
   for (let i = m - 1, j = end; i >= 0; j = from[i * n + j], i--) positions[i] = j;
   // the whole base name typed (with or without its extension) beats any partial one
   const name = tl.slice(base);
-  const typed = q.join('');
   if (name === typed || name.replace(/\.[^.]*$/, '') === typed) score += 20;
   return { score: score - LENGTH * n, positions };
 }
@@ -170,18 +213,60 @@ export function rankFiles(query, paths, { recent = [], current = null, limit = 1
     const cur = current && all.includes(current) ? [current] : [];
     return [...rec, ...rest, ...cur].slice(0, limit).map((path) => ({ path, positions: [], recent: rank.has(path) }));
   }
-  const hits = [];
-  for (const path of all) {
-    const r = fuzzyMatch(query, path);
+  const q = prepareQuery(query);
+  // the best `limit` so far, the worst of them first (a heap): of a large tree's thousands of
+  // matches, most are turned away at a glance, and only those kept are sorted (#124)
+  const top = new Heap(limit, better);
+  for (let i = 0; i < all.length; i++) {
+    const path = all[i];
+    const r = matchQuery(q, path);
     if (!r) continue;
     let score = r.score;
     if (rank.has(path)) score += recentBonus(rank.get(path));
     if (isMarkdown(path)) score += 1;
     if (path === current) score -= 3;
-    hits.push({ path, positions: r.positions, recent: rank.has(path), score });
+    top.offer({ path, positions: r.positions, recent: rank.has(path), score, i });
   }
-  hits.sort((a, b) => b.score - a.score || a.path.length - b.path.length || a.path.localeCompare(b.path));
-  return hits.slice(0, limit).map(({ path, positions, recent: rec }) => ({ path, positions, recent: rec }));
+  return top.items.sort(better).map(({ path, positions, recent: rec }) => ({ path, positions, recent: rec }));
+}
+
+/** The order of the hits: by score, then the shorter path, then by path, then as listed. */
+const better = (a, b) => b.score - a.score || a.path.length - b.path.length || a.path.localeCompare(b.path) || a.i - b.i;
+
+/** At most `size` items, the greatest by `cmp` dropped first: `items[0]` is the greatest. */
+class Heap {
+  constructor(size, cmp) {
+    this.size = size;
+    this.cmp = cmp;
+    this.items = [];
+  }
+
+  offer(x) {
+    const h = this.items;
+    if (h.length < this.size) {
+      // up from the bottom
+      let i = h.push(x) - 1;
+      while (i > 0) {
+        const p = (i - 1) >> 1;
+        if (this.cmp(h[p], h[i]) >= 0) break;
+        [h[p], h[i]] = [h[i], h[p]];
+        i = p;
+      }
+    } else if (h.length && this.cmp(x, h[0]) < 0) {
+      // in place of the greatest, and down
+      h[0] = x;
+      for (let i = 0; ;) {
+        const l = 2 * i + 1;
+        const r = l + 1;
+        let g = i;
+        if (l < h.length && this.cmp(h[l], h[g]) > 0) g = l;
+        if (r < h.length && this.cmp(h[r], h[g]) > 0) g = r;
+        if (g === i) break;
+        [h[g], h[i]] = [h[i], h[g]];
+        i = g;
+      }
+    }
+  }
 }
 
 // ---------------------------------------------------------------- the outline
