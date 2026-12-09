@@ -12,13 +12,44 @@
 
 /** @typedef {{at: number, del: string, ins: string, kind: string, t: number}} Step */
 
-/** The edit that makes `a` into `b`: the one span that differs. */
-export function diffSpan(a, b) {
-  let p = 0;
+/**
+ * The edit that makes `a` into `b`: the one span that differs (the longest common prefix,
+ * then the longest common suffix of what is left).
+ *
+ * `hint`, if given, is where in `b` the edit probably ends: the caret after typing, pasting
+ * or deleting (#132). The text after it is then compared as a whole, natively (=== on
+ * slices: a memcmp, not a loop of charCodeAt in JavaScript), and so is the text well before
+ * it, and only the few characters around the caret one by one. A wrong hint costs a compare
+ * or two more, and the result is the same as without one: each guess is checked before it
+ * is used, and the full scan is the fallback.
+ */
+export function diffSpan(a, b, hint) {
   const n = Math.min(a.length, b.length);
-  while (p < n && a.charCodeAt(p) === b.charCodeAt(p)) p++;
-  let s = 0;
-  while (s < a.length - p && s < b.length - p && a.charCodeAt(a.length - 1 - s) === b.charCodeAt(b.length - 1 - s)) s++;
+  const d = b.length - a.length;
+  let p = -1;
+  let s = -1;
+  if (Number.isInteger(hint) && hint >= 0 && hint <= b.length && hint - d >= 0 && hint - d <= a.length
+    && a.slice(hint - d) === b.slice(hint)) {
+    // everything from the caret on is the same: the suffix is at least that long
+    s = b.length - hint;
+    // and before it, the prefix: the same up to some way back (a window that grows), then
+    // char by char
+    const edge = Math.min(hint, hint - d);
+    for (let w = 64; p < 0; w *= 16) {
+      const q = Math.max(0, edge - w);
+      if (q === 0 || a.slice(0, q) === b.slice(0, q)) {
+        p = q;
+        while (p < n && a.charCodeAt(p) === b.charCodeAt(p)) p++;
+      }
+    }
+  } else {
+    p = 0;
+    while (p < n && a.charCodeAt(p) === b.charCodeAt(p)) p++;
+  }
+  // (a suffix of length s that matches means every shorter one does: start there, at most
+  // up to the prefix)
+  s = Math.max(0, Math.min(s, n - p));
+  while (s < n - p && a.charCodeAt(a.length - 1 - s) === b.charCodeAt(b.length - 1 - s)) s++;
   return { at: p, del: a.slice(p, a.length - s), ins: b.slice(p, b.length - s) };
 }
 
@@ -49,11 +80,12 @@ export class UndoHistory {
   /**
    * The text is `text` now (an edit was made): the step from the text before. `kind`: the
    * input event's inputType ('insertText', 'deleteContentBackward'…), '' for meditor's own
-   * edits, which are steps of their own.
+   * edits, which are steps of their own. `hint`: where the edit probably ends in `text` (the
+   * caret), for diffSpan.
    */
-  record(text, kind = '') {
+  record(text, kind = '', hint) {
     if (text === this.text) return;
-    const d = diffSpan(this.text, text);
+    const d = diffSpan(this.text, text, hint);
     this.text = text;
     this.undone = [];
     const step = { ...d, kind, t: this.now() };

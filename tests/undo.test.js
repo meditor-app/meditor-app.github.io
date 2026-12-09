@@ -23,6 +23,63 @@ test('the span that differs', () => {
   assert.deepEqual(diffSpan('same', 'same'), { at: 4, del: '', ins: '' });
 });
 
+/** diffSpan as it was before hints (#132): the full scan, the reference. */
+function fullSpan(a, b) {
+  let p = 0;
+  const n = Math.min(a.length, b.length);
+  while (p < n && a.charCodeAt(p) === b.charCodeAt(p)) p++;
+  let s = 0;
+  while (s < a.length - p && s < b.length - p && a.charCodeAt(a.length - 1 - s) === b.charCodeAt(b.length - 1 - s)) s++;
+  return { at: p, del: a.slice(p, a.length - s), ins: b.slice(p, b.length - s) };
+}
+
+test('a hint (the caret) gives the same span as the full scan, right or wrong', () => {
+  // a small seeded generator: the same edits every run
+  let seed = 132;
+  const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
+  const alphabets = ['ab', 'a b\n', 'abcdefgh \n', 'aaaaaaaaab', 'čšř a\n😀'];
+  const word = (abc, len) => Array.from({ length: len }, () => abc[rnd(abc.length)]).join('');
+  for (let i = 0; i < 20000; i++) {
+    const abc = alphabets[i % alphabets.length];
+    const a = word(abc, rnd(i % 7 ? 40 : 600));
+    // an edit: replace [x, y) by an insertion (typing, a paste, a deletion, a replacement)
+    const x = rnd(a.length + 1);
+    const y = Math.min(a.length, x + (rnd(3) ? rnd(3) : rnd(200)));
+    const ins = word(abc, rnd(3) ? rnd(3) : rnd(200));
+    const b = a.slice(0, x) + ins + a.slice(y);
+    const caret = x + ins.length;
+    // the caret, the caret off by a little or a lot, nonsense
+    for (const hint of [caret, caret - 1, caret + 1, x, rnd(b.length + 1), rnd(b.length + 1), -1, b.length + 5, 1.5, undefined]) {
+      assert.deepEqual(diffSpan(a, b, hint), fullSpan(a, b), JSON.stringify({ a, b, hint }));
+    }
+  }
+  // text that is long enough for the growing window
+  const long = 'lorem ipsum dolor '.repeat(5000);
+  for (const [x, y, ins] of [[40000, 40000, 'x'], [40000, 40001, ''], [100, 89000, 'Y'], [0, 0, 'a'], [long.length, long.length, '!'], [50, 60, 'z'.repeat(3000)]]) {
+    const b = long.slice(0, x) + ins + long.slice(y);
+    for (const hint of [x + ins.length, x, 0, b.length]) assert.deepEqual(diffSpan(long, b, hint), fullSpan(long, b));
+  }
+});
+
+test('with the caret as a hint, a keystroke in a long text is not a scan of it in JavaScript', () => {
+  const a = 'Some words, a line of them.\n'.repeat(50000); // 1.4 MB
+  const at = a.length >> 1;
+  const b = a.slice(0, at) + 'x' + a.slice(at);
+  const best = (f) => {
+    let ms = Infinity;
+    for (let r = 0; r < 5; r++) {
+      const t = performance.now();
+      for (let i = 0; i < 4; i++) f();
+      ms = Math.min(ms, performance.now() - t);
+    }
+    return ms;
+  };
+  const full = best(() => fullSpan(a, b));
+  const hinted = best(() => diffSpan(a, b, at + 1));
+  // (about 80 times as fast here: native compares; the margin is for a busy machine)
+  assert.ok(hinted * 5 < full, `hinted ${hinted.toFixed(2)} ms, full ${full.toFixed(2)} ms`);
+});
+
 test('typing is undone a word at a time, and redone', () => {
   const h = new UndoHistory({ now });
   h.reset('# T\n');

@@ -9,7 +9,7 @@ import {
   formatTable, nextCell, tableEnter, addRow, removeRow, addColumn, removeColumn, inTable,
 } from '../table.js';
 import { commandHeld } from '../find.js';
-import { undoShortcut } from '../undo.js';
+import { undoShortcut, diffSpan } from '../undo.js';
 import { fileLanguage } from '../filetypes.js';
 import { lineOf, caretAt } from '../linetops.js';
 import { scheduleLinkCheck } from './brokenlinks.js';
@@ -49,7 +49,8 @@ export function onInput(e) {
   if (ownEdit) return; // (applyEdit's: it does what follows an edit itself, once)
   // (typing is one step of the undo history at a time; meditor's own edits, and what an input
   // method composes, a step each: see undo.js)
-  if (!e.isComposing) active.undo.record(src().value, e.inputType);
+  // (the caret: where the edit ends, most likely; diffSpan compares around it, #132)
+  if (!e.isComposing) active.undo.record(src().value, e.inputType, src().selectionEnd);
   drafts.edit();
   onTextChanged();
 }
@@ -96,11 +97,8 @@ function initUndo(ta) {
 export function applyEdit(r) {
   const ta = src();
   const old = ta.value;
-  let p = 0;
-  while (p < old.length && p < r.text.length && old[p] === r.text[p]) p++;
-  let s = 0;
-  while (s < old.length - p && s < r.text.length - p && old[old.length - 1 - s] === r.text[r.text.length - 1 - s]) s++;
-  const ins = r.text.slice(p, r.text.length - s);
+  const { at: p, del, ins } = diffSpan(old, r.text, r.end);
+  const s = old.length - p - del.length;
   // (vim's normal mode keeps the textarea read-only: not for its own edits, nor the toolbar's)
   const locked = ta.readOnly && !!ta.dataset.vim;
   if (locked) ta.readOnly = false;
@@ -118,7 +116,7 @@ export function applyEdit(r) {
     ta.value = r.text;
   }
   ta.setSelectionRange(r.start, r.end);
-  active.undo.record(ta.value);
+  active.undo.record(ta.value, '', r.end);
   drafts.edit();
   onTextChanged();
 }
