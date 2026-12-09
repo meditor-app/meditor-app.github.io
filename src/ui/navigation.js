@@ -9,7 +9,7 @@ import { shortcutText } from '../find.js';
 import { notTextKind, MAX_TEXT_BYTES } from '../filetypes.js';
 import { formatSize } from '../images.js';
 import { newFileText } from '../drafts.js';
-import { loadLocation, latest, sameRepo, NotTextError } from '../nav.js';
+import { loadLocation, latest, sameRepo, NotTextError, restoredTabFailed } from '../nav.js';
 import { SCRATCH, locKey, localKey } from '../tabs.js';
 import { parseTextFragment } from '../sharetext.js';
 import { localTitle } from '../localfile.js';
@@ -127,11 +127,19 @@ async function applyLocation(want) {
       toast(`${escapeHtml(notTextReason(e.loc.path, e.size, e.notText))} <a href="${escapeHtml(githubUrl(e.loc, e.loc.path))}" target="_blank" rel="noopener">Open it on GitHub ↗</a>`, 10000);
       renderTree();
     }
-    // a tab restored from an earlier visit whose file is gone: closed, with a word
-    const gone = open && !open.loaded && e.status === 404;
+    // a tab restored from an earlier visit whose file is gone: closed, with a word. One of a
+    // repository GitHub does not show (private, and not signed in, say) is kept.
+    const fate = open && !open.loaded ? restoredTabFailed(e) : null;
+    const gone = fate === 'close';
     if (gone) {
       dropDoc(open);
       toast(`${escapeHtml(want.path)} is no longer on GitHub (${escapeHtml(`${want.owner}/${want.name} @ ${want.ref}`)}): its tab is closed.`, 8000);
+    } else if (fate === 'hidden') {
+      const kind = state.gh.auth?.kind;
+      const how = !kind ? 'If it is private, sign in to open it.'
+        : kind === 'app' ? 'If it is private, meditor may need to be installed on it.'
+          : 'If it is private, the token may not reach it.';
+      toast(`${escapeHtml(want.path)} could not be opened: GitHub does not show ${escapeHtml(`${want.owner}/${want.name}`)} (it may also have been renamed or deleted). ${how} Its tab is kept.`, 10000);
     }
     // nothing has changed (busy said why): the address goes back to what is still open. With
     // nothing open it is kept, so that reloading (signed in, say) tries it again.
