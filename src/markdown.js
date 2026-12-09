@@ -675,7 +675,9 @@ class Renderer {
     let sawBlankBetween = false;
     while (i < lines.length) {
       const lm = listMarker(lines[i]);
-      if (!lm || lm.ordered !== first.ordered || lm.char !== first.char || lm.indent >= first.width + first.pad) break;
+      // Any marker reaching here is a sibling, however indented (up to 3 spaces): one deep
+      // enough to nest was taken into the previous item's body below.
+      if (!lm || lm.ordered !== first.ordered || lm.char !== first.char) break;
       if (sawBlankBetween) loose = true;
       const { content, first: firstLine } = itemStart(lm);
       const start = i;
@@ -734,8 +736,11 @@ class Renderer {
         box = `<input type="checkbox" class="task-list-item-checkbox"${checked}${it.line >= 0 ? ` data-line="${it.line}"` : ''} disabled> `;
         it.body[0] = it.body[0].slice(t[0].length);
       }
-      const inner = this.blocks(it.body, it.line, false, !loose);
-      return `<li${cls}${top && it.line >= 0 ? ` data-line="${it.line}"` : ''}>${box}${inner}</li>`;
+      let inner = this.blocks(it.body, it.line, false, !loose);
+      // in a loose list the box goes into the first paragraph, as GitHub's does: before a
+      // block <p> it would sit on a line of its own
+      inner = box && inner.startsWith('<p>') ? `<p>${box}${inner.slice(3)}` : box + inner;
+      return `<li${cls}${top && it.line >= 0 ? ` data-line="${it.line}"` : ''}>${inner}</li>`;
     });
     const at = this.attrLine(items[0].line, top);
     out.push(`<${tag}${at}${start}${hasTasks ? ' class="contains-task-list"' : ''}>\n${lis.join('\n')}\n</${tag}>`);

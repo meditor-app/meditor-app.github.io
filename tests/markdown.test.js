@@ -242,3 +242,23 @@ test('every task box the renderer emits can be ticked by toggleTask', () => {
     for (const [, line] of lines) assert.notEqual(toggleTask(doc, +line), doc, `${JSON.stringify(doc)} line ${line}`);
   }
 });
+
+test('list items indented 1–3 spaces more than the first, not enough to nest, are its siblings (#104)', () => {
+  const html = renderMarkdown('- a\n - b\n  - c\n   - d\n  - e\n - f\n- g');
+  assert.equal((html.match(/<ul/g) || []).length, 1, html);
+  assert.equal((html.match(/<li/g) || []).length, 7, html);
+  const ol = renderMarkdown('1. a\n\n  2. b\n\n   3. c');
+  assert.equal((ol.match(/<ol/g) || []).length, 1, ol);
+  assert.doesNotMatch(ol, /start=/);
+  // deep enough, it nests
+  assert.match(renderMarkdown('- a\n  - b'), /<li data-line="0">a\n<ul>\n<li>b<\/li>/);
+});
+
+test('a loose task list: the box in the first paragraph, as GitHub has it (#105)', () => {
+  const html = renderMarkdown('- [ ] a\n- [x] b\n\n  c');
+  assert.match(html, /<li class="task-list-item" data-line="0"><p><input type="checkbox" class="task-list-item-checkbox" data-line="0" disabled> a<\/p><\/li>/);
+  assert.match(html, /<li class="task-list-item" data-line="1"><p><input [^>]*checked[^>]*> b<\/p>\n<p>c<\/p><\/li>/);
+  // tight, and one whose first block is no paragraph, as before
+  assert.match(renderMarkdown('- [ ] a'), /<li class="task-list-item" data-line="0"><input [^>]*> a<\/li>/);
+  assert.match(renderMarkdown('- [ ]\n\n  # h\n- b'), /<li class="task-list-item" data-line="0"><input [^>]*> <h1/);
+});
