@@ -135,96 +135,210 @@ test('whatever lays out the source text is set on its highlighted copy too', () 
 });
 
 /**
- * Runs sw.js in a sandbox registered at `scope`, with a network that answers every page (until
- * `offline()`, or `stall()`: it never answers). Returns its cache, the cache modes of the
- * requests it sent (`modes`: url -> mode), and a function that navigates to a URL.
+ * The browser around sw.js, for tests: the site on a network (`net.version`: the deploy it
+ * serves, whose page carries `data-sha` of it; `net.online`; `net.stalled`: it never answers),
+ * the caches (shared by every worker made with the same env), the open clients (`live`).
  */
-async function serviceWorker(scope) {
+function swEnv(scope = 'https://meditor-app.github.io/') {
+  const store = new Map(); // cache name -> Map(url -> body)
+  const net = { version: 'a', online: true, stalled: false, modes: new Map() };
+  const sha = (v) => v.repeat(40).slice(0, 40);
+  const urlOf = (k) => (typeof k === 'string' ? k : k.url);
+  const env = { scope, store, net, live: new Set(), sha };
+  env.fetch = async (req, init) => {
+    if (!net.online) throw new TypeError('offline');
+    if (net.stalled) return new Promise(() => {});
+    const u = new URL(req.url);
+    net.modes.set(u.href, init?.cache);
+    const body = u.pathname === new URL(scope).pathname ? `page ${net.version} data-sha="${sha(net.version)}"` : `${net.version} ${u.pathname}`;
+    return new Response(body, { status: 200 });
+  };
+  const cacheApi = (name) => {
+    if (!store.has(name)) store.set(name, new Map());
+    const m = store.get(name);
+    return {
+      put: async (k, res) => { m.set(urlOf(k), await res.text()); },
+      addAll: async (reqs) => {
+        const got = [];
+        for (const r of reqs) {
+          const res = await env.fetch(r, { cache: r.cache });
+          if (!res.ok) throw new TypeError(`addAll: ${r.url}`);
+          got.push([r.url, await res.text()]);
+        }
+        for (const [u, b] of got) m.set(u, b);
+      },
+      match: async (k, { ignoreSearch } = {}) => {
+        const u = new URL(urlOf(k));
+        if (ignoreSearch) u.search = '';
+        return m.has(u.href) ? new Response(m.get(u.href)) : undefined;
+      },
+      keys: async () => [...m.keys()].map((url) => ({ url })),
+      delete: async (k) => m.delete(urlOf(k)),
+    };
+  };
+  env.caches = {
+    open: async (name) => cacheApi(name),
+    keys: async () => [...store.keys()],
+    delete: async (name) => store.delete(name),
+  };
+  return env;
+}
+
+/**
+ * sw.js as deployed from commit `version` (pages.yml's stamp), in `env`: installed, and
+ * activated unless `activate` is false. Returns what it did and how to talk to it.
+ */
+async function swWorker(env, version, { activate = true } = {}) {
   const { runInNewContext } = await import('node:vm');
   const handlers = {};
-  const cache = new Map(); // url -> body
-  const modes = new Map();
-  const caches = {
-    open: async () => ({
-      put: async (req, res) => { cache.set(req.url, await res.text()); },
-      addAll: async (reqs) => {
-        for (const r of reqs) {
-          modes.set(r.url, r.cache);
-          cache.set(r.url, `shell ${new URL(r.url).pathname}`);
-        }
-      },
-    }),
-    match: async (req, { ignoreSearch } = {}) => {
-      const u = new URL(req.url);
-      if (ignoreSearch) u.search = '';
-      return cache.has(u.href) ? new Response(cache.get(u.href)) : undefined;
-    },
-    keys: async () => [],
-    delete: async () => true,
-  };
-  let online = true;
-  let stalled = false;
-  const fetch = async (req, init) => {
-    if (!online) throw new TypeError('offline');
-    if (stalled) return new Promise(() => {});
-    modes.set(req.url, init?.cache);
-    return new Response(`page ${new URL(req.url).pathname}`, { status: 200 });
-  };
+  const did = { skipWaiting: 0, claimed: 0 };
   const self = {
-    location: new URL(scope),
-    registration: { scope },
-    clients: { claim: async () => {} },
-    skipWaiting: async () => {},
+    location: new URL(env.scope),
+    registration: { scope: env.scope },
+    clients: { claim: async () => { did.claimed++; }, matchAll: async () => [...env.live].map((id) => ({ id })) },
+    skipWaiting: async () => { did.skipWaiting++; },
     addEventListener: (type, f) => { handlers[type] = f; },
   };
-  // (no waiting for the network that stalls)
-  const soon = (f) => setTimeout(f, 0);
-  runInNewContext(read('sw.js'), { self, caches, fetch, Request, Response, URL, Promise, setTimeout: soon, clearTimeout });
-  const wait = [];
-  handlers.install({ waitUntil: (p) => wait.push(p) });
-  await Promise.all(wait);
-  async function navigate(url) {
+  const src = read('sw.js').replaceAll('__MEDITOR_COMMIT__', env.sha(version));
+  runInNewContext(src, { self, caches: env.caches, fetch: env.fetch, Request, Response, URL, Promise, Map, Set, encodeURIComponent, decodeURIComponent });
+  const run = async (type, ev = {}) => {
+    const wait = [];
+    handlers[type]({ ...ev, waitUntil: (p) => wait.push(p) });
+    await Promise.all(wait);
+  };
+  await run('install');
+  if (activate) await run('activate');
+  /** A request as a client makes it: the text it gets (null: a network error; undefined: left to the browser; 'stalled'). */
+  async function get(url, { mode = 'no-cors', clientId = '', resultingClientId = '' } = {}) {
     let answer = null;
     const kept = [];
-    handlers.fetch({ request: { url, method: 'GET', mode: 'navigate' }, respondWith: (p) => { answer = p; }, waitUntil: (p) => kept.push(p) });
-    // not answered by the worker: the browser asks the network itself
-    const res = await (answer ?? fetch({ url })).catch(() => Response.error());
-    if (!stalled) await Promise.all(kept); // (the cache written, as the worker waits for it)
+    handlers.fetch({
+      request: { url, method: 'GET', mode }, clientId, resultingClientId,
+      respondWith: (p) => { answer = p; }, waitUntil: (p) => kept.push(p),
+    });
+    if (!answer) return undefined;
+    const res = await Promise.race([answer.catch(() => Response.error()), new Promise((r) => setTimeout(() => r('stalled'), 200))]);
+    if (res === 'stalled') return res;
+    await Promise.all(kept);
     return res.type === 'error' ? null : res.text();
   }
-  return { cache, modes, navigate, offline: () => { online = false; }, stall: () => { stalled = true; } };
+  /** The page, opened as client `id`. */
+  const open = (url, id) => {
+    env.live.add(id);
+    return get(url, { mode: 'navigate', resultingClientId: id });
+  };
+  return { did, get, open, run, message: (data) => run('message', { data }) };
 }
+
+const SITE = 'https://meditor-app.github.io/';
 
 test('the service worker keeps only the app itself as the page to start offline', async () => {
   // #32: opening the old /meditor/ address (a forwarding page) replaced the cached app, so the
   // installed app showed "meditor has moved" offline and reloaded forever
-  const sw = await serviceWorker('https://meditor-app.github.io/');
-  assert.equal(await sw.navigate('https://meditor-app.github.io/?code=c&state=s'), 'page /');
-  assert.equal(await sw.navigate('https://meditor-app.github.io/meditor/#repo=a/b'), 'page /meditor/');
-  assert.equal(await sw.navigate('https://meditor-app.github.io/icons/icon.svg'), 'page /icons/icon.svg');
-  assert.equal(sw.cache.get('https://meditor-app.github.io/'), 'page /');
-  assert.ok(!sw.cache.has('https://meditor-app.github.io/meditor/'));
-  await sw.navigate('https://meditor-app.github.io/index.html');
-  assert.equal(sw.cache.get('https://meditor-app.github.io/'), 'page /index.html');
-  sw.offline();
-  assert.equal(await sw.navigate('https://meditor-app.github.io/?x=1#repo=a/b'), 'page /index.html');
-  assert.equal(await sw.navigate('https://meditor-app.github.io/meditor/'), null);
+  const env = swEnv();
+  const sw = await swWorker(env, 'a');
+  const page = `page a data-sha="${env.sha('a')}"`;
+  assert.equal(await sw.open(`${SITE}?code=c&state=s`, 'p1'), page);
+  assert.equal(await sw.get(`${SITE}meditor/#repo=a/b`, { mode: 'navigate' }), undefined); // (the network's)
+  assert.equal(await sw.open(`${SITE}index.html`, 'p2'), page);
+  env.net.online = false;
+  assert.equal(await sw.open(`${SITE}?x=1#repo=a/b`, 'p3'), page);
+  assert.ok(![...env.store.values()].some((m) => [...m.keys()].some((u) => u.includes('/meditor/'))));
 });
 
-test('the service worker fetches past the HTTP cache, into a cache of each deploy\'s own; a stalled network shows the copy', async () => {
+test('the service worker installs a deploy at once, past the HTTP cache, into a cache of its own; not the fonts', async () => {
   // #127: the browser keeps Pages' files for 10 minutes, so a new worker could cache the
   // previous deploy's modules beside the new ones, and an offline start mix them
-  const sw = await serviceWorker('https://meditor-app.github.io/');
-  assert.equal(sw.modes.get('https://meditor-app.github.io/src/vim.js'), 'reload');
-  assert.equal(sw.cache.get('https://meditor-app.github.io/src/vim.js'), 'shell /src/vim.js');
-  assert.equal(await sw.navigate('https://meditor-app.github.io/'), 'page /');
-  assert.equal(sw.modes.get('https://meditor-app.github.io/'), 'no-cache');
-  assert.equal(sw.cache.get('https://meditor-app.github.io/'), 'page /');
-  sw.stall();
-  assert.equal(await sw.navigate('https://meditor-app.github.io/?x=1'), 'page /');
+  const env = swEnv();
+  const sw = await swWorker(env, 'a');
+  const name = `meditor-v5-${env.sha('a')}`;
+  assert.deepEqual([...env.store.keys()], [name]);
+  assert.equal(env.net.modes.get(`${SITE}src/vim.js`), 'reload');
+  assert.equal(env.store.get(name).get(`${SITE}src/vim.js`), 'a /src/vim.js');
+  assert.ok(env.store.get(name).has(`${SITE}src/deck.css`));
+  assert.ok(![...env.store.get(name).keys()].some((u) => u.endsWith('.woff2')), 'fonts precached');
+  assert.equal(sw.did.claimed, 1);
+  assert.equal(sw.did.skipWaiting, 0); // (the first: active at once anyway)
   // the cache is named after the commit deployed, which pages.yml stamps into sw.js
-  assert.match(read('sw.js'), /const CACHE = 'meditor-v\d+-__MEDITOR_COMMIT__';/);
+  assert.match(read('sw.js'), /const COMMIT = '__MEDITOR_COMMIT__';\nconst CACHE = `meditor-v\d+-\$\{COMMIT\}`;/);
   assert.match(read('.github/workflows/pages.yml'), /sed -i "s\/__MEDITOR_COMMIT__\/.*_site\/sw\.js/);
+  // a deploy landed while it installed: the install fails (the browser tries again later)
+  const env2 = swEnv();
+  env2.net.version = 'b';
+  await assert.rejects(swWorker(env2, 'a'), /deployed while this one installed/);
+  assert.deepEqual([...env2.store.keys()], []);
+});
+
+test('the service worker serves cache first: no waiting for a stalled network, and offline', async () => {
+  const env = swEnv();
+  const sw = await swWorker(env, 'a');
+  env.net.stalled = true;
+  assert.match(await sw.open(SITE, 'p1'), /^page a/);
+  assert.equal(await sw.get(`${SITE}src/ui.js`, { clientId: 'p1' }), 'a /src/ui.js');
+  env.net.stalled = false;
+  env.net.online = false;
+  assert.match(await sw.open(SITE, 'p2'), /^page a/);
+  assert.equal(await sw.get(`${SITE}src/jimbeamer.js`, { clientId: 'p2' }), 'a /src/jimbeamer.js');
+  // what is not kept, offline: a network error, not something else
+  assert.equal(await sw.get(`${SITE}docs/elsewhere.png`, { clientId: 'p2' }), null);
+});
+
+test('a page, and what it or its render worker loads later, stay on their deploy; its cache goes with its last page', async () => {
+  const env = swEnv();
+  const a = await swWorker(env, 'a');
+  assert.match(await a.open(SITE, 'p1'), /^page a/);
+  // a new deploy: installed, it waits while a page is open (the page offers to reload)
+  env.net.version = 'b';
+  const b = await swWorker(env, 'b', { activate: false });
+  assert.equal(b.did.skipWaiting, 0);
+  // taken over (reload clicked in another window): p1 still gets its own deploy's files, also
+  // those it loads only now, and so does the render worker it starts now
+  await b.run('activate');
+  assert.equal(env.store.size, 2);
+  assert.equal(await b.get(`${SITE}src/jimbeamer.js`, { clientId: 'p1' }), 'a /src/jimbeamer.js');
+  assert.equal(await b.get(`${SITE}src/render-worker.js`, { clientId: 'p1', resultingClientId: 'w1' }), 'a /src/render-worker.js');
+  env.live.add('w1');
+  // (a worker started again remembers it: the cache is marked)
+  const b2 = await swWorker(env, 'b');
+  assert.equal(await b2.get(`${SITE}src/renderjob.js`, { clientId: 'w1' }), 'a /src/renderjob.js');
+  // a page opened now is the new deploy's, all of it
+  assert.match(await b2.open(SITE, 'p2'), /^page b/);
+  assert.equal(await b2.get(`${SITE}src/jimbeamer.js`, { clientId: 'p2' }), 'b /src/jimbeamer.js');
+  // the old deploy's pages closed: its cache is dropped at the next start
+  env.live.delete('p1');
+  env.live.delete('w1');
+  await b2.open(SITE, 'p3');
+  assert.deepEqual([...env.store.keys()], [`meditor-v5-${env.sha('b')}`]);
+});
+
+test('a worker of the network-first kind (v4) is replaced at once, its cache dropped', async () => {
+  const env = swEnv();
+  env.store.set(`meditor-v4-${env.sha('a')}`, new Map([[SITE, 'old page']]));
+  env.live.add('p0');
+  const sw = await swWorker(env, 'a', { activate: false });
+  assert.equal(sw.did.skipWaiting, 1);
+  await sw.run('activate');
+  assert.deepEqual([...env.store.keys()], [`meditor-v5-${env.sha('a')}`]);
+  assert.equal(await sw.get(`${SITE}src/ui.js`, { clientId: 'p0' }), 'a /src/ui.js');
+});
+
+test('fonts: each kept when first used, across deploys; all of them when the installed app asks', async () => {
+  const env = swEnv();
+  const sw = await swWorker(env, 'a');
+  const font = `${SITE}src/fonts/latinmodern-math.woff2`;
+  assert.equal(await sw.get(font, { clientId: 'p1' }), 'a /src/fonts/latinmodern-math.woff2');
+  assert.equal(env.store.get('meditor-fonts-v1').size, 1);
+  env.net.version = 'b';
+  const b = await swWorker(env, 'b');
+  env.net.online = false;
+  assert.equal(await b.get(font, { clientId: 'p2' }), 'a /src/fonts/latinmodern-math.woff2');
+  env.net.online = true;
+  await b.message('meditor:cache-fonts');
+  const fonts = [...read('sw.js').match(/const FONTS = \[([\s\S]*?)\];/)[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  assert.ok(fonts.length > 5 && fonts.every((f) => f.startsWith('src/fonts/')));
+  assert.equal(env.store.get('meditor-fonts-v1').size, fonts.length);
+  // every font the styles use is one of them
+  for (const [, f] of readCss().matchAll(/url\('(fonts\/[^']+)'\)/g)) assert.ok(fonts.includes(`src/${f}`), f);
 });
 
 test('an edit of meditor\'s own is followed up once, not again by the input event it fires', () => {

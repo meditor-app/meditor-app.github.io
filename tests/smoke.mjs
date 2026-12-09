@@ -143,7 +143,12 @@ const TYPES = {
 /** Serves `dir` as Pages would, at the root; every 4xx is kept in `missing`. */
 function serve(dir) {
   const missing = [];
+  const net = { down: false }; // down: every request fails (the connection is dropped), as offline
   const srv = createServer((req, res) => {
+    if (net.down) {
+      req.socket.destroy();
+      return;
+    }
     let path;
     try { path = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { path = '/'; }
     let file = resolve(dir, '.' + path);
@@ -158,7 +163,7 @@ function serve(dir) {
     res.writeHead(200, { 'Content-Type': TYPES[extname(file)] || 'application/octet-stream', 'Cache-Control': 'max-age=600' });
     res.end(readFileSync(file));
   });
-  return new Promise((ok) => srv.listen(0, '127.0.0.1', () => ok({ srv, missing, origin: `http://127.0.0.1:${srv.address().port}` })));
+  return new Promise((ok) => srv.listen(0, '127.0.0.1', () => ok({ srv, missing, net, origin: `http://127.0.0.1:${srv.address().port}` })));
 }
 
 // ---------------------------------------------------------------- Chrome
@@ -2568,12 +2573,16 @@ async function main() {
   });
 
   // 2 ---------------------------------------------------------------- (last: it takes the page over)
+  let shell = [];
+  let fonts = [];
   await check('service worker: registers, installs, and every SHELL file is served', async () => {
     const swSrc = readFileSync(join(dir, 'sw.js'), 'utf8');
-    const shell = [...swSrc.match(/const SHELL = \[([\s\S]*?)\];/)[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+    const list = (name) => [...swSrc.match(new RegExp(`const ${name} = \\[([\\s\\S]*?)\\];`))[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+    shell = list('SHELL');
+    fonts = list('FONTS');
     assert(shell.length > 10, `SHELL has ${shell.length} entries`);
     const bad = [];
-    for (const f of shell) {
+    for (const f of [...shell, ...fonts]) {
       const res = await fetch(new URL(f, `${origin}/`));
       if (res.status !== 200) bad.push(`${f}: HTTP ${res.status}`);
     }
@@ -2595,6 +2604,53 @@ async function main() {
     assert(cached >= shell.length, `the cache holds ${cached} files, SHELL ${shell.length}`);
     log(`    ${shell.length} SHELL files, all cached`);
   });
+
+  await check('service worker: an offline start is served from its cache, cache first', async () => {
+    const before = loaded.length;
+    // the fonts, as the installed app asks for them (any other page: each when first used)
+    await evaluate(`navigator.serviceWorker.ready.then((r) => r.active.postMessage('meditor:cache-fonts'))`);
+    await waitFor('the fonts kept', `caches.open('meditor-fonts-v1').then((c) => c.keys()).then((k) => k.length >= ${fonts.length})`);
+    site.net.down = true;
+    try {
+      await navigate(`${origin}/`);
+      await waitFor('the page, offline', `navigator.serviceWorker.controller && document.querySelector('#preview [data-line]') && document.querySelectorAll('#tabList .tab').length`);
+      await evaluate(`[...document.querySelectorAll('#tabList .tab')].find((t) => t.querySelector('.nm')?.textContent === 'scratchpad').click()`);
+      await waitFor('the scratchpad', `document.getElementById('docPath').textContent === 'scratchpad'`);
+      // a deck: its modules and sheet, loaded only now, from the cache too
+      await typeInEditor('# A slide\n\n- one\n\n<!-- vim: set filetype=jimbeamer: -->\n', { replace: true });
+      await waitFor('the deck, offline', `!!document.querySelector('#preview .jb-frame')`);
+      await evaluate(`document.fonts.ready`);
+      const past = await evaluate(`[...performance.getEntriesByType('navigation'), ...performance.getEntriesByType('resource')]
+        .filter((r) => (r.name === location.origin + '/' || r.name.startsWith(location.origin + '/src/')) && !(r.workerStart > 0)).map((r) => r.name)`);
+      // (the user's avatar, the fake API's, is not the site's: it fails offline, as it should)
+      assert(!past.length, `not through the service worker: ${past.join(' ')}`);
+    } finally {
+      site.net.down = false;
+    }
+    // (the network's failures are expected; anything else is not)
+    problems.push(...take().filter((m) => !/failed to load|net::ERR_/.test(m)));
+    log(`    ${loaded.length - before} files, none from the network`);
+  }, ['service worker']);
+
+  await check('service worker: a new deploy installs in the background, and a toast reloads into it', async () => {
+    // the next deploy: its own stamp in sw.js (a new worker), a mark in its page
+    const files = ['sw.js', 'index.html'].map((f) => [join(dir, f), readFileSync(join(dir, f), 'utf8')]);
+    try {
+      writeFileSync(files[0][0], files[0][1].replace(/const COMMIT = '[^']*';/, "const COMMIT = 'smoke-next';"));
+      writeFileSync(files[1][0], files[1][1].replace('<head>', '<head>\n<meta name="smoke-deploy" content="next">'));
+      await navigate(`${origin}/`);
+      // (the page in front is still the deploy it started with)
+      await waitFor('the update offered', `[...(window.smokeToasts || []), document.getElementById('toast').textContent].some((t) => t.includes('A new version of meditor is ready'))`, 20000);
+      assert(!(await evaluate(`!!document.querySelector('meta[name="smoke-deploy"]')`)), 'the new deploy was served before it was taken');
+      await evaluate(`document.querySelector('#toast button').click()`);
+      await waitFor('the new deploy, reloaded into', `!!document.querySelector('meta[name="smoke-deploy"]') && document.readyState === 'complete'`, 15000);
+      await waitFor('the page started', `!!document.querySelector('#preview [data-line], #preview .jb-frame')`);
+      const keys = await evaluate(`caches.keys()`);
+      assert(keys.includes('meditor-v5-smoke-next'), `the caches: ${keys}`);
+    } finally {
+      for (const [f, text] of files) writeFileSync(f, text);
+    }
+  }, ['service worker']);
 }
 
 try {
