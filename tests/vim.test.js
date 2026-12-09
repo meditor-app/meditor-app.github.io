@@ -329,6 +329,11 @@ test('x X r R', () => {
   t('|abcd', 'Rxy<Esc>', 'x|ycd');
   t('|ab', 'Rxyz<Esc>', 'xy|z'); // past the end: added
   t('|abcd', 'Rxy<BS><Esc>', '|xbcd');
+  // a line break replaces nothing, so <BS> after it puts back what was there (#119)
+  t('|abc', 'Rx<CR>y<BS><Esc>', 'x\n|bc');
+  t('|abcd', 'Rxy<CR>z<BS><BS><Esc>', 'x|ycd');
+  t('|abc', 'R😀y<BS><BS><Esc>', '|abc');
+  t('|a😀c', 'Rxy<BS><Esc>', '|x😀c');
 });
 
 // ---------------------------------------------------------------- text objects

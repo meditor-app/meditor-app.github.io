@@ -637,7 +637,7 @@ export class Vim {
       case 'R':
         change();
         this.mode = 'replace';
-        this.ins = { start: c, orig: t, typed: '', count: n1, kind: 'R' };
+        this.ins = { start: c, typed: '', replaced: [], count: n1, kind: 'R' };
         this.out.begin = true;
         return true;
       case 'v': case 'V':
@@ -1420,31 +1420,32 @@ export class Vim {
     }
     if (k === '<BS>') {
       if (this.cursor > ins.start && ins.typed) {
-        const ch = ins.typed.at(-1);
-        ins.typed = ins.typed.slice(0, -1);
-        this.cursor--;
-        // the character it replaced back (or nothing, where it was added)
-        const off = this.cursor - ins.start;
-        const orig = ins.orig;
-        const origLineEnd = lineEnd(orig, ins.start);
-        const back = ins.start + off < origLineEnd && ch !== '\n' ? orig[ins.start + off] : '';
-        this.edit(this.cursor, this.cursor + 1, back);
+        // the character it replaced back (or nothing, where it was added: a line break, or
+        // past the end of the line)
+        const ch = [...ins.typed].at(-1);
+        ins.typed = ins.typed.slice(0, -ch.length);
+        this.cursor -= ch.length;
+        this.edit(this.cursor, this.cursor + ch.length, ins.replaced.pop());
       } else if (this.cursor > lineStart(this.text, this.cursor)) this.cursor--;
       return;
     }
     if (k === '<CR>') k = '\n';
     if (!isChar(k)) return;
     ins.typed += k;
-    this.overwrite(k);
+    ins.replaced.push(...this.overwrite(k));
   }
 
+  /** Types `s` over the text at the cursor; what each character replaced ('' where it was added). */
   overwrite(s) {
+    const was = [];
     for (const ch of s) {
       const c = this.cursor;
-      const e = lineEnd(this.text, c);
-      this.edit(c, ch !== '\n' && c < e ? c + 1 : c, ch);
-      this.cursor = c + 1;
+      const old = ch !== '\n' && c < lineEnd(this.text, c) ? String.fromCodePoint(this.text.codePointAt(c)) : '';
+      this.edit(c, c + old.length, ch);
+      this.cursor = c + ch.length;
+      was.push(old);
     }
+    return was;
   }
 
   // ------------------------------------------------ repeat
