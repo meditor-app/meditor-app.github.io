@@ -267,10 +267,11 @@ const FILES = {
   'docs/guide.md': { sha: sha('b2'), text: '# Guide\n\nHow it goes.\n\n```js\nconst x = 1;\n```\n' },
   'docs/notes.txt': { sha: sha('c3'), text: 'plain text\n' },
   // long, for the render worker: meditor's README again and again (without its images, which
-  // would be fetched from raw.githubusercontent.com)
+  // would be fetched from raw.githubusercontent.com; the <picture>'s are never chosen)
   'docs/long.md': {
     sha: sha('d4'),
-    text: '# Long\n\nSee [the guide](guide.md).\n\n' + bigReadme(5000).replace(/!\[[^\]]*\]\([^)]*\)|<img[^>]*>/g, ''),
+    text: '# Long\n\nSee [the guide](guide.md).\n\n<picture><source media="not all" srcset="logo-dark.png 2x, ../logo.png 1x"><img alt="logo"></picture>\n\n'
+      + bigReadme(5000).replace(/!\[[^\]]*\]\([^)]*\)|<img[^>]*>/g, ''),
   },
 };
 const b64 = (s) => Buffer.from(s, 'utf8').toString('base64');
@@ -1745,12 +1746,16 @@ async function main() {
     let r = await evaluate(`(() => {
       const p = document.getElementById('preview');
       return { by: p.dataset.renderedBy, blocks: p.querySelectorAll(':scope > [data-line]').length,
-        link: [...p.querySelectorAll('a')].find((a) => a.textContent === 'the guide')?.getAttribute('href') };
+        link: [...p.querySelectorAll('a')].find((a) => a.textContent === 'the guide')?.getAttribute('href'),
+        srcset: p.querySelector('picture source')?.getAttribute('srcset') };
     })()`);
     assert(r.by === 'worker', `rendered by ${r.by}, not the worker`);
     assert(r.blocks > 300, `${r.blocks} blocks`);
     // relative links are resolved on the page, once the worker's HTML is back
     assert(r.link === `#repo=${OWNER}/${REPO}&ref=main&path=docs/guide.md`, `the guide's link is ${r.link}`);
+    // and so is a <picture>'s srcset (#106)
+    const raw = `https://raw.githubusercontent.com/${OWNER}/${REPO}/main`;
+    assert(r.srcset === `${raw}/docs/logo-dark.png 2x, ${raw}/logo.png 1x`, `the <picture>'s srcset is ${r.srcset}`);
 
     // type in the middle: the blocks far from the caret stay the same elements (the page is
     // patched, not replaced), the one typed in follows, and the lines below move with an Enter
