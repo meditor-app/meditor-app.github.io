@@ -18,17 +18,21 @@ export function saveDraftNow() {
   clearTimeout(draftTimer);
   // the tree marks files with a draft: rebuilt only when that changes (it is costly, and
   // reopens directories the user closed)
+  // (nothing edited, nothing saved: and nothing read, a long draft being megabytes, #132)
   const key = drafts.key;
-  const prev = key && store.get(key);
-  const had = state.loc && prev !== null;
   const saved = drafts.save(src().value);
-  if (state.loc && had !== (store.get(drafts.key) !== null)) {
+  if (saved.stored === undefined) {
+    draftWarning();
+    return;
+  }
+  const had = !!saved.stored;
+  if (state.loc && had !== store.has(drafts.key)) {
     renderTree();
     if (!had) suggestBackup();
   }
   draftWarning();
   // what was stored before may be kept as an earlier version (see "draft history")
-  if (saved.ok && saved.action !== 'keep') versionBeforeSave(key, asStored(prev));
+  if (saved.ok && saved.action !== 'keep') versionBeforeSave(key, asStored(saved.stored));
   if (saved.action === 'set' && saved.ok) keepStorage();
   // the scratchpad's file: the draft it is restored from (see "local files")
   if (saved.action === 'set' && saved.ok && key === K.scratch) keptDraftAt(drafts.seen);

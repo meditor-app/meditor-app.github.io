@@ -8,7 +8,7 @@
 // sync in scrollsync.js…).
 
 import { GitHub } from '../github.js';
-import { Drafts } from '../drafts.js';
+import { Drafts, ParsedDrafts } from '../drafts.js';
 import { report } from './errors.js';
 
 export const $ = (id) => document.getElementById(id);
@@ -35,17 +35,35 @@ export const K = {
 };
 export const PIXEL = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
 
+// (a long draft is parsed once, not at every read: drafts.js ParsedDrafts)
+const parsed = new ParsedDrafts();
+const isDraft = (k) => k === K.scratch || k.startsWith(K.draft);
 export const store = {
   get(k, fallback = null) {
-    try { const v = localStorage.getItem(k); return v === null ? fallback : JSON.parse(v); } catch { return fallback; }
+    try {
+      const v = localStorage.getItem(k);
+      return v === null ? fallback : isDraft(k) ? parsed.parse(k, v) : JSON.parse(v);
+    } catch { return fallback; }
+  },
+  /** Whether anything is stored under `k` (without reading it as JSON). */
+  has(k) {
+    try { return localStorage.getItem(k) !== null; } catch { return false; }
   },
   /** False when storage refused it (private mode, or full). */
   set(k, v) {
-    try { localStorage.setItem(k, JSON.stringify(v)); } catch { return false; }
+    try {
+      const raw = JSON.stringify(v);
+      localStorage.setItem(k, raw);
+      if (isDraft(k)) parsed.keep(k, raw, v);
+    } catch {
+      parsed.forget(k);
+      return false;
+    }
     if (k.startsWith(K.draft)) draftStored(k);
     return true;
   },
   del(k) {
+    parsed.forget(k);
     try { localStorage.removeItem(k); } catch { /* ignore */ }
     if (k.startsWith(K.draft)) draftStored(k);
   },
