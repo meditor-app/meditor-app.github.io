@@ -388,6 +388,20 @@ test('every button, input and select in index.html has a spoken name', () => {
   assert.deepEqual(unnamed, []);
 });
 
+test('the welcome text and the first tooltips say what the page shows, on any screen (#130)', () => {
+  const welcome = read('src/ui/document.js').match(/export const WELCOME = `([\s\S]*?)`;/)[1];
+  const html = read('index.html');
+  // the buttons it names (**open…**, **commit…**) read so in the toolbar
+  const named = [...welcome.matchAll(/\*\*([^*]+…)\*\*/g)].map((m) => m[1]);
+  assert.ok(named.length >= 2, named.join(', '));
+  for (const b of named) assert.ok(html.includes(`>${b}</button>`), `no toolbar button reads ${b}`);
+  // a phone shows one panel: nothing on the left or the right
+  assert.doesNotMatch(welcome, /\b(?:on|to) the (?:left|right)\b/);
+  // the sign-in button, before boot, as src/ui/account.js titles it: the GitHub App's, not a token's
+  assert.match(html, /<button id="account" type="button" title="sign in to GitHub">/);
+  assert.match(read('src/ui/account.js'), /b\.title = 'sign in to GitHub';/);
+});
+
 test('the file list does not claim to be a tree that it is not', () => {
   // role="tree" promises treeitems, groups and arrow keys; the list is plain buttons instead
   const ui = readUi();
