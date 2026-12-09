@@ -1,20 +1,31 @@
 // The quick switcher (Ctrl+P): a fuzzy match of what is typed against the files of the
 // branch, recent ones first, and, after '#' (or '@'), against the headings of the open
-// document — its outline. Pure; src/ui/quickswitch.js shows the dialog.
+// document — its outline; after '>' or '?', meditor's commands or its keyboard shortcuts
+// (commands.js). Pure; src/ui/quickswitch.js shows the dialog.
 
 import { escapeHtml } from './markdown.js';
 import { headingAnchors } from './linkassist.js';
 
+const PREFIXES = { '#': 'heading', '@': 'heading', '>': 'command', '?': 'shortcut' };
+
 /**
- * What the query asks for: the files ('file'), or the open document's headings ('heading',
- * when it starts with '#' or '@'), and the text to match.
- * @returns {{mode: 'file'|'heading', text: string}}
+ * What the query asks for: the files ('file'), the open document's headings ('heading', when
+ * it starts with '#' or '@'), meditor's commands ('command', after '>') or its keyboard
+ * shortcuts ('shortcut', after '?'), and the text to match.
+ * @returns {{mode: 'file'|'heading'|'command'|'shortcut', text: string}}
  */
 export function parseQuery(q) {
   const s = String(q ?? '').trimStart();
-  if (s.startsWith('#') || s.startsWith('@')) return { mode: 'heading', text: s.slice(1).trim() };
+  const mode = PREFIXES[s[0]];
+  if (mode) return { mode, text: s.slice(1).trim() };
   return { mode: 'file', text: s.trim() };
 }
+
+/** What a query for `mode` starts with ('' for the files). */
+export const queryPrefix = (mode) => ({ heading: '#', command: '>', shortcut: '?' })[mode] ?? '';
+
+/** The query `q` for `mode` instead: its prefix, if any, in place of the one it has. */
+export const withMode = (q, mode) => queryPrefix(mode) + String(q ?? '').replace(/^\s*[#@>?]/, '');
 
 // ---------------------------------------------------------------- the fuzzy match
 
