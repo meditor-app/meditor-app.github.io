@@ -20,6 +20,7 @@
 import { escapeHtml } from '../markdown.js';
 import { basename, dirname, formatFragment } from '../links.js';
 import { asHint } from '../localfile.js';
+import { tabListKey } from '../listkeys.js';
 import { readTabs, tabShortcut, locKey, SCRATCH } from '../tabs.js';
 import { $, IS_MAC, keyInfo, K, store, drafts, state, phone, status, draftWarning } from './context.js';
 import {
@@ -314,6 +315,8 @@ const tabEls = new Map(); // document -> its tab's element
 export function renderTabs() {
   const list = $('tabList');
   const sel = $('tabSelect');
+  // (the focus on a tab stays on it, drawn anew)
+  const focused = list.contains(document.activeElement) ? docOfEl(document.activeElement) : null;
   tabEls.clear();
   list.replaceChildren();
   sel.replaceChildren();
@@ -328,12 +331,15 @@ export function renderTabs() {
     b.className = 'tabname';
     b.setAttribute('role', 'tab');
     b.setAttribute('aria-selected', String(front));
+    // one Tab stop, the tab in front; ←/→ move between them (onTabListKey)
+    b.tabIndex = front ? 0 : -1;
     b.title = title;
     b.innerHTML = `<span class="nm">${escapeHtml(name)}</span>${where ? `<span class="where">${escapeHtml(where)}</span>` : ''}`;
     const x = document.createElement('button');
     x.type = 'button';
     x.className = 'tabx';
-    x.title = 'close (middle click); a draft is kept';
+    x.title = 'close (middle click, or Delete on the tab); a draft is kept';
+    x.tabIndex = -1;
     x.setAttribute('aria-label', `close ${name}`);
     x.innerHTML = '<span class="dot" aria-hidden="true">●</span><span class="cross" aria-hidden="true">×</span>';
     box.append(b, x);
@@ -344,6 +350,8 @@ export function renderTabs() {
     o.selected = front;
     sel.append(o);
   }
+  if (!tabs.active) list.querySelector('.tabname')?.setAttribute('tabindex', '0');
+  if (focused && tabEls.has(focused)) roveTo(tabEls.get(focused).querySelector('.tabname'));
   const n = tabs.size;
   $('tabs').classList.toggle('single', n < 2);
   $('tabScratch').hidden = !!tabs.find(SCRATCH);
@@ -364,12 +372,51 @@ export function markTab(d) {
   if (o) o.textContent = m ? `● ${o.textContent}` : o.textContent.replace(/^● /, '');
 }
 
+/** The document of the tab `el` is in (or null). */
+function docOfEl(el) {
+  const box = el?.closest?.('.tab');
+  return box ? [...tabEls].find(([, b]) => b === box)?.[0] ?? null : null;
+}
+
+/** The focus to the tab button `b`, the one Tab stop of the strip while it is there. */
+function roveTo(b) {
+  for (const t of $('tabList').querySelectorAll('.tabname')) t.tabIndex = t === b ? 0 : -1;
+  b.focus();
+  b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+/** ←/→, Home, End and Delete on a tab (listkeys.js tabListKey); Enter and Space are the button's. */
+function onTabListKey(e) {
+  if (!e.target.closest('.tabname') || e.isComposing) return;
+  const names = [...$('tabList').querySelectorAll('.tabname')];
+  const r = tabListKey(keyInfo(e), names.indexOf(e.target.closest('.tabname')), names.length);
+  if (!r) return;
+  e.preventDefault();
+  if (r.close) {
+    const d = docOfEl(e.target);
+    if (!d) return;
+    // the focus to the tab that takes its place (after it, or before)
+    const i = tabs.items.indexOf(d);
+    closeDoc(d).then(() => {
+      const next = tabs.items[Math.min(i, tabs.items.length - 1)];
+      const b = next && tabEls.get(next)?.querySelector('.tabname');
+      if (b && !tabs.items.includes(d)) roveTo(b);
+    });
+    return;
+  }
+  roveTo(names[r.focus]);
+}
+
 export function initTabs() {
   const list = $('tabList');
-  const docOf = (e) => {
-    const box = e.target.closest('.tab');
-    return box && [...tabEls].find(([, el]) => el === box)?.[0];
-  };
+  const docOf = (e) => docOfEl(e.target);
+  list.addEventListener('keydown', onTabListKey);
+  // the focus gone from the strip: its one Tab stop is the tab in front again (the ARIA tabs pattern)
+  list.addEventListener('focusout', (e) => {
+    if (list.contains(e.relatedTarget)) return;
+    const front = tabEls.get(tabs.active)?.querySelector('.tabname') ?? list.querySelector('.tabname');
+    for (const t of list.querySelectorAll('.tabname')) t.tabIndex = t === front ? 0 : -1;
+  });
   list.addEventListener('click', (e) => {
     const d = docOf(e);
     if (!d) return;

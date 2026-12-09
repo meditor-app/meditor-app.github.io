@@ -3,8 +3,10 @@
 import { escapeHtml } from '../markdown.js';
 import { MARKDOWN_EXT } from '../github.js';
 import { githubUrl, basename } from '../links.js';
+import { treeKey } from '../listkeys.js';
+import { filterPaths, highlightParts } from '../quickopen.js';
 import { showBackupStatus } from './backups.js';
-import { $, K, state } from './context.js';
+import { $, K, keyInfo, state } from './context.js';
 import { openFileDialog } from './fileops.js';
 import { go, notTextKey, notTextReason } from './navigation.js';
 import { renderRecent } from './recent.js';
@@ -26,7 +28,43 @@ export function draftPaths() {
   return out;
 }
 
+/** What an item of the list is, kept over its being drawn anew: 'd:' and a directory, 'f:' and a file. */
+const itemKey = (n) => (n.dataset.dir != null ? `d:${n.dataset.dir}` : `f:${n.dataset.path ?? n.dataset.bin}`);
+let roving = null; // the key of the list's one Tab stop, once one was focused
+let filterTimer = 0;
+let openedFor = { key: null, dirs: null }; // the file whose directories were opened for it last, and in which set
+
+/** `text` with the characters at `positions` in <mark>s: built, not parsed (it is a file's name). */
+function highlighted(text, positions) {
+  const nm = document.createElement('span');
+  nm.className = 'nm';
+  for (const { text: t, hit } of highlightParts(text, positions)) {
+    if (!hit) nm.append(t);
+    else {
+      const m = document.createElement('mark');
+      m.textContent = t;
+      nm.append(m);
+    }
+  }
+  return nm;
+}
+
+/**
+ * Makes `node` the list's one Tab stop (the ARIA tree pattern's roving tabindex): it, and the
+ * ✎, ✕ and ↗ beside it; every other item is reached with the arrow keys.
+ */
+function rove(node) {
+  const tree = $('tree');
+  for (const n of tree.querySelectorAll('.node, .acts button, .ext')) n.tabIndex = -1;
+  if (!node) return;
+  node.tabIndex = 0;
+  for (const n of node.parentElement.querySelectorAll(':scope > .acts button, :scope > .ext')) n.tabIndex = 0;
+  roving = itemKey(node);
+}
+
 export function renderTree() {
+  clearTimeout(filterTimer);
+  filterTimer = 0;
   renderRecent();
   const repo = state.repo;
   $('filesEmpty').hidden = !!repo;
@@ -40,10 +78,12 @@ export function renderTree() {
   $('repoBadge').title = repo && !repo.canPush ? 'you cannot push to this repository' : '';
   showBackupStatus();
   const tree = $('tree');
+  // (the focus on an item stays on it, drawn anew: a directory opened with →, say)
+  const hadFocus = tree.contains(document.activeElement);
   tree.replaceChildren();
   if (!repo || !state.tree) return;
 
-  const filter = $('filter').value.trim().toLowerCase();
+  const filter = $('filter').value.trim();
   const sizes = new Map();
   const files = [];
   for (const e of state.tree.entries) {
@@ -59,7 +99,7 @@ export function renderTree() {
   for (const d of drafts) if (!files.includes(d)) files.push(d);
   const cantChange = !state.user ? 'sign in to rename or delete files' : !repo.canPush ? 'you cannot push to this repository' : '';
 
-  const fileNode = (path, label) => {
+  const fileNode = (path, label, positions = []) => {
     const li = document.createElement('li');
     li.className = 'file';
     // a file that is not text is listed, but not opened here (see below)
@@ -69,6 +109,7 @@ export function renderTree() {
     const b = document.createElement(why ? 'span' : 'button');
     if (why) {
       b.className = 'node bin';
+      b.dataset.bin = path;
       b.title = why;
     } else {
       b.type = 'button';
@@ -79,9 +120,10 @@ export function renderTree() {
     }
     const icon = why ? '<span class="ic" aria-hidden="true">◦</span>'
       : md ? '<span class="ic" aria-hidden="true">▤</span>' : '<span class="ic" aria-hidden="true">▢</span>';
-    b.innerHTML = `${icon}<span class="nm">${escapeHtml(label)}</span>`
-      + (why ? '<span class="sr-only">, not text</span>' : '')
-      + (drafts.has(path) ? '<span class="draft" title="unsaved changes in this browser" aria-hidden="true">●</span><span class="sr-only">, unsaved changes</span>' : '');
+    b.innerHTML = icon;
+    b.append(highlighted(label, positions));
+    b.insertAdjacentHTML('beforeend', (why ? '<span class="sr-only">, not text</span>' : '')
+      + (drafts.has(path) ? '<span class="draft" title="unsaved changes in this browser" aria-hidden="true">●</span><span class="sr-only">, unsaved changes</span>' : ''));
     const acts = document.createElement('span');
     acts.className = 'acts';
     for (const [act, text, title, cls] of [['move', '✎', 'rename or move…', ''], ['delete', '✕', 'delete…', 'del']]) {
@@ -116,17 +158,18 @@ export function renderTree() {
   const ul = document.createElement('ul');
   const none = state.mdOnly ? 'Markdown file' : 'file';
   if (filter) {
-    const hits = files.filter((p) => p.toLowerCase().includes(filter)).sort();
-    // a few hundred at most: a short filter in a large repository matches thousands
+    // fuzzily, as Ctrl+P matches, the best first; a few hundred at most: a short filter in a
+    // large repository matches thousands
     const MAX_HITS = 500;
-    for (const p of hits.slice(0, MAX_HITS)) ul.append(fileNode(p, p));
-    if (hits.length > MAX_HITS) {
+    const { hits, total } = filterPaths(filter, files, MAX_HITS);
+    for (const { path, positions } of hits) ul.append(fileNode(path, path, positions));
+    if (total > hits.length) {
       const li = document.createElement('li');
       li.className = 'note';
-      li.textContent = `and ${(hits.length - MAX_HITS).toLocaleString()} more: type more of the name`;
+      li.textContent = `and ${(total - hits.length).toLocaleString()} more: type more of the name`;
       ul.append(li);
     }
-    if (!hits.length) ul.innerHTML = `<li class="note">no ${none} matches</li>`;
+    if (!total) ul.innerHTML = `<li class="note">no ${none} matches</li>`;
   } else {
     // a directory tree holding the files (the Markdown ones only, if so chosen)
     const root = { dirs: new Map(), files: [] };
@@ -139,8 +182,11 @@ export function renderTree() {
       }
       n.files.push(p);
     }
-    if (cur) {
-      // open the directories leading to the current file
+    const curKey = `${repo.full}@${state.tree.ref}:${cur}`;
+    if (cur && (curKey !== openedFor.key || state.open !== openedFor.dirs)) {
+      // open the directories leading to the current file, as it is opened (closed after,
+      // with a click or ←, they stay so)
+      openedFor = { key: curKey, dirs: state.open };
       const parts = cur.split('/');
       for (let i = 1; i < parts.length; i++) state.open.add(parts.slice(0, i).join('/'));
     }
@@ -176,10 +222,88 @@ export function renderTree() {
     n.textContent = 'The repository is too large for GitHub to list in full; some files may be missing. Open them by URL.';
     tree.append(n);
   }
+  const nodes = [...tree.querySelectorAll('.node')];
+  // the Tab stop: the item focused, while the focus is in the list; else the open file, or the
+  // item last focused
+  const last = nodes.find((n) => itemKey(n) === roving);
+  const keep = (hadFocus && last) || tree.querySelector('.current') || last || nodes[0];
+  rove(keep);
+  if (hadFocus && keep) keep.focus({ preventScroll: true });
   tree.querySelector('.current')?.scrollIntoView({ block: 'nearest' });
+  if (hadFocus && keep) keep.scrollIntoView({ block: 'nearest' });
 }
 
-export function onTreeClick(e) {
+/** Opens or closes the directory `d` of the list. */
+function toggleDir(d) {
+  if (state.open.has(d)) state.open.delete(d);
+  else state.open.add(d);
+  renderTree();
+}
+
+/** The keys of the list (listkeys.js treeKey): the arrows, Home, End, F2 and Delete; Enter opens. */
+function onTreeKey(e) {
+  const node = e.target.closest?.('.node');
+  if (!node || e.isComposing) return;
+  const li = node.parentElement;
+  // a file not opened here: Enter opens it on GitHub, as the ↗ beside it does
+  if (node.dataset.bin != null && e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault();
+    li.querySelector(':scope > .ext')?.click();
+    return;
+  }
+  const dir = node.dataset.dir;
+  const parent = li.parentElement.closest('li.dir');
+  const move = li.querySelector(':scope > .acts button[data-act="move"]');
+  const r = treeKey(keyInfo(e), { dir: dir != null, open: dir != null && state.open.has(dir), inDir: !!parent, file: !!move && !move.disabled });
+  if (!r) return;
+  e.preventDefault();
+  if (r.toggle) {
+    toggleDir(dir);
+    return;
+  }
+  if (r.act) {
+    openFileDialog(r.act, move.dataset.path);
+    return;
+  }
+  const nodes = [...$('tree').querySelectorAll('.node')];
+  const i = nodes.indexOf(node);
+  const to = r.to === 'prev' ? nodes[i - 1] : r.to === 'next' ? nodes[i + 1] : r.to === 'first' ? nodes[0]
+    : r.to === 'last' ? nodes.at(-1) : r.to === 'child' ? li.querySelector(':scope > ul > li > .node')
+      : parent?.querySelector(':scope > .node');
+  if (!to) return;
+  rove(to);
+  to.focus();
+}
+
+/** The file list's events: clicks, keys, and the filter (fuzzy, drawn a moment after typing stops). */
+export function initTree() {
+  const tree = $('tree');
+  tree.addEventListener('click', onTreeClick);
+  tree.addEventListener('keydown', onTreeKey);
+  // an item clicked (or otherwise focused) is the list's Tab stop from then on
+  tree.addEventListener('focusin', (e) => {
+    const n = e.target.closest?.('.node');
+    if (n && n.tabIndex !== 0) rove(n);
+  });
+  const filter = $('filter');
+  filter.addEventListener('input', () => {
+    clearTimeout(filterTimer);
+    if (!filter.value.trim()) renderTree(); // (cleared: the tree, at once)
+    else filterTimer = setTimeout(renderTree, 120);
+  });
+  // ↓ from the filter: into the list (drawn first, if typing is still to be)
+  filter.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowDown' || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+    e.preventDefault();
+    if (filterTimer) renderTree();
+    const first = tree.querySelector('.node');
+    if (!first) return;
+    rove(first);
+    first.focus();
+  });
+}
+
+function onTreeClick(e) {
   const act = e.target.closest('button[data-act]');
   if (act) {
     openFileDialog(act.dataset.act, act.dataset.path);
@@ -188,10 +312,7 @@ export function onTreeClick(e) {
   const b = e.target.closest('button.node');
   if (!b) return;
   if (b.dataset.dir) {
-    const d = b.dataset.dir;
-    if (state.open.has(d)) state.open.delete(d);
-    else state.open.add(d);
-    renderTree();
+    toggleDir(b.dataset.dir);
     return;
   }
   if (b.dataset.path) closeDrawer();

@@ -89,6 +89,7 @@ const SHELL = [
   'src/linkassist.js',
   'src/jimbeamer.js',
   'src/quickopen.js',
+  'src/listkeys.js',
   'src/backup.js',
   'src/htmlmd.js',
   'src/table.js',

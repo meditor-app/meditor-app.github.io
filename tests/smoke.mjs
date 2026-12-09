@@ -450,7 +450,7 @@ async function navigate(url) {
 async function key(k, { ctrl = false, shift = false } = {}) {
   const map = {
     Enter: [13, 'Enter', '\r'], a: [65, 'KeyA', 'a'], p: [80, 'KeyP', 'p'], r: [82, 'KeyR', 'r'], s: [83, 'KeyS', 's'], z: [90, 'KeyZ', 'z'], ArrowLeft: [37, 'ArrowLeft', ''], ArrowRight: [39, 'ArrowRight', ''],
-    PageUp: [33, 'PageUp', ''], PageDown: [34, 'PageDown', ''], ArrowDown: [40, 'ArrowDown', ''], ArrowUp: [38, 'ArrowUp', ''], End: [35, 'End', ''], Escape: [27, 'Escape', ''],
+    PageUp: [33, 'PageUp', ''], PageDown: [34, 'PageDown', ''], ArrowDown: [40, 'ArrowDown', ''], ArrowUp: [38, 'ArrowUp', ''], End: [35, 'End', ''], Home: [36, 'Home', ''], Escape: [27, 'Escape', ''],
   };
   const [code, phys, text] = map[k];
   const modifiers = (ctrl ? 2 : 0) | (shift ? 8 : 0);
@@ -1617,6 +1617,88 @@ async function main() {
     got = await pick('GitHub link to “Notes”');
     assert(got === `https://github.com/${OWNER}/${REPO}/blob/main/README.md#notes`, `copied ${got}`);
     assert(await evaluate(`!document.querySelector('#menu .menunote')`), 'a public repository said to be private');
+  }, ['repository']);
+
+  // 5b ---------------------------------------------------------------
+  await check('keys (#130): the tabs and the file list are a Tab stop each, moved about with the arrows; the filter is fuzzy, highlighted', async () => {
+    const src = `document.getElementById('src')`;
+    const front = `document.querySelector('#tabList .tab.front .nm')?.textContent`;
+    const focusedTab = `document.activeElement?.closest('#tabList .tab')?.querySelector('.nm').textContent`;
+    await waitFor('README.md in front, guide.md in a tab', `${front} === 'README.md' && [...document.querySelectorAll('#tabList .nm')].some((n) => n.textContent === 'guide.md')`);
+    const names = await evaluate(`[...document.querySelectorAll('#tabList .nm')].map((n) => n.textContent)`);
+    const stops = await evaluate(`[...document.querySelectorAll('#tabList button')].filter((b) => b.tabIndex >= 0).map((b) => b.className + ':' + b.textContent)`);
+    assert(stops.length === 1 && stops[0] === 'tabname:README.md', `the tab strip's Tab stops: ${stops.join(', ')}`);
+    const n = names.length;
+    const at = names.indexOf('README.md');
+    await evaluate(`document.querySelector('#tabList .tab.front .tabname').focus()`);
+    // ←/→ around the ends, Home, End: the focus moves, the tab in front does not
+    const seen = [];
+    for (const k of ['ArrowRight', 'ArrowRight', 'ArrowLeft', 'Home', 'End', 'ArrowRight']) {
+      await key(k);
+      seen.push(await evaluate(focusedTab));
+    }
+    const want = [names[(at + 1) % n], names[(at + 2) % n], names[(at + 1) % n], names[0], names[n - 1], names[0]];
+    assert(JSON.stringify(seen) === JSON.stringify(want), `the focus went ${seen.join(' → ')}, not ${want.join(' → ')}`);
+    assert(await evaluate(`${front} === 'README.md' && [...document.querySelectorAll('#tabList .tabname')].filter((b) => b.tabIndex === 0).length === 1`), 'arrows switched the tab, or left more than one Tab stop');
+    // Enter shows the focused tab
+    for (let i = 0; i < n && await evaluate(focusedTab) !== 'guide.md'; i++) await key('ArrowRight');
+    await key('Enter');
+    await waitFor('guide.md in front', `${front} === 'guide.md' && ${src}.value.startsWith('# Guide')`);
+    // the focus gone from the strip (to the source): its Tab stop is the tab in front
+    await waitFor('the Tab stop on guide.md', `[...document.querySelectorAll('#tabList .tabname')].filter((b) => b.tabIndex === 0).map((b) => b.textContent).join() === 'guide.md'`);
+
+    // the file list: one Tab stop, the open file (and its ✎ ✕)
+    const tree = `document.getElementById('tree')`;
+    const focusedItem = `(document.activeElement?.closest('#tree .node')?.querySelector('.nm').textContent ?? '')`;
+    await waitFor('the file list with guide.md current', `${tree}.querySelector('.node.current')?.dataset.path === 'docs/guide.md'`);
+    const treeStops = await evaluate(`[...${tree}.querySelectorAll('.node, button, a')].filter((b) => b.tabIndex >= 0).map((b) => b.dataset.path || b.dataset.dir || b.className)`);
+    assert(JSON.stringify(treeStops) === JSON.stringify(['docs/guide.md', 'docs/guide.md', 'docs/guide.md']), `the file list's Tab stops: ${treeStops.join(', ')}`);
+    await evaluate(`${tree}.querySelector('.node.current').focus()`);
+    const walk = async (keys) => {
+      const out = [];
+      for (const k of keys) {
+        await key(k);
+        out.push(await evaluate(focusedItem));
+      }
+      return out.join(' ');
+    };
+    // ↑ to docs/, ← closes it (the focus stays), ↓ README.md, Home, → opens docs/, → into it, ↓, ← up, End
+    let got = await walk(['ArrowUp', 'ArrowLeft', 'ArrowDown', 'Home', 'ArrowRight', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'End']);
+    assert(got === 'docs/ docs/ README.md docs/ docs/ guide.md long.md docs/ README.md', `the focus went: ${got}`);
+    assert(await evaluate(`${tree}.querySelector('[data-dir="docs"]').getAttribute('aria-expanded')`) === 'true', 'docs/ is not open again');
+    // ← on docs/ closes it, though the open file is in it
+    await evaluate(`${tree}.querySelector('[data-dir="docs"]').focus()`);
+    await key('ArrowLeft');
+    assert(await evaluate(`${tree}.querySelector('[data-dir="docs"]').getAttribute('aria-expanded') === 'false' && !${tree}.querySelector('[data-path="docs/guide.md"]')`), '← did not close docs/');
+    await key('ArrowRight');
+    got = await walk(['ArrowRight', 'ArrowDown', 'ArrowDown', 'ArrowDown']);
+    assert(got === 'guide.md long.md notes.txt README.md', `the focus went: ${got}`);
+    // Enter opens README.md (in its tab); the item last focused is the Tab stop still
+    await key('Enter');
+    await waitFor('README.md in front', `${front} === 'README.md' && ${src}.value.startsWith('# Notes')`);
+    await waitFor('README.md current in the list', `${tree}.querySelector('.node.current')?.dataset.path === 'README.md'`);
+    assert(await evaluate(`[...${tree}.querySelectorAll('.node')].filter((b) => b.tabIndex === 0).map((b) => b.dataset.path).join()`) === 'README.md', 'not one Tab stop after opening');
+    // the editor keeps its arrows: ← in the source moves the caret, not the list or the tabs
+    await evaluate(`(() => { const t = ${src}; t.focus(); t.setSelectionRange(5, 5); })()`);
+    await key('ArrowLeft');
+    assert(await evaluate(`${src}.selectionStart === 4 && document.activeElement === ${src} && ${front} === 'README.md'`), 'an arrow in the editor went elsewhere');
+
+    // the filter: fuzzy, the matched characters marked, drawn once typing stops
+    const filter = `document.getElementById('filter')`;
+    await evaluate(`${filter}.focus()`);
+    await cdp.send('Input.insertText', { text: 'gdmd' });
+    await waitFor('the filtered list', `[...${tree}.querySelectorAll('.node')].map((b) => b.dataset.path).join() === 'docs/guide.md'`);
+    const marks = await evaluate(`[...${tree}.querySelectorAll('.node .nm mark')].map((m) => m.textContent).join('|')`);
+    assert(marks === 'g|d|md', `marked: ${marks}`);
+    assert(await evaluate(`${tree}.querySelector('.node .nm').textContent === 'docs/guide.md'`), 'the hit does not read its path');
+    // ↓ from the filter: into the list
+    await key('ArrowDown');
+    assert(await evaluate(focusedItem) === 'docs/guide.md', 'ArrowDown from the filter did not reach the list');
+    await evaluate(`(() => { const f = ${filter}; f.value = 'zzzq'; f.dispatchEvent(new Event('input')); })()`);
+    await waitFor('no hits', `${tree}.textContent.includes('no file matches')`);
+    // cleared: the tree, at once
+    await evaluate(`(() => { const f = ${filter}; f.value = ''; f.dispatchEvent(new Event('input')); })()`);
+    assert(await evaluate(`!!${tree}.querySelector('[data-dir="docs"]')`), 'clearing the filter did not bring the tree back at once');
   }, ['repository']);
 
   // 5' ---------------------------------------------------------------

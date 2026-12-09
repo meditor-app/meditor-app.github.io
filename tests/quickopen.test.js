@@ -1,7 +1,7 @@
 // The quick switcher (quickopen.js): fuzzy matching, ranking, the outline.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseQuery, fuzzyMatch, highlightHtml, rankFiles, outline, filterHeadings } from '../src/quickopen.js';
+import { parseQuery, fuzzyMatch, highlightHtml, highlightParts, rankFiles, filterPaths, outline, filterHeadings } from '../src/quickopen.js';
 
 const picked = (target, r) => r.positions.map((p) => target[p]).join('');
 
@@ -272,4 +272,44 @@ test('a large tree is ranked as by scoring and sorting every match, quickly (#12
     });
   }
   assert.ok(best[0] * 2 < best[1], `${best[0].toFixed(0)} ms for one keystroke over 50,000 paths, the plain way ${best[1].toFixed(0)} ms`);
+});
+
+test('the file list\'s filter: fuzzy, the best first, at most so many, and how many in all (#130)', () => {
+  const paths = ['docs/guide.md', 'README.md', 'src/ui/guard.js', 'go/u/i/d/e.txt', 'notes.md'];
+  const { hits, total } = filterPaths('guide', paths);
+  assert.equal(total, 2);
+  assert.deepEqual(hits.map((h) => h.path), ['docs/guide.md', 'go/u/i/d/e.txt']);
+  assert.deepEqual(hits[0], { path: 'docs/guide.md', positions: [5, 6, 7, 8, 9] });
+  // case and spaces in the query are ignored, as Ctrl+P ignores them
+  assert.deepEqual(filterPaths('Read Me', paths).hits.map((h) => h.path), ['README.md']);
+  assert.deepEqual(filterPaths('zzz', paths), { hits: [], total: 0 });
+  // a limit: the best of all, and the count of all
+  const many = Array.from({ length: 2000 }, (_, i) => `dir${i % 7}/file${i}.md`);
+  const some = filterPaths('fi', many, 10);
+  assert.equal(some.total, 2000);
+  assert.equal(some.hits.length, 10);
+  assert.deepEqual(some.hits, rankFiles('fi', many, { limit: 10 }).map(({ path, positions }) => ({ path, positions })));
+});
+
+test('a large tree is filtered quickly (#130)', () => {
+  const paths = madeUpPaths(50000, 13);
+  // (the best of a few runs: a busy machine)
+  let best = Infinity;
+  for (let run = 0; run < 4; run++) {
+    const t = performance.now();
+    filterPaths('s', paths, 500);
+    filterPaths('srcui', paths, 500);
+    best = Math.min(best, performance.now() - t);
+  }
+  assert.ok(best < 400, `${best.toFixed(0)} ms for two keystrokes over 50,000 paths`);
+});
+
+test('highlighted parts: runs of matched characters and the rest, as plain text', () => {
+  assert.deepEqual(highlightParts('a<b>&c', [1, 2, 5]), [
+    { text: 'a', hit: false }, { text: '<b', hit: true }, { text: '>&', hit: false }, { text: 'c', hit: true },
+  ]);
+  assert.deepEqual(highlightParts('abc', []), [{ text: 'abc', hit: false }]);
+  assert.deepEqual(highlightParts('abc', [0, 1, 2]), [{ text: 'abc', hit: true }]);
+  assert.deepEqual(highlightParts('', [0]), []);
+  assert.deepEqual(highlightParts('setup.md', [1, 5, 12], 5), [{ text: 's', hit: true }, { text: 'etup.m', hit: false }, { text: 'd', hit: true }]);
 });
