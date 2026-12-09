@@ -1377,8 +1377,8 @@ function renderDocument(lines, start, meta, scan, opts) {
   const a4 = /a4paper/.test(`${geometry} ${scalar(meta.classoption)}`);
   const paperW = a4 ? 210 : 215.9;
   const mm = (v, u) => +v * { mm: 1, cm: 10, in: 25.4, pt: 0.3515 }[u];
-  const tw = geometry.match(/(?:^|[,\s])textwidth=(\d*\.?\d+)(mm|cm|in|pt)/);
-  const margin = geometry.match(/(?:^|[,\s])(?:margin|hmargin)=(\d*\.?\d+)(mm|cm|in|pt)/);
+  const tw = geometry.match(/(?:^|[,\s])textwidth=(\d+(?:\.\d+)?|\.\d+)(mm|cm|in|pt)/);
+  const margin = geometry.match(/(?:^|[,\s])(?:margin|hmargin)=(\d+(?:\.\d+)?|\.\d+)(mm|cm|in|pt)/);
   if (tw) textW = mm(tw[1], tw[2]);
   else if (margin) textW = paperW - 2 * mm(margin[1], margin[2]);
   textW = Math.min(Math.max(textW, 60), 400);
@@ -2122,10 +2122,10 @@ function imageAttributes(attrs, ctx) {
  */
 function cssLength(v, ctx, axis = 'w') {
   const s = String(v).trim();
-  let m = s.match(/^(\d*\.?\d+)$/);
+  let m = s.match(/^(\d+(?:\.\d+)?|\.\d+)$/);
   const { textW, textH } = ctx;
   if (m) return axis === 'w' ? `${round(+m[1] * 100)}%` : `${round(+m[1] * textH)}cqw`;
-  m = s.match(/^(\d*\.?\d+)?\s*\\(textwidth|linewidth|columnwidth|paperwidth|textheight|paperheight)$/);
+  m = s.match(/^(\d+(?:\.\d+)?|\.\d+)?\s*\\(textwidth|linewidth|columnwidth|paperwidth|textheight|paperheight)$/);
   if (m) {
     const f = m[1] === undefined ? 1 : +m[1];
     if (m[2] === 'textheight') return `${round(f * textH)}cqw`;
@@ -2133,7 +2133,7 @@ function cssLength(v, ctx, axis = 'w') {
     if (m[2] === 'paperwidth') return `${round(f * 100 * ctx.paperW / ctx.width)}cqw`;
     return axis === 'w' ? `${round(f * 100)}%` : `${round(f * textW)}cqw`;
   }
-  m = s.match(/^(\d*\.?\d+)\s*(mm|cm|in|pt|bp|em|ex)$/);
+  m = s.match(/^(\d+(?:\.\d+)?|\.\d+)\s*(mm|cm|in|pt|bp|em|ex)$/);
   if (m) {
     const mm = { mm: 1, cm: 10, in: 25.4, pt: 0.3515, bp: 0.3528 }[m[2]];
     if (!mm) return `${round(+m[1] * (m[2] === 'ex' ? 0.5 : 1))}em`;
@@ -2152,7 +2152,7 @@ const UNIT_PT = { pt: 1, bp: 72.27 / 72, mm: 72.27 / 25.4, cm: 722.7 / 25.4, in:
 const SPACE_MACROS = new Set(['vspace', 'hspace', 'addvspace', 'vskip', 'hskip', 'kern', 'vfill', 'vfil', 'vfilll', 'hfill', 'hfil',
   'hfilll', 'smallskip', 'medskip', 'bigskip', 'smallbreak', 'medbreak', 'bigbreak', 'newline', 'linebreak']);
 const SKIP_PT = { smallskip: 3, medskip: 6, bigskip: 12, smallbreak: 3, medbreak: 6, bigbreak: 12 };
-const NUMBER = String.raw`(\d+\.?\d*|\.\d+)`;
+const NUMBER = String.raw`(\d+(?:\.\d*)?|\.\d+)`;
 const UNIT = '(pt|bp|mm|cm|in|pc|dd|cc|sp|em|ex)';
 // a length (sign, factor, unit or \macro, \stretch{n}'s n), and the glue's stretch after it
 const LENGTH = new RegExp(String.raw`^\s*([-+]?)\s*${NUMBER}?\s*(?:${UNIT}|\\([A-Za-z@]+)(?:\s*\{\s*${NUMBER}\s*\})?)`);
@@ -2355,7 +2355,7 @@ function columnRatios(node) {
  * and after them, and the row of them is as wide as the slide (app.css).
  */
 function columnWidth(len, ctx) {
-  const pct = !ctx.doc && len.match(/^(\d*\.?\d+)%$/);
+  const pct = !ctx.doc && len.match(/^(\d+(?:\.\d+)?|\.\d+)%$/);
   return pct ? `${round(+pct[1] * ctx.textW / 100)}cqw` : len;
 }
 
@@ -2364,8 +2364,8 @@ function columnWidth(len, ctx) {
  * (jimbeamer's relative_length): null for anything else, such as `4cm`, a length already.
  */
 function relativeLength(text) {
-  if (/^\d*\.?\d+$/.test(text)) return text;
-  const m = text.match(/^(\d*\.?\d+)%$/);
+  if (/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(text)) return text;
+  const m = text.match(/^(\d+(?:\.\d+)?|\.\d+)%$/);
   return m ? String(+(Number(m[1]) / 100).toPrecision(12)) : null;
 }
 
@@ -2630,7 +2630,8 @@ function rawEnvironment(name, text, ctx) {
         + `<div class="jb-blockbody">${latexBlock(body, ctx)}</div></div>`;
     }
     if (name === 'columns') {
-      const cols = body.split(/\\column\b/).slice(1);
+      // \column{w} …, or the environment form, \begin{column}{w} … \end{column}
+      const cols = body.replace(/\\begin\{column\}/g, '\\column').replace(/\\end\{column\}/g, '').split(/\\column\b/).slice(1);
       if (!cols.length) return latexCode(text);
       return `<div class="jb-columns">${cols.map((c) => {
         const w = c.match(/^\s*(?:\[[^\]]*\]\s*)?\{([^{}]*)\}/); // \column[t]{width}
@@ -3032,7 +3033,56 @@ function latexInline(src, ctx) {
   }
 }
 
-function latexRun(s, from, to, ctx) {
+/** latexRun on a group inside the text (its braces left out): as text, nested too deep. */
+function innerRun(s, from, to, ctx, seek) {
+  if (ctx.depth > MAX_DEPTH) return escapeHtml(s.slice(from, to));
+  ctx.depth++;
+  try {
+    return latexRun(s, from, to, ctx, seek);
+  } finally {
+    ctx.depth--;
+  }
+}
+
+/**
+ * seek(str, i): where str next is in s from i on, or -1. latexRun reads s from left to right,
+ * groups and all, so a search found ahead serves until it is passed: one that finds nothing
+ * (an unclosed `\(`, a `%` on the last line) is not made again from each later place.
+ * seek.close(i): matchingBrace(s, i), every brace's (or bracket's) found in one pass, so that
+ * a run of unclosed ones is not searched to the end from each.
+ */
+function seeker(s) {
+  const found = new Map();
+  const pairs = {};
+  const seek = (str, i) => {
+    const f = found.get(str);
+    if (f && f.from <= i && (f.at < 0 || f.at >= i)) return f.at;
+    const at = s.indexOf(str, i);
+    found.set(str, { from: i, at });
+    return at;
+  };
+  seek.close = (i) => {
+    const open = s[i];
+    let m = pairs[open];
+    if (!m) {
+      m = pairs[open] = new Map();
+      const close = open === '[' ? ']' : '}';
+      const stack = [];
+      for (let j = 0; j < s.length; j++) {
+        const c = s[j];
+        if (c === '\\') j++;
+        else if (c === open) stack.push(j);
+        else if (c === close && stack.length) m.set(stack.pop(), j);
+      }
+      for (const j of stack) m.set(j, -1);
+    }
+    // (one the pass took for escaped, after an odd run of backslashes: searched for)
+    return m.get(i) ?? matchingBrace(s, i);
+  };
+  return seek;
+}
+
+function latexRun(s, from, to, ctx, seek = seeker(s)) {
   let out = '';
   let i = from;
   let text = '';
@@ -3041,7 +3091,7 @@ function latexRun(s, from, to, ctx) {
     // the argument at s[j]: a {group}, or a single character / macro
     while (j < to && /\s/.test(s[j])) j++;
     if (s[j] === '{') {
-      const c = matchingBrace(s, j);
+      const c = seek.close(j);
       if (c > 0 && c < to) return [j + 1, c, c + 1];
       return null;
     }
@@ -3074,7 +3124,7 @@ function latexRun(s, from, to, ctx) {
           continue;
         }
         if (d === '(' || d === '[') {
-          const e = s.indexOf(d === '(' ? '\\)' : '\\]', i + 2);
+          const e = seek(d === '(' ? '\\)' : '\\]', i + 2);
           if (e > 0 && e < to) {
             flush();
             out += mathHtml(s.slice(i + 2, e), d === '[', ctx);
@@ -3117,7 +3167,7 @@ function latexRun(s, from, to, ctx) {
         flush();
         while (j < to && s[j] === ' ') j++;
         const [o, e] = SIZES.has(name) ? [`<span class="jb-size-${SIZES.get(name)}">`, '</span>'] : DECLARATIONS[name];
-        out += o + latexRun(s, j, to, ctx) + e;
+        out += o + innerRun(s, j, to, ctx, seek) + e;
         return out;
       }
       // overlay and optional argument
@@ -3126,7 +3176,7 @@ function latexRun(s, from, to, ctx) {
       if (ov) { overlay = ov[0]; j += ov[0].length; }
       let optArg = null;
       if (s[j] === '[') {
-        const c = matchingBrace(s, j);
+        const c = seek.close(j);
         if (c > 0 && c < to) { optArg = s.slice(j + 1, c); j = c + 1; }
       }
       if (name === 'url' || name === 'href' || name === 'hyperlink' || name === 'nolinkurl') {
@@ -3137,7 +3187,7 @@ function latexRun(s, from, to, ctx) {
           let end = g1[2];
           if (name !== 'url' && name !== 'nolinkurl') {
             const g2 = group(end);
-            if (g2) { label = latexRun(s, g2[0], g2[1], ctx); end = g2[2]; }
+            if (g2) { label = innerRun(s, g2[0], g2[1], ctx, seek); end = g2[2]; }
           }
           flush();
           out += link(name === 'hyperlink' ? `#${target}` : target, label, ctx);
@@ -3162,10 +3212,10 @@ function latexRun(s, from, to, ctx) {
           const cls = name === 'colorbox' ? 'jb-colorbox' : `jb-hl jb-c-${col || 'ink'}`;
           flush();
           if (name === 'color') {
-            out += `<span class="${cls}">${latexRun(s, g1[2], to, ctx)}</span>`;
+            out += `<span class="${cls}">${innerRun(s, g1[2], to, ctx, seek)}</span>`;
             return out;
           }
-          out += `<span class="${cls}"${overlay ? ovData('action', overlay) : ''}>${latexRun(s, g2[0], g2[1], ctx)}</span>`;
+          out += `<span class="${cls}"${overlay ? ovData('action', overlay) : ''}>${innerRun(s, g2[0], g2[1], ctx, seek)}</span>`;
           i = g2[2];
           continue;
         }
@@ -3185,7 +3235,7 @@ function latexRun(s, from, to, ctx) {
         for (let n = 0; n < 4; n++) {
           while (s[k] === ' ') k++;
           if (s[k] !== '{' && s[k] !== '[') break;
-          const c = matchingBrace(s, k);
+          const c = seek.close(k);
           if (c < 0 || c >= to) break;
           k = c + 1;
         }
@@ -3208,7 +3258,7 @@ function latexRun(s, from, to, ctx) {
         const g = group(j);
         if (g) {
           flush();
-          out += `<span class="jb-${name}" aria-hidden="true">${latexRun(s, g[0], g[1], ctx)}</span>`;
+          out += `<span class="jb-${name}" aria-hidden="true">${innerRun(s, g[0], g[1], ctx, seek)}</span>`;
           i = g[2];
           continue;
         }
@@ -3251,7 +3301,7 @@ function latexRun(s, from, to, ctx) {
         if (gs.length === branches) {
           flush();
           const end = gs[branches - 1][2];
-          const parts = gs.map((g) => latexRun(s, g[0], g[1], ctx));
+          const parts = gs.map((g) => innerRun(s, g[0], g[1], ctx, seek));
           const all = name === 'alt' ? `<code class="jb-tex" title="LaTeX this page does not draw">${escapeHtml(s.slice(i, end))}</code>`
             : `<span class="jb-ovtag">${escapeHtml(overlay)}</span><span class="jb-ov">${parts[0]}</span>${parts[1]}${parts[2]}`;
           out += `<span class="jb-allonly">${all}</span><span class="jb-steponly"${ovData(name, overlay)}>${parts.map((h) => `<span>${h}</span>`).join('')}</span>`;
@@ -3268,7 +3318,7 @@ function latexRun(s, from, to, ctx) {
           // (an overlay on \textbf and its kin: formatted on its slides only)
           const mode = OV_MODES[name] ?? (overlay && name !== 'temporal' ? 'action' : '');
           const open = mode ? fmt[0].replace(/^<[a-z]+/, (t) => t + ovData(mode, overlay)) : fmt[0];
-          out += tagged + open + latexRun(s, g[0], g[1], ctx) + fmt[1];
+          out += tagged + open + innerRun(s, g[0], g[1], ctx, seek) + fmt[1];
           i = g[2];
           continue;
         }
@@ -3285,10 +3335,10 @@ function latexRun(s, from, to, ctx) {
       continue;
     }
     if (c === '{') {
-      const e = matchingBrace(s, i);
+      const e = seek.close(i);
       if (e > 0 && e < to) {
         flush();
-        out += latexRun(s, i + 1, e, ctx);
+        out += innerRun(s, i + 1, e, ctx, seek);
         i = e + 1;
         continue;
       }
@@ -3315,7 +3365,7 @@ function latexRun(s, from, to, ctx) {
       }
     }
     if (c === '%') {
-      const e = s.indexOf('\n', i);
+      const e = seek('\n', i);
       i = e < 0 || e > to ? to : e + 1;
       continue;
     }
