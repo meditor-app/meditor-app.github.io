@@ -2224,6 +2224,28 @@ async function main() {
     assert(r.handler < r.render / 3, `a keystroke took ${r.handler.toFixed(1)} ms, rendering the page ${r.render.toFixed(1)} ms`);
     log(`    a keystroke: ${r.handler.toFixed(1)} ms on the page; rendering it there would take ${r.render.toFixed(1)} ms`);
 
+    // the word count comes from the worker, with the page (#132): right once it is back, and
+    // a long paste is not counted on the page as it happens (the count shown is the one before)
+    const wordsRight = `(async () => {
+      const { countWords } = await import('/src/edit.js');
+      const n = countWords(document.getElementById('src').value);
+      return document.getElementById('stats').textContent.includes(\` \${n.toLocaleString()} words\`) && n;
+    })()`;
+    const before = await waitFor('the word count', wordsRight);
+    r = await evaluate(`(() => {
+      const t = document.getElementById('src');
+      let seen = null;
+      const look = () => { seen = document.getElementById('stats').textContent; };
+      addEventListener('input', look, { once: true });
+      t.focus();
+      t.setSelectionRange(t.value.length, t.value.length);
+      document.execCommand('insertText', false, '\\n\\n' + 'pasted words '.repeat(100));
+      return { seen, old: ' ' + (${before}).toLocaleString() + ' words' };
+    })()`);
+    assert(r.seen?.includes(r.old), `as the paste happened, the stats said ${r.seen}, not ${before} words`);
+    const after = await waitFor('the word count after the paste', wordsRight);
+    assert(after === before + 200, `${after} words after pasting 200 into ${before}`);
+
     // without a worker (a browser without module workers), the page renders it itself
     await navigate(`${origin}/?noworker#repo=${OWNER}/${REPO}&ref=main&path=docs/long.md`);
     await waitFor('docs/long.md to render on the page', `(() => {
@@ -2232,6 +2254,8 @@ async function main() {
     })()`, 20_000);
     await typeInEditor('\nTyped without a worker.\n');
     await waitFor('the preview to follow', `document.getElementById('preview').textContent.includes('Typed without a worker.')`);
+    // (and counts its words itself, once typing pauses)
+    await waitFor('the word count without a worker', wordsRight);
     await settle();
   }, ['repository']);
 
