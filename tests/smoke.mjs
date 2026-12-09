@@ -22,7 +22,7 @@ import { bigReadme } from './bigdocs.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const OUT = process.env.SMOKE_ARTIFACTS ? resolve(process.env.SMOKE_ARTIFACTS) : null;
-const GLOBAL_TIMEOUT = 150_000; // CI must never hang (two Chrome starts of up to 45 s fit in it)
+const GLOBAL_TIMEOUT = 240_000; // CI must never hang (two Chrome starts of up to 45 s fit in it, and a slow runner's run)
 const WAIT = 10_000; // any one condition
 const T0 = Date.now();
 
@@ -2649,6 +2649,58 @@ async function main() {
       assert(keys.includes('meditor-v5-smoke-next'), `the caches: ${keys}`);
     } finally {
       for (const [f, text] of files) writeFileSync(f, text);
+    }
+  }, ['service worker']);
+
+  await check('service worker: a deploy that fails to start offers the next one at once; reloading lands on it', async () => {
+    const files = Object.fromEntries(['sw.js', 'index.html', 'src/ui.js'].map((f) => [f, readFileSync(join(dir, f), 'utf8')]));
+    const deploy = (commit, { ui = files['src/ui.js'], mark = '' } = {}) => {
+      writeFileSync(join(dir, 'sw.js'), files['sw.js'].replace(/const COMMIT = '[^']*';/, `const COMMIT = '${commit}';`));
+      writeFileSync(join(dir, 'src/ui.js'), ui);
+      writeFileSync(join(dir, 'index.html'), mark ? files['index.html'].replace('<head>', `<head>\n<meta name="smoke-deploy" content="${mark}">`) : files['index.html']);
+    };
+    // (as waitFor, but the broken deploy's own exception is expected)
+    const until = async (what, expression, ms = WAIT) => {
+      const end = Date.now() + ms;
+      for (;;) {
+        expectProblems(/a broken deploy/);
+        if (await evaluate(expression).catch(() => false)) return;
+        if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+        await sleep(50);
+      }
+    };
+    const go = async () => {
+      await cdp.send('Page.navigate', { url: 'about:blank' });
+      await cdp.send('Page.navigate', { url: `${origin}/` });
+      await until('the page to load', `document.readyState === 'complete' && location.href === ${JSON.stringify(`${origin}/`)}`);
+    };
+    try {
+      // a deploy whose ui.js throws as it is imported, taken as any update is
+      deploy('smoke-broken', { ui: `throw new Error('smoke: a broken deploy');\n${files['src/ui.js']}` });
+      await go();
+      await until('the update offered', `[...(window.smokeToasts || []), document.getElementById('toast').textContent].some((t) => t.includes('A new version of meditor is ready'))`, 20000);
+      await evaluate(`document.querySelector('#toast button').click()`);
+      await until('the broken deploy, failing to start', `!document.getElementById('errNotice').hidden && document.getElementById('errText').textContent.includes('a broken deploy')`, 15000);
+      await sleep(500);
+      assert(await evaluate(`document.getElementById('errUpdate').hidden`), 'a newer version offered, with none deployed');
+      // the fix deployed: the broken page, started again, offers it, and it takes over at once
+      deploy('smoke-fixed', { mark: 'fixed' });
+      await go();
+      await until('the broken deploy again', `!document.getElementById('errNotice').hidden`);
+      await until('the newer version offered', `!document.getElementById('errUpdate').hidden`, 20000);
+      await evaluate(`document.getElementById('errUpdate').click()`);
+      await until('the fixed deploy, started', `document.querySelector('meta[name="smoke-deploy"]')?.content === 'fixed' && !!document.querySelector('#preview [data-line], #preview .jb-frame')`, 15000);
+      assert(await evaluate(`document.getElementById('errNotice').hidden`), 'the fixed deploy failed too');
+      expectProblems(/a broken deploy/);
+      // back from the back/forward cache with its deploy's cache gone: it reloads, rather than mix
+      await evaluate(`(async () => {
+        for (const k of await caches.keys()) if (k === 'meditor-v5-smoke-fixed') await caches.delete(k);
+        window.smokeStale = true;
+        dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+      })()`);
+      await until('the page reloaded', `!window.smokeStale && document.readyState === 'complete'`, 10000);
+    } finally {
+      for (const [f, text] of Object.entries(files)) writeFileSync(join(dir, f), text);
     }
   }, ['service worker']);
 }

@@ -211,7 +211,9 @@ test('the page records errors from the start: errors.js is loaded before main.js
   assert.deepEqual(scripts, ['src/ui/errors.js', 'src/main.js']);
   // it imports nothing of the page that could fail with it (only pure modules)
   const errors = readFileSync(new URL('../src/ui/errors.js', import.meta.url), 'utf8');
-  for (const [, from] of errors.matchAll(/^import .* from '([^']+)';$/gm)) assert.match(from, /^\.\.\/[a-z]+\.js$/, from);
+  // (and deploy.js, which imports nothing: the way out of a deploy that fails to start)
+  for (const [, from] of errors.matchAll(/^import .* from '([^']+)';$/gm)) assert.match(from, /^(?:\.\.\/[a-z]+|\.\/deploy)\.js$/, from);
+  assert.doesNotMatch(readFileSync(new URL('../src/ui/deploy.js', import.meta.url), 'utf8'), /^import /m);
   // the keys K in context.js gives a sign-in on its way and an old token
   const ctx = readFileSync(new URL('../src/ui/context.js', import.meta.url), 'utf8');
   for (const k of ['pending', 'oldToken']) {

@@ -17,13 +17,17 @@
 // served from the newest worker's cache, and everything it (or its render worker) asks for
 // later, modules loaded on first use too, from the cache its page came from. That cache is
 // marked with the page's client id (MARK), so that it is found again after the worker was
-// stopped, and kept while any page of its deploy is open, a new deploy installed or not.
+// stopped, and kept while any page of its deploy is open, a new deploy installed or not. A page
+// in the back/forward cache is not among the open ones: brought back, it says which deploy it
+// is (HELLO), and is marked again, or told that its deploy is gone (GONE), and reloads.
 //
 // A new deploy installs in the background (the browser checks this file at each start, and
 // the page every hour and when it is shown again: src/ui/install.js), then waits: the page
 // says "a new version is ready", and a click on reload lets it take over (SKIP) and reloads.
 // The pages open meanwhile keep their deploy until they are reloaded; closing every window of
-// the app lets the new one take over too. A worker of the network-first kind (v4 and before)
+// the app lets the new one take over too. A page that failed to start does not wait: it lets a
+// newer deploy take over at once, and its error notice offers to reload (src/ui/deploy.js, in
+// the module graph of errors.js, apart from the page that broke). A worker of the network-first kind (v4 and before)
 // is replaced at once, as it replaced itself: the page it served came from the network, so it
 // is the new deploy's already.
 //
@@ -44,6 +48,8 @@ const MARK = '__meditor-client__/';
 /** Messages from the page. */
 const SKIP = 'meditor:skip-waiting';
 const CACHE_FONTS = 'meditor:cache-fonts';
+const HELLO = 'meditor:hello'; // {type, commit}: a page back from the back/forward cache (src/ui/deploy.js)
+const GONE = 'meditor:deploy-gone'; // the answer, if its deploy's cache is no longer kept
 
 const SHELL = [
   './',
@@ -58,6 +64,7 @@ const SHELL = [
   'src/ui/brokenlinks.js',
   'src/ui/commit.js',
   'src/ui/context.js',
+  'src/ui/deploy.js',
   'src/ui/document.js',
   'src/ui/download.js',
   'src/ui/draftexport.js',
@@ -188,7 +195,24 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('message', (e) => {
   if (e.data === SKIP) self.skipWaiting();
   else if (e.data === CACHE_FONTS) e.waitUntil(cacheFonts());
+  else if (e.data?.type === HELLO && e.source) e.waitUntil(hello(e.source, String(e.data.commit ?? '')));
 });
+
+/**
+ * A page back from the back/forward cache, of deploy `commit`: while it was there, it was not
+ * among the clients, so its mark may have been dropped, and its deploy's cache with it. Marked
+ * again if that cache is still kept; else told so, to reload (not to mix deploys).
+ */
+async function hello(client, commit) {
+  served.delete(client.id);
+  let name = await markedCache(client.id);
+  if (!name) {
+    const k = `meditor-v5-${commit}`;
+    if ((await caches.keys()).includes(k)) name = k;
+  }
+  if (name) await mark(client.id, name);
+  else client.postMessage(GONE);
+}
 
 /** Every font, into their cache (those it lacks). */
 async function cacheFonts() {
@@ -207,16 +231,17 @@ const served = new Map(); // client id -> the name of the cache it is served fro
 async function cacheOf(id) {
   if (!id) return CACHE;
   if (served.has(id)) return served.get(id);
-  let name = CACHE;
-  for (const k of await caches.keys()) {
-    if (!DEPLOY.test(k)) continue;
-    if (await (await caches.open(k)).match(markUrl(id))) {
-      name = k;
-      break;
-    }
-  }
+  const name = (await markedCache(id)) ?? CACHE;
   served.set(id, name);
   return name;
+}
+
+/** The cache marked as client `id`'s, or null. */
+async function markedCache(id) {
+  for (const k of await caches.keys()) {
+    if (DEPLOY.test(k) && await (await caches.open(k)).match(markUrl(id))) return k;
+  }
+  return null;
 }
 
 /** Client `id` (a page, a worker it started) is served from cache `name`, from now on. */
