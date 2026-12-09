@@ -2443,6 +2443,69 @@ async function main() {
     assert(!wide.more && wide.buttons === 3, `on a desktop, the source's header: ${JSON.stringify(wide)}`);
   });
 
+  await check('phone width (390 px, touch): the formatting strip shows which way it scrolls; with the keyboard up, it rests on it', async () => {
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    try {
+      await navigate(`${origin}/`);
+      await waitFor('390 px, a Markdown document', `innerWidth === 390 && matchMedia('(max-width: 640px)').matches && !!document.getElementById('src').offsetParent && !!document.querySelector('.fmtbar').offsetParent`);
+      const bar = () => evaluate(`(() => {
+        const b = document.querySelector('.fmtbar');
+        const r = b.getBoundingClientRect();
+        const arrow = (p) => getComputedStyle(b, p).content;
+        return { left: b.classList.contains('more-left'), right: b.classList.contains('more-right'), before: arrow('::before'), after: arrow('::after'),
+          scroll: b.scrollLeft, max: b.scrollWidth - b.clientWidth, top: r.top, bottom: r.bottom, width: r.width, pos: getComputedStyle(b).position,
+          pad: parseFloat(getComputedStyle(document.querySelector('.app')).paddingBottom), focus: document.activeElement.id, dock: document.body.classList.contains('fmtdock') };
+      })()`);
+      // at the start: more to the right, a chevron there; scrolled: both; at the end: the left
+      let b = await waitFor('the strip’s right edge', `document.querySelector('.fmtbar').classList.contains('more-right') && document.querySelector('.fmtbar')`).then(bar);
+      assert(!b.left && b.right && b.after.includes('›') && b.before === 'none' && b.max > 100, `at the start: ${JSON.stringify(b)}`);
+      await evaluate(`document.querySelector('.fmtbar').scrollLeft = 100`);
+      await waitFor('both edges', `document.querySelector('.fmtbar').classList.contains('more-left') && document.querySelector('.fmtbar').classList.contains('more-right')`);
+      await evaluate(`document.querySelector('.fmtbar').scrollLeft = 1e6`);
+      await waitFor('the left edge alone', `document.querySelector('.fmtbar').classList.contains('more-left') && !document.querySelector('.fmtbar').classList.contains('more-right')`);
+      b = await bar();
+      assert(b.before.includes('‹') && b.after === 'none', `at the end: ${JSON.stringify(b)}`);
+      await evaluate(`document.querySelector('.fmtbar').scrollLeft = 0`);
+      await waitFor('back at the start', `!document.querySelector('.fmtbar').classList.contains('more-left')`);
+      const shot = async (name) => { if (OUT) { mkdirSync(OUT, { recursive: true }); writeFileSync(join(OUT, name), Buffer.from((await cdp.send('Page.captureScreenshot', { format: 'png' })).data, 'base64')); } };
+      await shot('fmtbar-390.png');
+
+      // the keyboard up over the lower 344 px, as in Safari (which does not shrink the page): the
+      // visual viewport faked, as view.js would see it, and body.keyboard as it sets it
+      await evaluate(`(() => {
+        Object.defineProperty(window, 'visualViewport', { configurable: true, value: { offsetTop: 0, height: 500, scale: 1, addEventListener() {} } });
+        document.getElementById('src').focus();
+        document.body.classList.add('keyboard');
+      })()`);
+      await waitFor('the strip docked', `document.body.classList.contains('fmtdock')`);
+      await evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+      b = await bar();
+      assert(b.pos === 'fixed' && Math.abs(b.bottom - 500) <= 1 && b.width === 390 && b.right, `docked on the keyboard: ${JSON.stringify(b)}`);
+      assert(b.pad >= b.bottom - b.top, `the page leaves it no room: ${b.pad} px below the panels for a strip ${b.bottom - b.top} px high`);
+      await shot('fmtbar-390-docked.png');
+      // a tap on its chevron scrolls it, the focus stays in the text (the keyboard stays up)
+      const at = { x: 390 - 10, y: (b.top + b.bottom) / 2 };
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await waitFor('the strip scrolled by its chevron', `document.querySelector('.fmtbar').scrollLeft > 100`);
+      assert((await bar()).focus === 'src', 'the chevron took the focus from the text');
+      // the keyboard down: back in the toolbar
+      await evaluate(`document.body.classList.remove('keyboard')`);
+      await waitFor('the strip back in the toolbar', `!document.body.classList.contains('fmtdock') && getComputedStyle(document.querySelector('.fmtbar')).position === 'static'`);
+      b = await bar();
+      assert(b.top < 200 && b.pad < 20, `undocked: ${JSON.stringify(b)}`);
+    } finally {
+      await cdp.send('Emulation.clearDeviceMetricsOverride');
+      await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+      await navigate(`${origin}/`).catch(() => {}); // (the real visualViewport again)
+    }
+    // on a desktop: no strip, no edges, nothing docked
+    await waitFor('desktop width', `!matchMedia('(max-width: 900px)').matches`);
+    const d = await evaluate(`(() => { const b = document.querySelector('.fmtbar'); return { cls: b.className, display: getComputedStyle(b).display }; })()`);
+    assert(d.cls === 'fmtbar' && d.display === 'contents', `on a desktop: ${JSON.stringify(d)}`);
+  });
+
   // 2 ---------------------------------------------------------------- (last: it takes the page over)
   await check('service worker: registers, installs, and every SHELL file is served', async () => {
     const swSrc = readFileSync(join(dir, 'sw.js'), 'utf8');
