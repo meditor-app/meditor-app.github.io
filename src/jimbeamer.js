@@ -66,7 +66,7 @@
 // in it, for scroll sync and task boxes. Document HTML goes through markdown.js (sanitizeHtml);
 // everything else here is built from escaped text. Each scan is (near) linear.
 
-import { renderMarkdown, escapeHtml, safeUrl, ID_PREFIX } from './markdown.js';
+import { renderMarkdown, escapeHtml, safeUrl, ID_PREFIX, LogMap, noFunctions, shiftLines } from './markdown.js';
 import { texToMathML } from './texmath.js';
 import { expandMacros, hasMacros, definitionEnd, macroEnd, ERR_OPEN, ERR_CLOSE } from './texmacros.js';
 
@@ -868,9 +868,12 @@ function bodyTree(lines) {
  * @param {{resolveLink?: (url: string) => string,
  *          resolveImage?: (url: string) => {src: string, path?: string},
  *          slideLevel?: number}} [opts]
+ * @param {import('./markdown.js').BlockCache} [cache] the frames rendered last time, taken
+ *   from it where they are the same (see "rendering again, in part", below; not for a
+ *   document, nor with functions in `opts`)
  * @returns {string}
  */
-export function renderDeck(source, opts = {}) {
+export function renderDeck(source, opts = {}, cache = null) {
   let lines = String(source).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/[\uE000-\uE005\u0000]/g, '').split('\n');
   const fm = frontMatter(lines);
   const meta = fm ? fm.meta : {};
@@ -890,6 +893,7 @@ export function renderDeck(source, opts = {}) {
   });
   const slides = splitDeck(lines, start, slideLevel, scan.skip);
   lines = null;
+  if (cache) cacheFrames(ctx, cache, [opts, slideLevel, meta, scan.preamble, [...scan.notes]]);
 
   const parts = [];
   let num = 0;
@@ -986,6 +990,7 @@ export function renderDeck(source, opts = {}) {
   // (which MathML would turn into a maths italic) marked so that app.css can; upright to
   // MathML (Safari maps a bare one to the maths italic character, which the text's font has
   // not, whatever the CSS says), slanted by app.css
+  if (ctx.frames) ctx.frames.cache.end();
   const html = parts.join('\n').replace(/<mi>([A-Za-z])<\/mi>/g, '<mi class="jb-v" mathvariant="normal">$1</mi>').replaceAll(TOTAL, num);
   return `<div class="${cls}"${langAttr(meta)} data-jb-ratio="${(w / h).toFixed(4)}">\n${html}\n</div>`;
 }
@@ -1090,19 +1095,115 @@ function renderFrame(s, ctx, next, footline, headline = () => '') {
   const count = ctx.noteCount;
   // a frame is a group: what it defines is its own (and in one that is not fragile, its body
   // was beamer's argument before LaTeX read it: a definition's # is to be written ##)
-  const [title, body] = scoped(ctx, () => {
-    ctx.fragile = opts.has('fragile');
-    try {
-      return [s.title != null && s.title !== '' ? `<div class="jb-frametitle">${titleMd(s.title, ctx)}</div>` : '',
-        renderFlow(bodyTree(s.lines).children, ctx)];
-    } finally {
-      ctx.fragile = true;
-    }
+  const [title, body, notes] = cachedFrame(s, ctx, () => {
+    const [t, b] = scoped(ctx, () => {
+      ctx.fragile = opts.has('fragile');
+      try {
+        return [s.title != null && s.title !== '' ? `<div class="jb-frametitle">${titleMd(s.title, ctx)}</div>` : '',
+          renderFlow(bodyTree(s.lines).children, ctx)];
+      } finally {
+        ctx.fragile = true;
+      }
+    });
+    return [t, b, footnotes(ctx, 'div')];
   });
-  const notes = footnotes(ctx, 'div');
   if (!keep) ctx.noteCount = count;
   return `<section class="jb-frame${plain ? ' jb-plain' : ''}${align}${keep ? '' : ' jb-excluded'}" data-line="${s.n}"${id}>`
     + `${tag}${plain ? '' : headline()}${title}<div class="jb-framebody">${body}</div>${notes}${plain || !keep ? '' : footline(k)}</section>`;
+}
+
+// ---------------------------------------------------------------- rendering again, in part
+//
+// A frame's title, body and footnotes are most of a deck's rendering, and typing changes one
+// frame at a time (#132). So, given a BlockCache, a frame rendered last time is taken from it.
+// What a frame's HTML depends on: its lines; the deck's metadata, preamble and footnote
+// definitions (the same for every frame: the cache starts afresh when they change); and what
+// the frames before it left in the context, which is of two kinds: the counters and such
+// (smallState: footnote numbers, theorem and equation numbers, …, taken whole) and the macros
+// (\newcommand: \gdef in a frame, a definition in a title), which may be many, and are named
+// by what was defined since (as markdown.js names the state between sections). A hit puts the
+// context as the frame left it last time, and defines what it defined.
+
+/** The context's parts that are the deck's, or kept apart (`macros`, `macroGlobals`): not in smallState. */
+const NOT_SMALL = new Set(['tokens', 'opts', 'meta', 'notes', 'highlights', 'words', 'frames', 'macros', 'macroGlobals']);
+const MAP = '\u0000map';
+const TOKENS = '\u0000tokens';
+
+/**
+ * The rest of the context, as JSON (Maps as `{"\0map": entries}`); throws for a function. Of
+ * the tokens, how many there are: a heading's id is made of its text with their placeholders
+ * in it (their numbers), and so depends on it.
+ */
+function smallState(ctx) {
+  const o = { [TOKENS]: ctx.tokens.length };
+  for (const k of Object.keys(ctx).sort()) if (!NOT_SMALL.has(k)) o[k] = ctx[k];
+  return JSON.stringify(o, (k, v) => {
+    if (typeof v === 'function' || v instanceof Set) throw new TypeError(`cannot keep ${k}`);
+    return v instanceof Map ? { [MAP]: [...v] } : v;
+  });
+}
+
+const fromSmall = (json) => JSON.parse(json, (k, v) => (v && typeof v === 'object' && MAP in v ? new Map(v[MAP]) : v));
+
+/** Frames are taken from `cache` for the deck that `shared` (its metadata …) describes, if it can be told. */
+function cacheFrames(ctx, cache, shared) {
+  let doc;
+  try {
+    doc = JSON.stringify(shared, noFunctions);
+  } catch {
+    return;
+  }
+  cache.begin(doc);
+  ctx.macros = new LogMap(ctx.macros);
+  ctx.macroGlobals = new LogMap(ctx.macroGlobals);
+  ctx.macros.log = [];
+  ctx.macroGlobals.log = [];
+  ctx.frames = { cache, state: cache.id(0, '') };
+}
+
+/** `render()` ([title, body, notes] of frame `s`), or what it gave last time in the same state. */
+function cachedFrame(s, ctx, render) {
+  const fc = ctx.frames;
+  const { macros, macroGlobals } = ctx;
+  if (!fc || !(macros instanceof LogMap) || !(macroGlobals instanceof LogMap) || macros.bad || macroGlobals.bad) return render();
+  let key;
+  try {
+    // the state: the one before the last frame, what that frame and what came after it
+    // defined, and the rest of the context as it is now
+    const change = `${smallState(ctx)}\n${JSON.stringify([macros.log, macroGlobals.log], noFunctions)}`;
+    fc.state = fc.cache.id(fc.state, change);
+    macros.log = [];
+    macroGlobals.log = [];
+    key = `${fc.state}\n${JSON.stringify([s.title, s.options, s.label, s.meta, s.lines.map((l) => [l.t, l.n - s.n])], noFunctions)}`;
+  } catch {
+    ctx.frames = null; // (from here on, everything is rendered)
+    return render();
+  }
+  const e = fc.cache.get(key);
+  if (e) {
+    const { [TOKENS]: tokens, ...after } = fromSmall(e.after);
+    Object.assign(ctx, after);
+    // (the frame's tokens are its own: only how many there were counts after it)
+    while (ctx.tokens.length < tokens) ctx.tokens.push({ html: '', plain: '' });
+    for (const [k, v] of e.macros) macros.set(k, v);
+    for (const [k, v] of e.globals) macroGlobals.set(k, v);
+    // (kept as last rendered, at line e.at: moved only if the frame moved)
+    if (e.at !== s.n) {
+      e.out = e.out.map((h) => shiftLines(h, s.n - e.at));
+      e.at = s.n;
+    }
+    return e.out;
+  }
+  const out = render();
+  try {
+    if (ctx.macros !== macros || ctx.macroGlobals !== macroGlobals) throw new Error('replaced');
+    fc.cache.set(key, {
+      out, at: s.n, after: smallState(ctx), macros: [...macros.log], globals: [...macroGlobals.log],
+    });
+  } catch {
+    ctx.frames = null;
+  }
+  return out;
 }
 
 /**
@@ -1632,7 +1733,9 @@ function inlineMd(text, ctx) {
   if (/^\d{1,9}[.)](?:\s|$)/.test(t)) t = t.replace(/^(\d+)/, '$1\\');
   else if (/^(?:#{1,6}(?:\s|$)|[-*+>](?:\s|$)|`{3,}|~{3,}|=+$|-+$|<)/.test(t)) t = `\\${t}`;
   const html = fill(renderMarkdown(inlinePre(t, ctx), { ...ctx.opts, frontMatter: false }), ctx).trim();
-  return html.replace(/^<p[^>]*>/, '').replace(/<\/p>$/, '');
+  // (no data-line: the text's lines are not the deck's; a lone image, a figure, kept its
+  // line 0, which said the title was the deck's first line, and moved with the frame (#132))
+  return html.replace(/^<p[^>]*>/, '').replace(/<\/p>$/, '').replace(/ data-line="\d+"/g, '');
 }
 
 /** A metadata value that becomes prose: LaTeX when it holds a backslash, Markdown otherwise. */

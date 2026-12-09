@@ -405,6 +405,7 @@ class Renderer {
     this.depth = 0; // of nested blocks() calls
     this.inlineDepth = 0; // of nested inline() calls (link text)
     this.macros = new Map(); // the maths' \newcommand and kin, in reading order
+    this.footLog = null; // the footnotes referenced, while it is an array (refFootnote)
   }
 
   // Pull link reference and footnote definitions out of the document (outside code). A
@@ -467,27 +468,41 @@ class Renderer {
    * @param {boolean} tight whether paragraphs lose their <p> (tight list items)
    */
   blocks(lines, base, top, tight = false) {
+    return this.blockList(lines, base, top, tight).join('\n');
+  }
+
+  /**
+   * As blocks(), each block's HTML on its own. With `stop`, only the blocks before the first
+   * section mark (isMark) after the first line where a block starts, which is then
+   * `this.stopped` (else -1).
+   */
+  blockList(lines, base, top, tight = false, stop = false) {
     // Nested deeper than browsers (or GitHub) would show: the rest is plain text, which
     // also keeps the recursion off the stack limit.
     if (this.depth >= MAX_DEPTH) {
       const text = lines.map((l) => l.trim()).filter(Boolean).join('\n');
-      return text ? `<p>${escapeHtml(text)}</p>` : '';
+      return [text ? `<p>${escapeHtml(text)}</p>` : ''];
     }
     this.depth++;
     try {
-      return this.blocksAt(lines, base, top, tight);
+      return this.blocksAt(lines, base, top, tight, stop);
     } finally {
       this.depth--;
     }
   }
 
-  blocksAt(lines, base, top, tight) {
+  blocksAt(lines, base, top, tight, stop = false) {
     const out = [];
     const ln = (i) => (base < 0 ? -1 : base + i);
     let i = 0;
+    if (stop) this.stopped = -1;
     while (i < lines.length) {
       const line = lines[i];
       if (RE.blank.test(line)) { i++; continue; }
+      if (stop && i > 0 && isMark(lines, i)) {
+        this.stopped = i;
+        return out;
+      }
       const at = this.attrLine(ln(i), top);
       let m;
 
@@ -637,7 +652,117 @@ class Renderer {
       else if (tight) out.push(this.inline(text));
       else out.push(`<p${at}>${this.inline(text)}</p>`);
     }
+    return out;
+  }
+
+  /**
+   * The top-level blocks of `lines` (the whole document), as blocks(lines, 0, true), but the
+   * sections the cache has from an earlier render of the same document taken from it rather
+   * than rendered again (#132; see "rendering again, in part", below). Null if what a section
+   * changed cannot be told (nothing does that now): this renderer is then of no more use.
+   */
+  cachedBlocks(lines, cache, doc) {
+    if (doc === null) return this.blocks(lines, 0, true);
+    // where a section may start (it does if a block starts there, which only the rendering
+    // can tell)
+    const marks = [];
+    for (let i = 1; i < lines.length; i++) if (isMark(lines, i)) marks.push(i);
+    // what a section changes for those after it, logged as it is rendered
+    const slugs = this.slugs = new LogMap(this.slugs);
+    const macros = this.macros = new LogMap(this.macros);
+    cache.begin(doc);
+    let state = cache.id(0, '');
+    const out = [];
+    let m = 0; // marks[m]: the first mark after the section's start
+    for (let a = 0; a < lines.length;) {
+      while (m < marks.length && marks[m] <= a) m++;
+      // the key: the state, and the section's lines up to the first mark (with it), or to the end
+      const to = m < marks.length ? marks[m] + 1 : lines.length;
+      const key = `${state}\n${to === lines.length ? 'E' : 'M'}\n${lines.slice(a, to).join('\n')}`;
+      let e = cache.get(key);
+      // (and those after it to where it ended, if it went on over marks)
+      if (e && !(e.rest.every((l, k) => lines[to + k] === l) && (e.eof ? to + e.rest.length === lines.length : to + e.rest.length <= lines.length))) e = null;
+      if (e) {
+        // its HTML, its lines moved; and what it did, done again
+        // (kept as last rendered, at line e.at: moved only if it moved)
+        if (e.at !== a) {
+          e.html = e.html.map((h) => shiftLines(h, a - e.at));
+          e.at = a;
+        }
+        out.push(...e.html);
+        for (const [name, n] of e.slugs) slugs.set(name, n);
+        for (const [name, d] of e.macros) macros.set(name, d);
+        for (const f of e.foot) this.refFootnote(f);
+      } else {
+        e = this.section(lines, a, marks, m);
+        if (!e) return null;
+        out.push(...e.html);
+        e.rest = lines.slice(to, a + e.len + (e.eof ? 0 : 1));
+        cache.set(key, e);
+      }
+      // the state after it: the one before, changed as it changes it
+      state = cache.id(state, e.delta);
+      a += e.len;
+    }
+    cache.end();
     return out.join('\n');
+  }
+
+  /**
+   * Renders the section of `lines` that starts at line `a` (where a block starts, at the top
+   * level), to the first mark where a block starts: {html (its blocks', at line `at`), len
+   * (its lines), eof (it goes to the end), and what it changed (delta, and slugs, macros and
+   * foot to do it again)}; or null if that cannot be told (nothing does that now). It is
+   * given the lines up to a mark (with it), and stops there if a block starts there; if not
+   * (a fence over a `# comment`), what it did is undone, and it is given more.
+   */
+  section(lines, a, marks, m) {
+    const { slugs, macros } = this;
+    for (let n = 1; ; n *= 4) {
+      const last = m + n - 1 < marks.length ? marks[m + n - 1] : lines.length;
+      slugs.log = [];
+      macros.log = [];
+      this.footLog = [];
+      const foot = this.footOrder.length;
+      const html = this.blockList(lines.slice(a, last + 1), a, true, false, true);
+      const stopped = this.stopped;
+      const done = { slugs: slugs.log, macros: macros.log, foot: this.footLog };
+      slugs.log = null;
+      macros.log = null;
+      this.footLog = null;
+      if (slugs.bad || macros.bad) return null;
+      if (stopped < 0 && last < lines.length) {
+        // it went on over the last mark: undone, and again with more lines
+        undo(slugs, done.slugs);
+        undo(macros, done.macros);
+        for (let k = done.foot.length - 1; k >= 0; k--) {
+          const [key, n, refs] = done.foot[k];
+          const fn = this.footnotes.get(key);
+          if (n === undefined) delete fn.n; else fn.n = n;
+          if (refs === undefined) delete fn.refs; else fn.refs = refs;
+        }
+        this.footOrder.length = foot;
+        continue;
+      }
+      const e = {
+        html, at: a, len: stopped < 0 ? lines.length - a : stopped, eof: stopped < 0,
+        slugs: done.slugs.map(([k, v]) => [k, v]), macros: done.macros.map(([k, v]) => [k, v]), foot: done.foot.map(([k]) => k),
+      };
+      try {
+        e.delta = JSON.stringify([e.slugs, e.macros, e.foot], noFunctions);
+      } catch {
+        return null;
+      }
+      return e;
+    }
+  }
+
+  /** Footnote `key` is referenced: numbered if it is the first time, and counted. */
+  refFootnote(key) {
+    const fn = this.footnotes.get(key);
+    this.footLog?.push([key, fn.n, fn.refs]);
+    if (!fn.n) { fn.n = this.footOrder.length + 1; this.footOrder.push(key); }
+    fn.refs = (fn.refs ?? 0) + 1;
   }
 
   heading(level, text, at) {
@@ -965,8 +1090,7 @@ class Renderer {
       const key = normLabel(label.slice(1));
       const fn = this.footnotes.get(key);
       if (fn) {
-        if (!fn.n) { fn.n = this.footOrder.length + 1; this.footOrder.push(key); }
-        fn.refs = (fn.refs ?? 0) + 1;
+        this.refFootnote(key);
         const id = `fnref-${fn.n}${fn.refs > 1 ? '-' + fn.refs : ''}`;
         return { html: `<sup><a href="#fn-${fn.n}" id="${ID_PREFIX}${id}" class="footnote-ref">${fn.n}</a></sup>`, end: close + 1 };
       }
@@ -1354,7 +1478,137 @@ function emphasis(nodes) {
  *   a leading `---` block as Markdown (a thematic break), not as front matter.
  * @returns {string} HTML
  */
+// ---------------------------------------------------------------- rendering again, in part
+//
+// Typing in a long document renders it again and again, each time to change a block or two
+// (#132). So, given a BlockCache, renderMarkdown renders the document a section at a time,
+// and takes the sections it rendered last time from the cache instead.
+//
+// A section starts where a block starts, at a mark: a `#` heading at the margin after a
+// blank line. Whether a block starts there only the rendering can tell (the heading may be
+// in a fence, or in an HTML block that runs on to its end marker): so a section is rendered
+// from the lines up to the next mark, and stops there if a block starts there (Renderer
+// `stop`); if not, it is rendered again with more lines. As the top level's loop keeps
+// nothing from one block to the next, a section rendered from where a block starts is what
+// the whole document's rendering makes of those lines. And it read no line after the mark:
+// a blank line and then a heading at the margin end every block before them (most at the
+// blank line; a list or indented code looks at the heading, and ends), but a fence or HTML
+// block that goes on over them, and then the section does not stop there.
+//
+// What else a section's HTML depends on is what the sections before it left: the headings'
+// ids taken (a second "Usage" is "usage-1"), the footnotes referenced so far (their numbers,
+// and how often each was: the references' ids), the maths' macros. The link reference and
+// footnote definitions, gathered from the whole document first, are the same for every
+// section (the cache starts afresh when they change). So the cache is keyed by a section's
+// lines (to the line where it stopped) and an exact name for the state before it: a number
+// that stands for the state before the section before it and everything that section
+// changed (BlockCache.id). An edit that changes none of that (most typing) leaves the state,
+// and so the cache, good for every section after it; one that does (a heading's text, a new
+// footnote reference) only for those before it.
+
+/** Whether line `i` of `lines` is a section mark: a `#` heading at the margin after a blank line. */
+const isMark = (lines, i) => /^#{1,6}(?:[ \t]|$)/.test(lines[i]) && RE.blank.test(lines[i - 1]);
+
+/**
+ * A Map that logs what is set in it (while `log` is an array: [key, value, had it, the value
+ * before]), and notes a deletion (`bad`).
+ */
+export class LogMap extends Map {
+  set(k, v) {
+    if (this.log) this.log.push([k, v, this.has(k), this.get(k)]);
+    return super.set(k, v);
+  }
+
+  delete(k) {
+    this.bad = true;
+    return super.delete(k);
+  }
+
+  clear() {
+    this.bad = true;
+    super.clear();
+  }
+}
+
+/** What `log` (LogMap's) set in `map`, undone. */
+function undo(map, log) {
+  for (let k = log.length - 1; k >= 0; k--) {
+    const [key, , had, before] = log[k];
+    if (had) Map.prototype.set.call(map, key, before);
+    else Map.prototype.delete.call(map, key);
+  }
+}
+
+/** JSON.stringify's replacer that refuses functions (JSON would leave them out, and a difference with them). */
+export function noFunctions(k, v) {
+  if (typeof v === 'function') throw new TypeError('a function');
+  return v;
+}
+
+/** `html` with every data-line moved by `d` lines. */
+export function shiftLines(html, d) {
+  return d ? html.replace(/ data-line="(-?\d+)"/g, (_, n) => ` data-line="${+n + d}"`) : html;
+}
+
+/**
+ * The parts of a document (sections, a deck's frames) rendered last time, for the next render
+ * of the same document (#132): kept by their key, with exact names for the states between
+ * them (id). Pure; the caller keeps one per document, and passes it to the renderer.
+ */
+export class BlockCache {
+  constructor() {
+    this.doc = null; // what holds for the whole document (definitions, options)
+    this.parts = new Map(); // key -> what was rendered, in the last render
+    this.ids = new Map(); // `${id}\n${change}` -> id, in the last render
+    this.seq = 0; // the last id given (never given again)
+    this.nextParts = new Map();
+    this.nextIds = new Map();
+  }
+
+  /** A render starts, of a document for which `doc` holds: what was kept for another is let go. */
+  begin(doc) {
+    if (doc !== this.doc) {
+      this.doc = doc;
+      this.parts = new Map();
+      this.ids = new Map();
+    }
+    this.nextParts = new Map();
+    this.nextIds = new Map();
+  }
+
+  /** The name of the state that `change` (a string) makes of the state named `id`: the same pair, the same name. */
+  id(id, change) {
+    const k = `${id}\n${change}`;
+    let v = this.nextIds.get(k) ?? this.ids.get(k);
+    if (v === undefined) v = ++this.seq;
+    this.nextIds.set(k, v);
+    return v;
+  }
+
+  get(key) {
+    const e = this.nextParts.get(key) ?? this.parts.get(key);
+    if (e) this.nextParts.set(key, e);
+    return e;
+  }
+
+  set(key, e) { this.nextParts.set(key, e); }
+
+  /** The render is done: what it used is what is kept (the rest is let go). */
+  end() {
+    this.parts = this.nextParts;
+    this.ids = this.nextIds;
+    this.nextParts = new Map();
+    this.nextIds = new Map();
+  }
+}
+
+/**
+ * The document's HTML. With `opts.cache` (a BlockCache), the sections rendered last time are
+ * taken from it (see above).
+ */
 export function renderMarkdown(source, opts = {}) {
+  const { cache = null, ...rest } = opts;
+  if (cache) opts = rest;
   const r = new Renderer(opts);
   let lines = String(source).replace(/\r\n?/g, '\n').replace(/\u0000/g, '�').split('\n').map(expandTabs);
   // YAML front matter (Jekyll, static site generators) is shown as a table-ish block.
@@ -1369,6 +1623,16 @@ export function renderMarkdown(source, opts = {}) {
     }
   }
   lines = r.collectDefs(lines);
-  const body = r.blocks(lines, 0, true);
+  const body = cache ? r.cachedBlocks(lines, cache, docKey(r, opts)) : r.blocks(lines, 0, true);
+  if (body === null) return renderMarkdown(source, opts); // (afresh, whole)
   return front + body + r.footnoteSection();
+}
+
+/** What the sections of a document share (BlockCache's `doc`), or null if it cannot be told. */
+function docKey(r, opts) {
+  try {
+    return JSON.stringify([opts, [...r.refs], [...r.footnotes].map(([k, f]) => [k, f.label, f.lines])], noFunctions);
+  } catch {
+    return null;
+  }
 }

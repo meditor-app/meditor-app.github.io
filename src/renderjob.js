@@ -11,8 +11,12 @@
 // for raw HTML and GitHub's renderer anyway (fixRelative in src/ui/preview.js). Raw HTML in
 // the document is sanitised by the renderers themselves (markdown.js, sanitizeHtml), wherever
 // they run.
+//
+// Where it runs, it keeps what it rendered of the last few documents: the next job of one
+// renders only the sections (a deck: the frames) that an edit changed, and takes the others
+// from there (#132). The HTML is the same as rendering it all.
 
-import { renderMarkdown } from './markdown.js';
+import { renderMarkdown, BlockCache } from './markdown.js';
 
 // jimbeamer.js is big (a third of the page's code) and only decks need it, so it is not
 // imported here: the page loads it when a deck is first rendered (loadJimbeamer), the render
@@ -38,14 +42,37 @@ export function useJimbeamer(m) {
   jimbeamer = m;
 }
 
+// What was rendered of the last few documents (`doc`: which document, by which renderer),
+// for the renderers to take the parts an edit did not change from (#132: a deck's frames, a
+// long document's sections; see BlockCache in markdown.js). The newest last.
+const KEEP_DOCS = 3;
+const caches = new Map();
+
+function cacheOf(doc) {
+  if (doc == null) return null;
+  let c = caches.get(doc);
+  if (c) caches.delete(doc);
+  else c = new BlockCache();
+  caches.set(doc, c);
+  for (const k of caches.keys()) if (caches.size > KEEP_DOCS) caches.delete(k);
+  return c;
+}
+
 /**
- * @param {{kind: 'local'|'jimbeamer', text: string}} job
+ * `doc`, if given, names the document (and renderer): what was rendered of it last time is
+ * kept for the next job of the same `doc`, and taken from where the text has not changed.
+ * The HTML is the same either way.
+ * @param {{kind: 'local'|'jimbeamer', text: string, doc?: string}} job
  * @returns {{html: string, blocks: Blocks|null}}
  */
-export function renderJob({ kind, text }) {
+export function renderJob({ kind, text, doc = null }) {
   if (kind === 'jimbeamer' && !jimbeamer) throw new Error('jimbeamer.js is not loaded (loadJimbeamer)');
-  const html = kind === 'jimbeamer' ? jimbeamer.renderDeck(text) : renderMarkdown(text);
-  return { html, blocks: splitBlocks(html) };
+  const cache = cacheOf(doc);
+  const html = kind === 'jimbeamer' ? jimbeamer.renderDeck(text, {}, cache) : renderMarkdown(text, cache ? { cache } : {});
+  // (cut, as far as it is the same, where the last HTML was cut)
+  const blocks = splitBlocks(html, cache?.blocks);
+  if (cache) cache.blocks = blocks;
+  return { html, blocks };
 }
 
 // ---------------------------------------------------------------- blocks
@@ -72,7 +99,9 @@ const MAX_UNWRAP = 3;
  * implicitly, `<div/>`): the page then replaces everything at once, as it reads it.
  * @returns {Blocks|null}
  */
-export function splitBlocks(html) {
+export function splitBlocks(html, before = null) {
+  const again = before ? splitAgain(html, before) : null;
+  if (again) return again;
   let open = '';
   let close = '';
   let body = html;
@@ -91,15 +120,62 @@ export function splitBlocks(html) {
       }
     }
     const chunks = top.map((el, i) => body.slice(i ? el.start : 0, i + 1 < top.length ? top[i + 1].start : body.length));
-    const bases = [];
-    const keys = chunks.map((c, i) => {
-      const m = c.match(/ data-line="(\d+)"/);
-      const base = m ? +m[1] : 0;
-      bases[i] = base;
-      return c.replace(/ data-line="(\d+)"/g, (_, n) => ` data-line="${n - base}"`);
-    });
-    return { open, close, depth, chunks, keys, bases };
+    return { open, close, depth, chunks, ...keyed(chunks) };
   }
+}
+
+/** The keys and bases of `chunks` (splitBlocks). */
+function keyed(chunks) {
+  const bases = [];
+  const keys = chunks.map((c, i) => {
+    const m = c.match(/ data-line="(\d+)"/);
+    const base = m ? +m[1] : 0;
+    bases[i] = base;
+    return c.replace(/ data-line="(\d+)"/g, (_, n) => ` data-line="${n - base}"`);
+  });
+  return { keys, bases };
+}
+
+/**
+ * splitBlocks(html), from the blocks `before` of the HTML before an edit (#132): the blocks
+ * at its start and end that are the same are taken as they are, and only what is between them
+ * is read. Null where that cannot be told (splitBlocks then reads it all).
+ *
+ * It is what splitBlocks gives: the elements around the blocks are the same (the same text
+ * before and after them, and what is between balanced); a block that is the same, where a
+ * block starts (nothing open), reads the same and ends where a block starts again, whatever
+ * follows it; and what is between is read on its own (nothing open there either), its first
+ * element at its start (else its text before it would be the block before's).
+ * @param {Blocks} before
+ */
+function splitAgain(html, before) {
+  const { open, close, depth, chunks } = before;
+  if (chunks.length < 2 || html.length < open.length + close.length || !html.startsWith(open) || !html.endsWith(close)) return null;
+  const body = html.slice(open.length, html.length - close.length);
+  let pos = 0;
+  let i = 0;
+  while (i < chunks.length && body.startsWith(chunks[i], pos)) pos += chunks[i++].length;
+  let end = body.length;
+  let j = chunks.length;
+  while (j > i && end - chunks[j - 1].length >= pos && body.endsWith(chunks[j - 1], end)) end -= chunks[--j].length;
+  const mid = body.slice(pos, end);
+  let between = [];
+  if (mid) {
+    // (the text after the last block before it would be that block's: there is none)
+    if (j === 0) return null;
+    const top = topLevel(mid);
+    if (!top || !top.length || (i > 0 && top[0].start !== 0)) return null;
+    between = top.map((el, k) => mid.slice(k ? el.start : 0, k + 1 < top.length ? top[k + 1].start : mid.length));
+  }
+  // one block left: splitBlocks would look inside it
+  if (i + between.length + chunks.length - j < 2) return null;
+  const fresh = keyed(between);
+  return {
+    open, close, depth,
+    chunks: [...chunks.slice(0, i), ...between, ...chunks.slice(j)],
+    keys: [...before.keys.slice(0, i), ...fresh.keys, ...before.keys.slice(j)],
+    bases: [...before.bases.slice(0, i), ...fresh.bases, ...before.bases.slice(j)],
+  };
 }
 
 /**
