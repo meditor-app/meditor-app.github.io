@@ -144,7 +144,7 @@ export async function loadLocalTab(d) {
     if (binned === null || !tabs.items.includes(d)) return;
     dropDoc(d, { forget: false });
     if (binned) {
-      toast(`${escapeHtml(name)} is no longer kept in this browser (its tab was closed in another window?). Your unsaved changes to it are in the bin.`, 12000, ['draft history…', () => openHistory()]);
+      toast(`${escapeHtml(name)} is no longer kept in this browser (its tab was closed in another window?). Your unsaved changes to it are in the bin.`, 12000, { action: ['draft history…', () => openHistory()] });
     } else {
       status(`${name} is no longer kept in this browser (its tab was closed in another window?): open it again from this computer.`, 'warn');
     }

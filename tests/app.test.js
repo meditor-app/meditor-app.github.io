@@ -402,6 +402,16 @@ test('the welcome text and the first tooltips say what the page shows, on any sc
   assert.match(read('src/ui/account.js'), /b\.title = 'sign in to GitHub';/);
 });
 
+test('a toast is a status, an alert only for a failure (#130)', () => {
+  assert.match(read('index.html'), /<div id="toast" class="toast" role="status" hidden><\/div>/);
+  const ui = readUi();
+  assert.match(ui, /export function toast\(html, ms = 4000, \{ action = null, error = false \} = \{\}\)/);
+  assert.match(ui, /t\.setAttribute\('role', error \? 'alert' : 'status'\)/);
+  // (an action goes in the options: a third argument that is an array is the old way)
+  assert.doesNotMatch(ui, /\btoast\([^;]*?, \d+, \[/);
+  assert.ok((ui.match(/\{ error: true \}/g) || []).length >= 10);
+});
+
 test('the file list does not claim to be a tree that it is not', () => {
   // role="tree" promises treeitems, groups and arrow keys; the list is plain buttons instead
   const ui = readUi();

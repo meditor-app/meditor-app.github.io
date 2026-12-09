@@ -69,12 +69,12 @@ let importRows = null;
 export async function importDrafts(file) {
   $('signinDlg').close();
   if (file.size > MAX_FILE) {
-    toast(`${escapeHtml(file.name)} is too large to be meditor’s drafts.`, 8000);
+    toast(`${escapeHtml(file.name)} is too large to be meditor’s drafts.`, 8000, { error: true });
     return;
   }
   const r = parseImport(await file.text());
   if (r.error) {
-    toast(`${escapeHtml(file.name)}: ${escapeHtml(r.error)}`, 10000);
+    toast(`${escapeHtml(file.name)}: ${escapeHtml(r.error)}`, 10000, { error: true });
     return;
   }
   saveDraftNow();
@@ -149,5 +149,5 @@ export async function doImport() {
   const binned = plan.bin.length ? ` ${plan.bin.length} of yours went to the bin (draft history…).` : '';
   toast(failed.length
     ? `Imported ${n} of ${plan.put.length} drafts: this browser’s storage is full.${binned}`
-    : `Imported ${n} draft${n === 1 ? '' : 's'}${plan.images.length ? ` and ${plan.images.length} image${plan.images.length === 1 ? '' : 's'}` : ''}.${binned}`, 10000);
+    : `Imported ${n} draft${n === 1 ? '' : 's'}${plan.images.length ? ` and ${plan.images.length} image${plan.images.length === 1 ? '' : 's'}` : ''}.${binned}`, 10000, { error: failed.length > 0 });
 }

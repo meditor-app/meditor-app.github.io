@@ -87,9 +87,14 @@ export const phone = matchMedia('(max-width: 640px)');
 // ---------------------------------------------------------------- small helpers
 
 let toastTimer;
-/** A message for a moment; `action`: [label, fn], a button after it (an undo, say). */
-export function toast(html, ms = 4000, action = null) {
+/**
+ * A message for a moment; `action`: [label, fn], a button after it (an undo, say). A screen
+ * reader says it when it is done with what it is saying (role=status); `error`: something
+ * failed, and it interrupts for it (role=alert).
+ */
+export function toast(html, ms = 4000, { action = null, error = false } = {}) {
   const t = $('toast');
+  t.setAttribute('role', error ? 'alert' : 'status');
   t.innerHTML = html;
   if (action) {
     const b = document.createElement('button');

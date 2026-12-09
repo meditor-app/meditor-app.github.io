@@ -108,7 +108,7 @@ export function draftsToLose() {
 export async function restoreBinned(id) {
   const rec = await idbDo('readonly', (s) => s.get(id), IDB.bin).catch(() => null);
   if (!rec) {
-    toast('That draft is no longer in the bin.');
+    toast('That draft is no longer in the bin.', 4000, { error: true });
     return false;
   }
   const open = docId() === rec.key;
@@ -128,7 +128,7 @@ export async function restoreBinned(id) {
     if (!scratch) loadPending(state.loc, rec.text);
   } else {
     if (!store.set(rec.key, scratch ? { text: rec.text, at: Date.now() } : { text: rec.text, sha: rec.sha, at: Date.now() })) {
-      toast('This browser’s storage is full: the draft could not be restored.', 8000);
+      toast('This browser’s storage is full: the draft could not be restored.', 8000, { error: true });
       await idbDo('readwrite', (s) => s.add(rec), IDB.bin).catch(() => {});
       return false;
     }
@@ -243,7 +243,7 @@ async function renderHistory() {
     const back = tinyButton('restore', async () => {
       if (!(await restoreBinned(e.id))) return;
       if (e.key !== docId() && desc) {
-        toast(`The draft of ${escapeHtml(desc.path)} is back.`, 8000, ['open it', () => go(desc.scratch ? null : desc.loc)]);
+        toast(`The draft of ${escapeHtml(desc.path)} is back.`, 8000, { action: ['open it', () => go(desc.scratch ? null : desc.loc)] });
       }
       renderHistory();
     });

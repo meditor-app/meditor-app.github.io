@@ -78,6 +78,6 @@ async function share(url, title, text = null) {
     else toast(`Link copied, with the text in it: ${linkSize(text.length)}, which some chat apps and mail may cut short. Check that it arrives whole, or send the file instead.`, 9000);
   } catch {
     // no clipboard (not allowed here): the link, to copy by hand
-    toast(`Could not copy the link: <a href="${escapeHtml(url)}" target="_blank" rel="noopener">${escapeHtml(url)}</a>`, 10000);
+    toast(`Could not copy the link: <a href="${escapeHtml(url)}" target="_blank" rel="noopener">${escapeHtml(url)}</a>`, 10000, { error: true });
   }
 }
