@@ -420,3 +420,35 @@ test('macros: linear time, uses and definitions by the thousand', () => {
     }, { n: 2000 });
   }
 });
+
+test('macros: one that failed with these arguments, or with the text after it, still works with others (#108)', () => {
+  const m = macros('\\newcommand{\\wrap}[1]{(#1)}\\def\\loop{\\loop}\\def\\w{\\wrap}\\def\\x{y}\\def\\l{\\x\\l}\\newcommand{\\b}[1]{#1#1}');
+  const ok = (tex, want) => assert.equal(body(tex, { macros: m }), body(want));
+  assert.match(body('\\wrap{\\loop}', { macros: m }), /tex-error[^>]*>\\loop: macros nested/);
+  ok('\\wrap{y}', '(y)');
+  // a macro of no arguments that takes them from the text after it
+  assert.match(body('\\w{\\loop}', { macros: m }), /tex-error/);
+  ok('\\w{y}', '(y)');
+  // the one nested too deep may be an innocent one
+  assert.match(body('\\l', { macros: m }), /tex-error/);
+  ok('\\x', 'y');
+  // too much made from a big argument: a small one is fine
+  assert.match(body(`\\b{${'x '.repeat(12000)}}`, { macros: m }), /tex-error[^>]*>\\b: expands to over/);
+  ok('\\b{y}', 'yy');
+});
+
+test('\\\\ takes its [length] only right after it: a row may start with a bracket; \\\\* is \\\\ (#110)', () => {
+  const rows = (tex) => [...display(tex).matchAll(/<mtr>([^]*?)<\/mtr>/g)].map((r) => r[1]);
+  for (const env of ['aligned', 'gathered', 'matrix']) {
+    const r = rows(`\\begin{${env}} a \\\\\n[x, y] \\\\[1pt] b \\\\*[2pt] c \\end{${env}}`);
+    assert.equal(r.length, 4, env);
+    assert.match(r[1], /stretchy="false">\[<\/mo><mi>x<\/mi>/, env);
+    assert.doesNotMatch(r.slice(2).join(''), /1pt|2pt|<mn>|∗/, env);
+  }
+  const top = rows('a \\\\* b \\\\\n[c]');
+  assert.equal(top.length, 3);
+  assert.doesNotMatch(top[1], /∗/);
+  assert.match(top[2], /\[<\/mo><mi>c<\/mi>/);
+  // LaTeX's own array still looks past the space
+  assert.doesNotMatch(body('\\begin{array}{c} a \\\\ [2pt] b \\end{array}', { display: true }), /2pt|<mn>2/);
+});

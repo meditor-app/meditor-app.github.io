@@ -1540,3 +1540,52 @@ test('space: what the page sets from data-jb-* is a length and nothing else, eve
     for (const m of html.matchAll(/data-jb-(?:vspace|hspace|width|height)="([^"]*)"/g)) assert.match(m[1], /^-?\d+(?:\.\d+)?(?:%|cqw|em|lh)$/, arg);
   }
 });
+
+test('a deck macro with arguments, then a backslash last in the text (typing \\foo\\bar) (#109)', () => {
+  const html = renderDeck('---\nheader-includes: \\newcommand{\\foo}[1]{(#1)}\n---\n# F\n\nx \\foo\\');
+  assert.match(slides(html)[0].body, /<p data-line="5">x \(\)\\<\/p>/);
+});
+
+const eqnos = (html) => [...html.matchAll(/class="(?:jb-eqno|tex-eqpad tex-eqno)">(?:<mtext>)?([^<]*)/g)].map((m) => m[1] || '-');
+
+test('what a not-taken @if branch numbers, LaTeX never sees: the numbers after it go on from before it (#111)', () => {
+  const doc = (body) => renderDeck(`---\ndocumentclass: article\n---\n\n${body}`);
+  assert.deepEqual(eqnos(doc('@if handout\n@equation\na = b\n@end equation\n@end if\n\n@equation\nc = d\n@end equation\n')), ['(1)', '(1)']);
+  const html = doc('@if handout\nskip[^a]\n\n@theorem\nT\n@end theorem\n@end if\n\nreal[^b]\n\n@theorem\nU\n@end theorem\n\n[^a]: A note\n[^b]: B note\n');
+  assert.match(html, /<div class="jb-blocktitle">Theorem 1<\/div><div class="jb-blockbody"><p data-line="\d+">U/);
+  assert.match(html, /real<sup class="jb-fnref"><a href="#([^"]+)">1<\/a><\/sup>/);
+  // the skipped branch's note is not set; the real one is, as 1
+  assert.doesNotMatch(html, /A note/);
+  assert.match(html, /<sup class="jb-fnmark">1<\/sup> B note/);
+  // and the taken branch numbers as ever
+  assert.deepEqual(eqnos(doc('@ifnot handout\n@equation\na = b\n@end equation\n@end ifnot\n\n@equation\nc = d\n@end equation\n')), ['(1)', '(2)']);
+});
+
+test('align: its rows as texmath.js reads them, past comments, inner environments and a row starting with [ (#112, #110)', () => {
+  const rows = (body) => eqnos(renderDeck(`# F\n\n\\begin{align}\n${body}\n\\end{align}\n`));
+  assert.deepEqual(rows('a &= b \\\\ % see {x\nc &= d \\\\\ne &= f'), ['(1)', '(2)', '(3)']);
+  assert.deepEqual(rows('a &= b \\\\ % \\\\ in a comment\nc &= d'), ['(1)', '(2)']);
+  assert.deepEqual(rows('a &= 5\\% \\\\\nc &= d'), ['(1)', '(2)']);
+  assert.deepEqual(rows('a &= \\begin{matrix}1\\\\2\\end{matrix} \\\\\nc &= d \\\\\ne &= f'), ['(1)', '(2)', '(3)']);
+  // [x, y] is the row's, not a length of the \\ before it
+  const html = renderDeck('# F\n\n\\begin{align}\na &= b \\\\\n[x, y] &= z\n\\end{align}\n');
+  assert.match(html, /stretchy="false">\[<\/mo><mi[^>]*>x<\/mi>/);
+  assert.deepEqual(eqnos(html), ['(1)', '(2)']);
+});
+
+test('\\column[t]{width} and @column[t]{width}: the position read, the width kept (#113)', () => {
+  const raw = slides(renderDeck('# F\n\n\\begin{columns}[T]\n\\column[t]{0.4\\textwidth}\nA\n\\column{0.6\\textwidth}\nB\n\\end{columns}\n'))[0].body;
+  assert.match(raw, /<div class="jb-column" data-jb-width="[\d.]+cqw"><p>A<\/p><\/div><div class="jb-column" data-jb-width="[\d.]+cqw"><p>B<\/p>/);
+  const dir = slides(renderDeck('# F\n\n@columns\n@column[t]{0.4\\textwidth}\nA\n@column[b] 0.6\nB\n@end columns\n'))[0].body;
+  assert.match(dir, /<div class="jb-column" data-jb-width="[\d.]+cqw" data-line="3"><p data-line="4">A<\/p>/);
+  assert.match(dir, /<div class="jb-column" data-jb-width="[\d.]+cqw" data-line="5"><p data-line="6">B<\/p>/);
+});
+
+test('a not-taken @if branch has no overlays: the preview steps through no slide of it (#114)', () => {
+  const body = slides(renderDeck('# F\n\n@if handout\n- a \\pause\n- \\only<2>{x} <+->\n@end if\n\n- b\n'))[0].body;
+  const skipped = body.match(/<div class="jb-skipped">[\s\S]*?<\/div>/)[0];
+  assert.match(skipped, /jb-pause-mark/);
+  assert.doesNotMatch(skipped, /data-jb-(?:mode|ov)/);
+  // the branch taken keeps them
+  assert.match(slides(renderDeck('# F\n\n@ifnot handout\n- a \\pause\n@end ifnot\n'))[0].body, /data-jb-mode="pause"/);
+});
