@@ -643,6 +643,24 @@ async function main() {
     log(`    ${scripts.length} modules, ${loaded.length} files of the site loaded`);
   });
 
+  // 2 ----------------------------------------------------------------
+  await check('the toolbar is one row at 1280 px, as on a laptop (#130)', async () => {
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+    try {
+      const rows = await waitFor('the toolbar laid out', `(() => {
+        const tops = new Set([...document.querySelectorAll('.toolbar button')].filter((b) => b.offsetWidth)
+          .map((b) => Math.round(b.getBoundingClientRect().top)));
+        return innerWidth === 1280 && tops.size ? [...tops] : null;
+      })()`);
+      assert(rows.length === 1, `the toolbar's buttons are on ${rows.length} rows (tops ${rows.join(', ')})`);
+      // (its icons say what they are)
+      const unnamed = await evaluate(`[...document.querySelectorAll('.toolbar button')].filter((b) => !(b.getAttribute('aria-label') || b.textContent.trim())).map((b) => b.outerHTML.slice(0, 60))`);
+      assert(!unnamed.length, `toolbar buttons without a name: ${unnamed.join(' ')}`);
+    } finally {
+      await cdp.send('Emulation.clearDeviceMetricsOverride');
+    }
+  }, ['boot']);
+
   // 3 ----------------------------------------------------------------
   await check('scratchpad: typed Markdown renders (data-line blocks, heading, highlighted code, task list)', async () => {
     const md = '# Smoke heading\n\nSome *text*.\n\n```js\nconst answer = 42; // yes\n```\n\n- [ ] a task\n- [x] done\n';
