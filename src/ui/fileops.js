@@ -13,7 +13,7 @@ import { go, showDoc } from './navigation.js';
 import { forgetImages, movePending } from './paste.js';
 import { rememberRecent } from './recent.js';
 import { dropDoc, dropFileTab, renderTabs } from './tabs.js';
-import { renderTree } from './tree.js';
+import { renderTree, treeChanged } from './tree.js';
 
 // ---------------------------------------------------------------- rename, move, delete
 //
@@ -144,6 +144,7 @@ export async function doFileAction() {
     store.set(K.recent, renameRecent(store.get(K.recent, []), loc, to));
     if (entry) {
       entry.path = to;
+      treeChanged();
       // the directories it may have moved into, for the checks of the next move
       const parts = to.split('/');
       for (let i = 1; i < parts.length; i++) {
