@@ -949,15 +949,10 @@ a.minor:hover { color: var(--accent); }
 .markdown-body math .tex-cases > mtr > mtd { padding: 0.1em 0 0.1em 1em; }
 .markdown-body math .tex-small > mtr > mtd { padding: 0 0.2em; }
 
-/* Mermaid, which only GitHub's renderer draws: its source, set apart */
+/* Mermaid, which only github.com draws: its source, set apart */
 .markdown-body .mermaid-source { margin: 0 0 16px; border-left: 3px solid var(--rule); }
 .markdown-body .mermaid-source pre { margin: 0; border-radius: 0 6px 6px 0; }
 .markdown-body .mermaid-note { margin: 0; padding: 4px 16px; font-size: 0.85em; color: var(--ink-soft); }
-.markdown-body .mermaid-switch {
-  font: inherit; padding: 0; border: 0; background: none; color: var(--link); cursor: pointer;
-  text-decoration: underline; text-underline-offset: 2px; text-decoration-thickness: 1px;
-}
-.markdown-body .mermaid-switch:hover { color: var(--accent); }
 
 /* ---- jimbeamer slides (jimbeamer.js) --------------------------------------
  *

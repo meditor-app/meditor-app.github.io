@@ -267,3 +267,16 @@ test('insertMarkdown: blocks get lines of their own', () => {
   assert.equal(insertMarkdown({ text: 'a\n\n\nb', start: 3, end: 3 }, '## h').text, 'a\n\n## h\n\nb');
   assert.equal(insertMarkdown({ text: '  ', start: 2, end: 2 }, '- x\n- y').text, '  - x\n- y');
 });
+
+test('a pasted link\'s or image\'s address, title and alt text stay as they are, entities and backslashes too (#125)', () => {
+  const trip = (html) => renderMarkdown(md(html)).replace(/ data-line="\d+"| rel="[^"]*"| target="[^"]*"/g, '');
+  assert.equal(md('<a href="https://x.org/?a=&amp;lt;b">l</a>'), '[l](https://x.org/?a=\\&lt;b)');
+  assert.equal(trip('<a href="https://x.org/?a=&amp;lt;b">l</a>'), '<p><a href="https://x.org/?a=&amp;lt;b">l</a></p>');
+  assert.equal(trip('<a href="https://x.org/a\\_b?x=1&amp;y=2" title="t &amp;amp; u">l</a>'),
+    '<p><a href="https://x.org/a\\_b?x=1&amp;y=2" title="t &amp;amp; u">l</a></p>');
+  assert.equal(trip('<img src="a.png" alt="x &amp;lt; y \\_">'), '<p><img src="a.png" alt="x &amp;lt; y \\_"></p>');
+  // a query's & is left alone, and an address shown as itself is still written bare
+  assert.equal(md('<a href="https://x.org/?a=1&amp;b=2">https://x.org/?a=1&amp;b=2</a>'), 'https://x.org/?a=1&b=2');
+  assert.equal(trip('<a href="https://x.org/?a=&amp;lt;">https://x.org/?a=&amp;lt;</a>'),
+    '<p><a href="https://x.org/?a=&amp;lt;">https://x.org/?a=&amp;lt;</a></p>');
+});

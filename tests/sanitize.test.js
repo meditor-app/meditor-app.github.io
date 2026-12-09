@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { renderMarkdown, sanitizeHtml } from '../src/markdown.js';
+import { renderMarkdown, sanitizeHtml, sanitizeGithubHtml } from '../src/markdown.js';
 import { VECTORS, withoutOwnMath } from './xss-vectors.js';
 
 // What the renderer may emit. Its output is canonical: every tag is rebuilt by the
@@ -55,6 +55,9 @@ for (const v of VECTORS) {
     const { rest, wrong } = withoutOwnMath(renderMarkdown(v));
     assert.deepEqual([...problems(rest), ...wrong], [], renderMarkdown(v));
     assert.deepEqual(problems(sanitizeHtml(v)), [], sanitizeHtml(v));
+    // and as GitHub's renderer's HTML, its maths typeset here
+    const gh = withoutOwnMath(sanitizeGithubHtml(v));
+    assert.deepEqual([...problems(gh.rest), ...gh.wrong], [], sanitizeGithubHtml(v));
   });
 }
 

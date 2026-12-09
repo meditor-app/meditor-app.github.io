@@ -27,6 +27,7 @@ import { syncLocal, loadLocalTab } from './localfiles.js';
 import { mergeDraft } from './merge.js';
 import { forgetImages, clearPending, loadPending } from './paste.js';
 import { renderPreview } from './preview.js';
+import { toAnchor } from './previewevents.js';
 import { goToLine } from './quickswitch.js';
 import { showShare } from './share.js';
 import { openShared } from './sharedtext.js';
@@ -58,6 +59,7 @@ export function route() {
     }
     await applyLocation(want);
     if (want?.line) toLine(want);
+    else if (want?.anchor) toHeading(want);
   }).catch((e) => report(e, 'opening the address', { notice: true }));
   return routing;
 }
@@ -75,6 +77,19 @@ function toLine(want) {
   const at = src().selectionStart;
   renderPreview().then(() => {
     if (state.loc === loc && src().selectionStart === at) goToLine(want.line - 1, { focus: false });
+  });
+}
+
+/**
+ * A link's anchor (#…&anchor=install, from a link to docs/setup.md#install), once its file is
+ * open: the rendered page scrolls to it, and the address names the file alone.
+ */
+function toHeading(want) {
+  const loc = state.loc;
+  if (!loc || !sameRepo(loc, want) || loc.path !== want.path || (want.ref && want.ref !== loc.ref)) return;
+  history.replaceState(null, '', formatFragment(loc));
+  renderPreview().then(() => {
+    if (state.loc === loc) toAnchor(want.anchor);
   });
 }
 

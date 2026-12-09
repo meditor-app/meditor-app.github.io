@@ -164,7 +164,8 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   …) in one formula holds for the formulas after it on the page.
   Mermaid diagrams are shown as their source, set apart: GitHub draws them with a script this
   page does not load. *GitHub (exact)* asks GitHub to render it, which is exactly what
-  github.com shows (math and diagrams included) but costs one API request per pause in typing.
+  github.com shows but costs one API request per pause in typing; its maths and diagrams are
+  left to github.com's own scripts, so they are shown as here (typeset, and as source).
 - **jimbeamer decks and documents** — Markdown for LaTeX Beamer slides, or (with
   `documentclass: article`, `report`, `book`, …) for a LaTeX document, written for
   [jimbeamer](https://github.com/ondrik/jimbeamer) (0.6) — are told by their name (`.jimd`),

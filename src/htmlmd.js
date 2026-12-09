@@ -349,8 +349,8 @@ class Writer {
     this.formatted = true;
     const plain = node.children.length === 1 && typeof node.children[0] === 'string' ? node.children[0].trim() : null;
     // a link that shows its own address: the address alone, which GitHub links by itself
-    if (plain && (plain === href || plain + '/' === href) && /^https?:\/\/[^\s<>]+$/i.test(plain)) return this.keep(plain);
-    const title = node.attrs.title ? ` "${node.attrs.title.replace(/["\\]/g, '\\$&')}"` : '';
+    if (plain && (plain === href || plain + '/' === href) && /^https?:\/\/[^\s<>\\]+$/i.test(plain) && plain === noEntity(plain)) return this.keep(plain);
+    const title = node.attrs.title ? ` "${noEntity(node.attrs.title.replace(/["\\]/g, '\\$&'))}"` : '';
     return this.keep('[') + inner + this.keep(`](${dest(href)}${title})`);
   }
 
@@ -359,8 +359,8 @@ class Writer {
     // the clipboard's own copies (a Word document's images, a page's inlined ones) go nowhere
     if (!src || /^(?:data|blob|file|cid):/i.test(src) || !safeUrl(src, true)) return '';
     this.formatted = true;
-    const alt = (node.attrs.alt || '').replace(/\s+/g, ' ').trim().replace(/[\\[\]]/g, '\\$&');
-    const title = node.attrs.title ? ` "${node.attrs.title.replace(/["\\]/g, '\\$&')}"` : '';
+    const alt = noEntity((node.attrs.alt || '').replace(/\s+/g, ' ').trim().replace(/[\\[\]]/g, '\\$&'));
+    const title = node.attrs.title ? ` "${noEntity(node.attrs.title.replace(/["\\]/g, '\\$&'))}"` : '';
     return this.keep(`![${ctx.table ? alt.replace(/\|/g, '\\|') : alt}](${dest(src)}${title})`);
   }
 
@@ -564,8 +564,14 @@ class Writer {
   }
 }
 
-/** A link or image destination GitHub reads in one piece. */
-const dest = (url) => url.replace(/[ ()<>]/g, (c) => ({ ' ': '%20', '(': '%28', ')': '%29', '<': '%3C', '>': '%3E' })[c]);
+/**
+ * A link or image destination GitHub reads in one piece, and as it is: Markdown would decode
+ * an entity in it (`&lt;`) and a backslash escape (`\_`).
+ */
+const dest = (url) => noEntity(url.replace(/[ ()<>\\]/g, (c) => ({ ' ': '%20', '(': '%28', ')': '%29', '<': '%3C', '>': '%3E', '\\': '\\\\' })[c]));
+
+/** Text in which Markdown would read `&lt;` (and the like) as an entity, kept as it is. */
+const noEntity = (s) => s.replace(/&(?=#?[a-zA-Z0-9]+;)/g, '\\&');
 
 /** Escapes what would make a line a heading, quote, list item, rule or setext underline. */
 function escapeLineStart(l) {

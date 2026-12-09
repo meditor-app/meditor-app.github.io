@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { renderMarkdown, sanitizeHtml, slugify, isExternalLink, escapeHtml } from '../src/markdown.js';
+import { renderMarkdown, sanitizeHtml, sanitizeGithubHtml, slugify, isExternalLink, escapeHtml } from '../src/markdown.js';
 import { texToMathML } from '../src/texmath.js';
 import { toggleTask } from '../src/edit.js';
 import { assertLinear } from './timing.js';
@@ -205,9 +205,9 @@ test('maths with macros: linear time', () => {
   }, { n: 2000 });
 });
 
-test('Mermaid diagrams show their source and point to GitHub\'s renderer', () => {
+test('Mermaid diagrams show their source, drawn only on github.com', () => {
   const out = renderMarkdown('```mermaid\ngraph TD; A-->B\n```');
-  assert.match(out, /^<div class="mermaid-source" data-line="0"><p class="mermaid-note">Mermaid diagram — shown by GitHub; <button type="button" class="mermaid-switch" data-renderer="github">switch the renderer to GitHub \(exact\)<\/button> to see it<\/p>/);
+  assert.match(out, /^<div class="mermaid-source" data-line="0"><p class="mermaid-note">Mermaid diagram — drawn on github.com; its source:<\/p>/);
   assert.match(out, /<pre lang="mermaid"><code class="language-mermaid">graph TD; A--&gt;B\n<\/code><\/pre><\/div>$/);
   // documents cannot dress raw HTML up as these
   assert.equal(md('a <span class="math math-inline mermaid-note">x</span><button data-renderer="github">b</button>'),
@@ -261,4 +261,79 @@ test('a loose task list: the box in the first paragraph, as GitHub has it (#105)
   // tight, and one whose first block is no paragraph, as before
   assert.match(renderMarkdown('- [ ] a'), /<li class="task-list-item" data-line="0"><input [^>]*> a<\/li>/);
   assert.match(renderMarkdown('- [ ]\n\n  # h\n- b'), /<li class="task-list-item" data-line="0"><input [^>]*> <h1/);
+});
+
+// ---------------------------------------------------------------- #125
+
+test('a fence\'s info string is decoded before its first word is taken: no classes slipped in (#125)', () => {
+  assert.equal(md('```x&#32;sr-only\nhi\n```'), '<pre lang="x"><code class="language-x">hi\n</code></pre>');
+  assert.equal(md('```x&#9;y\nhi\n```'), '<pre lang="x"><code class="language-x">hi\n</code></pre>');
+});
+
+test('a reference definition\'s URL and title are decoded, as an inline link\'s are (#125)', () => {
+  assert.equal(md('[a]\n\n[a]: https://x.com/?a=1&amp;b=2 "Tom &amp; Jerry"'),
+    '<p><a href="https://x.com/?a=1&amp;b=2" title="Tom &amp; Jerry" rel="nofollow noopener" target="_blank">a</a></p>');
+  assert.equal(md('[a]\n\n[a]: javascript&#58;alert(1)'), '<p>a</p>');
+  // a backslash escape and an entity are read in one pass: \&lt; is "&lt;", as written
+  assert.equal(md('[a](/?x=\\&lt;) [b]\n\n[b]: /?y=\\&amp;'), '<p><a href="/?x=&amp;lt;">a</a> <a href="/?y=&amp;amp;">b</a></p>');
+});
+
+test('links cannot contain links: the inner one wins (#125)', () => {
+  assert.equal(md('[foo [bar](/uri)](/uri)'), '<p>[foo <a href="/uri">bar</a>](/uri)</p>');
+  assert.equal(md('[foo *[bar [baz](/uri)](/uri)*](/uri)'), '<p>[foo <em>[bar <a href="/uri">baz</a>](/uri)</em>](/uri)</p>');
+  assert.equal(md('[foo [bar]](/uri)\n\n[bar]: /b'), '<p>[foo <a href="/b">bar</a>](/uri)</p>');
+  // an image, a code span, or brackets that are no link are fine
+  assert.equal(md('[![moon](moon.jpg)](/uri)'), '<p><a href="/uri"><img src="moon.jpg" alt="moon"></a></p>');
+  assert.equal(md('[foo `[bar](/u)`](/uri)'), '<p><a href="/uri">foo <code>[bar](/u)</code></a></p>');
+  assert.equal(md('[x [y]][z]\n\n[z]: /z'), '<p><a href="/z">x [y]</a></p>');
+});
+
+test('links in links: linear time (#125)', () => {
+  assertLinear('nested links', (n) => {
+    const s = '['.repeat(n) + 'a' + '](u)'.repeat(n);
+    return () => renderMarkdown(s);
+  }, { n: 2000 });
+  assertLinear('a link around many brackets', (n) => {
+    const s = `[${'[x] '.repeat(n)}](u)`;
+    return () => renderMarkdown(s);
+  }, { n: 5000 });
+});
+
+test('processing instructions, <!DOCTYPE> and CDATA are not shown, as in a browser (#125)', () => {
+  assert.equal(md('<!DOCTYPE html>\nx'), '<p>x</p>');
+  assert.equal(md('<?xml version="1.0"?>\n\nx'), '<p>x</p>');
+  assert.equal(md('<![CDATA[\nfoo\n]]>\n\nx'), '<p>x</p>');
+  assert.equal(sanitizeHtml('a <?php echo 1; ?> b <!x> c'), 'a  b  c');
+});
+
+test('a list item may begin with at most one blank line (#125)', () => {
+  assert.equal(md('-\n\n  foo'), '<ul>\n<li></li>\n</ul>\n<p>foo</p>');
+  assert.equal(md('-\n  foo\n\n  bar'), '<ul>\n<li><p>foo</p>\n<p>bar</p></li>\n</ul>');
+  assert.equal(md('- a\n-\n\n- c'), '<ul>\n<li><p>a</p></li>\n<li></li>\n<li><p>c</p></li>\n</ul>');
+});
+
+test('GitHub\'s renderer\'s maths is typeset here, its diagrams shown as their source (#125)', () => {
+  // as the API sends them
+  const run = 'data-run-id="050d094c03657392be873273b4645337"';
+  const html = `<p dir="auto">Euler <math-renderer class="js-inline-math" style="display: inline-block" ${run}>$e^{i\\pi}=-1$</math-renderer></p>
+<p dir="auto"><math-renderer class="js-display-math" style="display: block" ${run}>$$
+\\frac{1}{2} &lt; x
+$$</math-renderer></p>
+<section class="js-render-needs-enrichment render-needs-enrichment position-relative" data-identity="5e4a" data-host="https://viewscreen.githubusercontent.com" data-type="mermaid" aria-label="mermaid rendered output container">
+  <div class="js-render-enrichment-target" data-plain="graph TD; A--&gt;B
+" dir="auto">
+    <div class="render-plaintext-hidden" dir="auto">
+      <pre lang="mermaid" aria-label="Raw mermaid code" class="notranslate">graph TD; A--&gt;B
+</pre>
+    </div>
+  </div>
+  <span class="js-render-enrichment-loader" role="presentation"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M15 8a7.002 7.002 0 00-7-7"></path></svg><span class="sr-only">Loading</span></span>
+</section>`;
+  const out = sanitizeGithubHtml(html);
+  assert.ok(out.startsWith(`<p dir="auto">Euler <span class="math math-inline" title="$e^{i\\pi}=-1$">${texToMathML('e^{i\\pi}=-1')}</span></p>\n`), out);
+  assert.ok(out.includes(`\n<div class="math math-display" title="\n\\frac{1}{2} &lt; x\n">${texToMathML('\n\\frac{1}{2} < x\n', { display: true })}</div>\n`), out);
+  assert.ok(out.endsWith('<div class="mermaid-source"><p class="mermaid-note">Mermaid diagram — drawn on github.com; its source:</p><pre lang="mermaid"><code class="language-mermaid">graph TD; A--&gt;B\n</code></pre></div>'), out);
+  assert.doesNotMatch(out, /math-renderer|<svg|Loading|\$\$/);
+  // the rest as sanitizeHtml has it
+  assert.equal(sanitizeGithubHtml('<p onclick="x">a</p><script>b</script>'), sanitizeHtml('<p onclick="x">a</p><script>b</script>'));
 });

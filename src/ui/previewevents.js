@@ -25,25 +25,23 @@ export function onPreviewClick(e) {
     renderPreview(true).then(() => { $('previewScroll').scrollTop = keep; });
     return;
   }
-  // "switch the renderer to GitHub (exact)" under a Mermaid diagram's source
-  const sw = e.target.closest('button.mermaid-switch[data-renderer]');
-  if (sw) {
-    $('renderer').value = sw.dataset.renderer;
-    $('renderer').dispatchEvent(new Event('change'));
-    return;
-  }
   const a = e.target.closest('a[href]');
   if (!a) return;
   const href = a.getAttribute('href');
   if (href.startsWith('#') && !href.startsWith('#repo=')) {
     e.preventDefault();
-    // ids in the document all carry the prefix (see ID_PREFIX); links to them may or may not
-    let id;
-    try { id = decodeURIComponent(href.slice(1)); } catch { id = href.slice(1); }
-    const bare = id.startsWith(ID_PREFIX) ? id.slice(ID_PREFIX.length) : id;
-    const t = $('preview').querySelector(`[id="${CSS.escape(ID_PREFIX + bare)}"]`);
-    if (t) t.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    toAnchor(href.slice(1), 'smooth');
   }
+}
+
+/** Scrolls the rendered page to the element a link's #fragment names, if there is one. */
+export function toAnchor(fragment, behavior = 'auto') {
+  // ids in the document all carry the prefix (see ID_PREFIX); links to them may or may not
+  let id;
+  try { id = decodeURIComponent(fragment); } catch { id = fragment; }
+  const bare = id.startsWith(ID_PREFIX) ? id.slice(ID_PREFIX.length) : id;
+  const t = $('preview').querySelector(`[id="${CSS.escape(ID_PREFIX + bare)}"]`);
+  if (t) t.scrollIntoView({ block: 'start', behavior });
 }
 
 // Copying from the rendered page, maths and all: the browser leaves out what is not shown, so

@@ -2,7 +2,7 @@
 // meditor's renderer, jimbeamer's, or GitHub's), with the repository's links and images
 // resolved.
 
-import { sanitizeHtml, isExternalLink } from '../markdown.js';
+import { sanitizeGithubHtml, isExternalLink } from '../markdown.js';
 import { renderJob, diffBlocks } from '../renderjob.js';
 import { RenderQueue } from '../renderqueue.js';
 import { MARKDOWN_EXT } from '../github.js';
@@ -36,7 +36,7 @@ function resolveLink(url) {
   if (r.kind === 'outside') return r.url;
   if (r.kind !== 'repo') return url;
   // Markdown, and other text files of the repository, open here; the rest on GitHub
-  if (MARKDOWN_EXT.test(r.path)) return formatFragment({ ...loc, path: r.path });
+  if (MARKDOWN_EXT.test(r.path)) return formatFragment({ ...loc, path: r.path, anchor: r.hash });
   const entry = state.tree?.entries.find((e) => e.path === r.path && e.type === 'file');
   if (entry && !notTextReason(r.path, entry.size, state.notText.get(notTextKey({ ...loc, path: r.path })))) {
     return formatFragment({ ...loc, path: r.path });
@@ -54,7 +54,7 @@ function resolveLink(url) {
 //
 // The worker's HTML is the pure renderers' (raw HTML in the document sanitised by them, as
 // here), with links and images as written: they are resolved here (fixRelative), against
-// what only the page knows. GitHub's renderer's HTML goes through sanitizeHtml here.
+// what only the page knows. GitHub's renderer's HTML goes through sanitizeGithubHtml here.
 const SMALL = 20000; // characters rendered here even with a worker
 
 let worker = null; // the render worker; false if there is none
@@ -149,7 +149,7 @@ export async function renderPreview(now = false) {
       const ctx = state.loc ? `${state.loc.owner}/${state.loc.name}` : undefined;
       const html = await state.gh.renderMarkdown(text, ctx);
       if (seq !== renderSeq) return;
-      out.innerHTML = sanitizeHtml(html);
+      out.innerHTML = sanitizeGithubHtml(html);
       fixRelative(out);
       noteSteps(out, [], null);
       out.dataset.rendered = text;
