@@ -118,7 +118,9 @@ function setListMarkers(sel, lines, marker) {
     const depth = stack.length;
     counts.length = depth + 1;
     counts[depth] = (counts[depth] ?? 0) + 1;
-    const mk = marker(counts[depth]);
+    // (a task keeps its box, ticked or not, when the items become tasks)
+    const box = m?.[0].match(/\[[ xX]\]\s+$/)?.[0];
+    const mk = box ? marker(counts[depth]).replace(/\[ \]\s+$/, box) : marker(counts[depth]);
     // a task box is part of the item's content, not of its marker
     const width = (s) => s.replace(/\[[ xX]\]\s+$/, '').length;
     // (a plain line that becomes an item has no continuation lines: the next line is an item too)
@@ -273,7 +275,8 @@ export function newlineIndent(sel) {
 
 /**
  * Enter inside a list item: start the next item with the same marker (numbers count up,
- * a task starts unticked). Enter on an empty item ends the list instead.
+ * a task starts unticked). Enter on an empty item ends the list instead. Not in a fenced
+ * code block.
  * @returns {Sel|null} null when Enter should just insert a newline
  */
 export function continueList(sel) {
@@ -285,8 +288,9 @@ export function continueList(sel) {
   const rest = line.slice(quote.length);
   if (BREAK.test(text.slice(from + quote.length, lineEnd(text, start)))) return null; // "* * *"
   const m = rest.match(/^(\s*)([-+*]|(\d+)([.)]))(\s+)(\[[ xX]\]\s+)?/);
+  if (!m && !quote) return null;
+  if (inFence(text, from)) return null; // (a diff's '- ', a shell's '> ' in a code block)
   if (!m) {
-    if (!quote) return null;
     // a quote line with nothing on it but the marker: end the quote
     if (!rest.trim() && !text.slice(start, lineEnd(text, start)).trim()) {
       return { text: text.slice(0, from) + text.slice(start), start: from, end: from };

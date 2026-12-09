@@ -123,9 +123,11 @@ function onSelection(byPointer) {
     ensure(ta);
     return;
   }
-  // a selection made with the mouse is visual mode; one made otherwise (Ctrl+Z, the find
-  // bar) leaves the cursor at its start
-  if (!byPointer && ta.selectionEnd > ta.selectionStart) ta.setSelectionRange(ta.selectionStart, ta.selectionStart);
+  // a selection made with the mouse is visual mode, and so is all of the text (Ctrl+A, Select
+  // All: so that Ctrl+C copies it); one made otherwise (Ctrl+Z, the find bar) leaves the
+  // cursor at its start
+  const all = ta.selectionStart === 0 && ta.selectionEnd === ta.value.length;
+  if (!byPointer && !all && ta.selectionEnd > ta.selectionStart) ta.setSelectionRange(ta.selectionStart, ta.selectionStart);
   if (shown?.ta !== ta) vim.mode = 'normal';
   vim.sync(ta.value, ta.selectionStart, ta.selectionEnd, ta.selectionDirection);
   render(result(), true);
@@ -188,7 +190,9 @@ function render(r, focus = true) {
   if (r.readClipboard) {
     const read = navigator.clipboard?.readText ? navigator.clipboard.readText() : Promise.reject();
     read.then((t) => t, () => null).then((t) => {
-      if (src() === ta) render(vim.clipboard(t));
+      if (src() !== ta) return;
+      ensure(ta); // (the text as it is now: keys may have been typed while it was read)
+      render(vim.clipboard(t));
     });
   }
   if (r.prompt) openPrompt(r.prompt);

@@ -3,7 +3,7 @@
 
 import {
   wrap, togglePrefix, orderedList, taskList, heading, link, codeBlock, table, rule, indent, continueList,
-  countWords, indentUnit, newlineIndent, isSubstitution,
+  countWords, indentUnit, newlineIndent, isSubstitution, inFence,
 } from '../edit.js';
 import {
   formatTable, nextCell, tableEnter, addRow, removeRow, addColumn, removeColumn, inTable,
@@ -46,9 +46,10 @@ export function setText(text, undoable = false) {
 
 /** The user changed the text (an input event of the textarea in front). */
 export function onInput(e) {
+  if (ownEdit) return; // (applyEdit's: it does what follows an edit itself, once)
   // (typing is one step of the undo history at a time; meditor's own edits, and what an input
   // method composes, a step each: see undo.js)
-  if (!e.isComposing) active.undo.record(src().value, ownEdit ? '' : e.inputType);
+  if (!e.isComposing) active.undo.record(src().value, e.inputType);
   drafts.edit();
   onTextChanged();
 }
@@ -334,7 +335,10 @@ export function onKeyDown(e) {
     return;
   }
   if (e.key === 'Enter' && !mod && !e.shiftKey && !e.altKey && !e.isComposing) {
-    const r = md ? tableEnter(sel()) || continueList(sel()) : newlineIndent(sel());
+    const s = sel();
+    // (in a fenced code block, as in a code file: the new line indented like the one it breaks)
+    const r = !md ? newlineIndent(s) : tableEnter(s) || continueList(s)
+      || (inFence(s.text, s.text.lastIndexOf('\n', s.start - 1) + 1) ? newlineIndent(s) : null);
     if (r) {
       e.preventDefault();
       applyEdit(r);

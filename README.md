@@ -82,8 +82,8 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
     the links and images that lead to no file of the branch, or to no heading: click the
     count to go to the next one.
   - `Ctrl+B` bold, `Ctrl+I` italic, `Ctrl+E` code, `Ctrl+K` link, `Ctrl+1/2/3` headings
-  - `Enter` continues a list or a quote (on an empty item it ends the list);
-    `Tab` / `Shift+Tab` indent and outdent
+  - `Enter` continues a list or a quote (on an empty item it ends the list; in a fenced code
+    block it keeps the line's indentation instead); `Tab` / `Shift+Tab` indent and outdent
   - **Tables**: in a table, `Tab` / `Shift+Tab` go to the next / previous cell (selecting
     its text) and pad the columns to line up; `Tab` in the last cell adds a row, as does
     `Enter` at the end of the last row, and `Enter` on an empty last row leaves the table
@@ -124,7 +124,8 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
     command line for `:`, `/` and `?`. A command and what it typed are one undo step (`u`,
     `Ctrl+R`, and `Ctrl+Z` as ever). meditor's own shortcuts (`Ctrl+S`, `Ctrl+P`, `Ctrl+F`,
     `Ctrl+Z`, `Ctrl+C`…, and `⌘` ones) keep working; vim takes `Ctrl+R`, `Ctrl+D`, `Ctrl+U`
-    and `Ctrl+[`. A drag of the mouse selects in visual mode. What it has:
+    and `Ctrl+[`. A drag of the mouse, and select all (`Ctrl+A`), select in visual mode. What
+    it has:
     - modes: insert (`i a I A o O gi`), visual (`v`, `V`, `gv`, `o`), replace (`r`, `R`)
     - motions, with counts: `h j k l w W b B e E ge gE 0 ^ $ g_ _ + - | gg G {n}G f F t T ; ,
       % {n}% { } H M L`, `/ ? n N * #`, `Ctrl+D` `Ctrl+U`, `zz zt zb`

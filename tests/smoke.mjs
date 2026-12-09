@@ -448,7 +448,7 @@ async function navigate(url) {
 
 async function key(k, { ctrl = false, shift = false } = {}) {
   const map = {
-    Enter: [13, 'Enter', '\r'], p: [80, 'KeyP', 'p'], r: [82, 'KeyR', 'r'], s: [83, 'KeyS', 's'], z: [90, 'KeyZ', 'z'], ArrowLeft: [37, 'ArrowLeft', ''], ArrowRight: [39, 'ArrowRight', ''],
+    Enter: [13, 'Enter', '\r'], a: [65, 'KeyA', 'a'], p: [80, 'KeyP', 'p'], r: [82, 'KeyR', 'r'], s: [83, 'KeyS', 's'], z: [90, 'KeyZ', 'z'], ArrowLeft: [37, 'ArrowLeft', ''], ArrowRight: [39, 'ArrowRight', ''],
     PageUp: [33, 'PageUp', ''], PageDown: [34, 'PageDown', ''], ArrowDown: [40, 'ArrowDown', ''], ArrowUp: [38, 'ArrowUp', ''], End: [35, 'End', ''], Escape: [27, 'Escape', ''],
   };
   const [code, phys, text] = map[k];
@@ -1044,6 +1044,11 @@ async function main() {
     await evaluate(`window.showSaveFilePicker = window.smokeSavePicker`);
     s = await st();
     assert(s.text === 'three four\nfive six\n', `:w changed the text: ${JSON.stringify(s)}`);
+    // Ctrl+A (the browser's): all of it selected, in visual mode, so that Ctrl+C copies it all
+    await key('a', { ctrl: true });
+    await waitFor('Ctrl+A to select everything, in visual mode', `(() => { const t = document.getElementById('src');
+      return t.selectionStart === 0 && t.selectionEnd === t.value.length && document.getElementById('vimMode').textContent === '-- VISUAL --'; })()`);
+    await vk('<Esc>gg');
     // Ctrl+Z, the page's, still undoes
     await vk('x');
     await key('z', { ctrl: true });
