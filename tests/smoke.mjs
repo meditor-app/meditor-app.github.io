@@ -2246,6 +2246,22 @@ async function main() {
     const after = await waitFor('the word count after the paste', wordsRight);
     assert(after === before + 200, `${after} words after pasting 200 into ${before}`);
 
+    // its draft (hundreds of kilobytes, read back parsed once: #132) is stored, and is the
+    // text after a reload; not written again with nothing edited
+    const longKey = JSON.stringify(draftKey('docs/long.md'));
+    await waitFor('the long draft to be stored', `(() => {
+      const d = JSON.parse(localStorage.getItem(${longKey}) || 'null');
+      return d?.text === document.getElementById('src').value && d.text.length > 100000;
+    })()`);
+    const stored = await evaluate(`localStorage.getItem(${longKey})`);
+    await navigate(`${origin}/?long#repo=${OWNER}/${REPO}&ref=main&path=docs/long.md`);
+    await waitFor('the long draft restored', `document.getElementById('src').value === JSON.parse(localStorage.getItem(${longKey})).text
+      && document.getElementById('src').value.includes('pasted words pasted words')`, 20_000);
+    await sleep(600); // (a save with nothing edited, as the caret moves, writes nothing)
+    assert(await evaluate(`localStorage.getItem(${longKey})`) === stored, 'the draft was written again with nothing edited');
+    // (gone again, for what follows)
+    await evaluate(`localStorage.removeItem(${longKey})`);
+
     // without a worker (a browser without module workers), the page renders it itself
     await navigate(`${origin}/?noworker#repo=${OWNER}/${REPO}&ref=main&path=docs/long.md`);
     await waitFor('docs/long.md to render on the page', `(() => {

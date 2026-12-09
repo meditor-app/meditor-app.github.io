@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Drafts, draftAction, draftOnOpen, newFileText, shouldAskPersist, PERSIST_RETRY } from '../src/drafts.js';
+import { Drafts, ParsedDrafts, PARSE_KEEP, draftAction, draftOnOpen, newFileText, shouldAskPersist, PERSIST_RETRY } from '../src/drafts.js';
 
 // local storage as the tabs of one browser share it; `full` makes it refuse writes
 function storage() {
@@ -28,8 +28,9 @@ function tab(store) {
     text: '',
     scratch() { t.text = d.openScratch('scratch', 'WELCOME'); return t; },
     open(key, doc, template) { const r = d.openFile(key, doc, template); t.text = r.text; return r; },
-    type(s) { t.text = s; d.edit(); return d.save(t.text); },
-    close() { return d.save(t.text); },
+    type(s) { t.text = s; d.edit(); return t.close(); },
+    // (what was stored before: tested on its own below)
+    close() { const { stored, ...r } = d.save(t.text); return r; },
   };
   return t;
 }
@@ -369,4 +370,86 @@ test('tabs: each document keeps its session (key, base, edits not yet saved), sw
   assert.equal(d.incoming(X, { text: 'other', sha: 's1', at: 1e12 }, 'y draft'), null);
   d.session = d.session && { ...xs, seen: s.get(X).at };
   assert.ok(d.incoming(X, { text: 'other', sha: 's1', at: 1e12 }, 'x again'));
+});
+
+test('a save says what was stored before it, and reads nothing when there is nothing to save (#132)', () => {
+  const s = new Map();
+  let reads = 0;
+  const store = { get: (k) => { reads++; return s.get(k) ?? null; }, set: (k, v) => { s.set(k, v); return true; }, del: (k) => s.delete(k) };
+  const d = new Drafts(store, now);
+  d.openFile(X, fileX);
+  reads = 0;
+  assert.deepEqual(d.save('base\n'), { action: 'keep', ok: true });
+  assert.equal(reads, 0);
+  d.edit();
+  const first = d.save('one\n');
+  assert.equal(first.stored, null);
+  assert.equal(reads, 1);
+  d.edit();
+  const second = d.save('two\n');
+  assert.equal(second.action, 'set');
+  assert.equal(second.stored.text, 'one\n');
+  reads = 0;
+  assert.deepEqual(d.save('two\n'), { action: 'keep', ok: true }); // (saved: nothing edited since)
+  assert.equal(reads, 0);
+});
+
+test('a long draft is parsed once: what is read is what JSON.parse gives, whatever another tab stored (#132)', () => {
+  // local storage, faked: strings, as it keeps them
+  const storage = new Map();
+  const p = new ParsedDrafts(2);
+  let parses = 0;
+  const parse = JSON.parse;
+  const get = (k) => { const raw = storage.get(k); return raw === undefined ? null : p.parse(k, raw); };
+  const set = (k, v) => { const raw = JSON.stringify(v); storage.set(k, raw); p.keep(k, raw, v); };
+  JSON.parse = (...a) => { parses++; return parse(...a); };
+  try {
+    const long = 'word '.repeat(PARSE_KEEP);
+    const v = { text: long, sha: 's1', at: 5 };
+    set('a', v);
+    v.text = 'changed by the caller after it was stored';
+    assert.deepEqual(get('a'), { text: long, sha: 's1', at: 5 });
+    assert.equal(parses, 0, 'written by this tab: not parsed');
+    const got = get('a');
+    got.at = 99; // the caller's copy: not what is kept
+    assert.deepEqual(get('a'), { text: long, sha: 's1', at: 5 });
+    assert.equal(parses, 0);
+    // another tab stores something else under it: read anew
+    storage.set('a', JSON.stringify({ text: long + 'x', sha: 's2', at: 6 }));
+    assert.deepEqual(get('a'), { text: long + 'x', sha: 's2', at: 6 });
+    assert.equal(parses, 1);
+    assert.deepEqual(get('a'), { text: long + 'x', sha: 's2', at: 6 });
+    assert.equal(parses, 1, 'once');
+    // short drafts and other values are parsed as they come
+    set('b', { text: 'short', at: 1 });
+    assert.deepEqual(get('b'), { text: 'short', at: 1 });
+    assert.equal(parses, 2);
+    storage.set('c', JSON.stringify(long));
+    assert.equal(get('c'), long);
+    // only so many are kept; one forgotten (deleted, or storage refused it) is read anew
+    set('d', { text: long + 'd' });
+    set('e', { text: long + 'e' });
+    parses = 0;
+    get('a');
+    assert.equal(parses, 1, 'the oldest kept went');
+    get('e');
+    assert.equal(parses, 1);
+    p.forget('e');
+    get('e');
+    assert.equal(parses, 2);
+    // random reads and writes: always JSON.parse's answer
+    let seed = 7;
+    const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
+    for (let i = 0; i < 500; i++) {
+      const k = 'k' + rnd(4);
+      const value = rnd(5) ? { text: (rnd(2) ? long : 'x') + rnd(3), at: rnd(3), ...(rnd(2) ? { sha: 's' + rnd(2) } : {}) } : 'bare ' + long;
+      const r = rnd(4);
+      if (r === 0) set(k, value);
+      else if (r === 1) storage.set(k, JSON.stringify(value)); // another tab
+      else if (r === 2) { storage.delete(k); p.forget(k); }
+      else assert.deepEqual(get(k), storage.has(k) ? parse(storage.get(k)) : null);
+    }
+  } finally {
+    JSON.parse = parse;
+  }
 });

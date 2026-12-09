@@ -51,6 +51,55 @@ export function draftAction({ stored, text, base, edited, conflict, seen }) {
 /** A stored value as a draft: the scratchpad was a bare string before drafts had a time. */
 const asDraft = (v) => (typeof v === 'string' ? { text: v, at: 0 } : v && typeof v.text === 'string' ? v : null);
 
+// ---------------------------------------------------------------- reading drafts once
+//
+// A draft is read back from local storage often: as it is saved (what is stored before it,
+// for the draft history and to tell another tab's draft from this one's), as tabs are
+// switched, as other tabs store theirs. A long document's draft is megabytes of JSON, and
+// parsing it again each time took most of a save (#132). So the last few long drafts read or
+// written are kept parsed, beside the JSON they were stored as: if storage still holds that
+// very JSON (one native comparison; another tab may have written something else), the
+// parsed draft is the same, and a copy of it is returned. (Local storage itself stays the one
+// truth: every read still reads it.)
+
+/** How long the JSON must be to be worth keeping parsed. */
+export const PARSE_KEEP = 10000;
+
+/** A flat object (a draft): its copy; anything else, null (not kept). */
+const flatCopy = (v) => {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  for (const x of Object.values(v)) if (x && typeof x === 'object') return null;
+  return { ...v };
+};
+
+export class ParsedDrafts {
+  constructor(size = 4) {
+    this.size = size;
+    /** @type {Map<string, {raw: string, value: object}>} key -> the JSON stored and its value */
+    this.kept = new Map();
+  }
+
+  /** The value of `raw`, the JSON stored under `key`: as JSON.parse(raw) would give it. */
+  parse(key, raw) {
+    const e = this.kept.get(key);
+    if (e && e.raw === raw) return { ...e.value };
+    const v = JSON.parse(raw);
+    this.keep(key, raw, v);
+    return v;
+  }
+
+  /** `raw` (JSON.stringify(value)) is what is stored under `key` now. */
+  keep(key, raw, value) {
+    this.kept.delete(key);
+    const copy = raw.length >= PARSE_KEEP ? flatCopy(value) : null;
+    if (!copy) return;
+    this.kept.set(key, { raw, value: copy });
+    for (const k of this.kept.keys()) if (this.kept.size > this.size) this.kept.delete(k);
+  }
+
+  forget(key) { this.kept.delete(key); }
+}
+
 /** The drafts as one tab sees them: the open document's, and what it has not managed to store. */
 export class Drafts {
   /** @param {Store} store */
@@ -136,16 +185,21 @@ export class Drafts {
   /** The user changed the text. */
   edit() { this.edited = true; }
 
-  /** Saves the text if this tab changed it. `ok` is false when storage refused it. */
+  /**
+   * Saves the text if this tab changed it. `ok` is false when storage refused it; `stored`:
+   * the draft that was stored before (undefined if it was not read: nothing to save).
+   */
   save(text) {
     if (!this.key) return { action: 'keep', ok: true };
+    // (unedited, nothing is saved, whatever is stored: not read for nothing)
+    if (!this.edited) return { action: 'keep', ok: true };
     const stored = asDraft(this.store.get(this.key));
     const action = draftAction({ stored, text, base: this.base, edited: this.edited, conflict: this.conflict, seen: this.seen });
     const draft = this.base === null ? { text, at: this.now() } : { text, sha: this.sha, at: this.now() };
     if (action === 'set') {
       if (this.store.set(this.key, draft) === false) {
         this.memory.set(this.key, draft);
-        return { action, ok: false };
+        return { action, ok: false, stored };
       }
       this.seen = draft.at;
     } else if (action === 'del') {
@@ -153,15 +207,14 @@ export class Drafts {
     } else {
       // held back by a conflict: the edits stay in this tab, and in memory if it opens another
       // (with the draft they wait on, if that is only in memory)
-      if (!this.edited) return { action, ok: true };
       const mem = this.memory.get(this.key);
       const older = mem && (mem.sha !== this.sha ? mem : mem.older);
       this.memory.set(this.key, older ? { ...draft, older: { text: older.text, sha: older.sha, at: older.at } } : draft);
-      return { action, ok: false };
+      return { action, ok: false, stored };
     }
     this.memory.delete(this.key);
     this.edited = false;
-    return { action, ok: true };
+    return { action, ok: true, stored };
   }
 
   /** Edits this tab has not stored, of any document (to ask before the page is left). */
