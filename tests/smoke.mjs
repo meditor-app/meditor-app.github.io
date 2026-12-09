@@ -572,6 +572,14 @@ async function main() {
   await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
     source: `addEventListener('securitypolicyviolation', (e) => console.error('CSP violation: ' + e.violatedDirective + ' ' + (e.blockedURI || '') + ' ' + (e.sourceFile || '') + ':' + e.lineNumber), true);`,
   });
+  // every toast the page shows, in window.smokeToasts: a check can look for one that a later
+  // toast has already replaced
+  await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
+    source: `window.smokeToasts = []; addEventListener('DOMContentLoaded', () => {
+      const t = document.getElementById('toast');
+      if (t) new MutationObserver(() => { if (!t.hidden && t.textContent) window.smokeToasts.push(t.textContent); }).observe(t, { childList: true, characterData: true, subtree: true, attributes: true });
+    });`,
+  });
   // ?noworker: a browser that cannot start the render worker (src/ui/preview.js)
   await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
     source: `if (location.search === '?noworker') window.Worker = function () { throw new TypeError('no module workers here'); };`,
@@ -1807,7 +1815,8 @@ async function main() {
     })()`);
     await navigate(`${origin}/?gone-again`);
     // (GitHub's 404 for the file reads as a new file: not for a tab restored, without a draft)
-    await waitFor('its tab closed, with a word', `document.getElementById('toast').textContent.includes('no longer on GitHub') && !${tabOf('gone.md')}`);
+    await waitFor('its tab closed, with a word', `window.smokeToasts.some((t) => t.includes('no longer on GitHub')) && !${tabOf('gone.md')}`)
+      .catch(async (e) => { throw new Error(`${e.message}; toasts: ${await evaluate('JSON.stringify(window.smokeToasts)')}; tabs: ${await evaluate(`JSON.stringify([...document.querySelectorAll('#tabList .tab .nm')].map((n) => n.textContent))`)}`); });
     assert(await evaluate(`!document.getElementById('status').textContent.includes('is new')`), 'it was opened as a new file');
     for (let i = api.unmocked.length - 1; i >= 0; i--) if (api.unmocked[i].includes('/contents/docs/gone.md')) api.unmocked.splice(i, 1);
     expectProblems(/status of 404 .*\/contents\/docs\/gone\.md/);
