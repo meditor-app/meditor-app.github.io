@@ -668,6 +668,9 @@ async function main() {
     // what only some documents and actions need is loaded on first use, not at start (#132)
     const early = scripts.filter((s) => LATER.some((f) => s.url === `/src/${f}`)).map((s) => s.url);
     assert(!early.length, `loaded at start, though only wanted later: ${early.join(' ')}`);
+    // the styles: app.css, and print.css for print only; a deck's not yet
+    const sheets = await evaluate(`[...document.styleSheets].map((s) => new URL(s.href).pathname + (s.media.mediaText ? ' ' + s.media.mediaText : '')).join()`);
+    assert(sheets === '/src/app.css,/src/print.css print', `the style sheets at start: ${sheets}`);
     log(`    ${scripts.length} modules, ${loaded.length} files of the site loaded`);
   });
 
@@ -1243,6 +1246,9 @@ async function main() {
     const deck = '# Steps\n\n- one\n  \\pausex\n- two\n\nSeen \\only<3>{at three} and \\alert<2>{hot}\n';
     await typeInEditor(deck, { replace: true });
     await waitFor('the deck', `document.querySelector('#preview .jb-frame .jb-pause-mark') && !document.getElementById('overlaysBox').hidden`);
+    // its styles came with it, between the page's and print's (the cascade's order)
+    const sheets = await evaluate(`[...document.styleSheets].map((s) => new URL(s.href).pathname).join()`);
+    assert(sheets === '/src/app.css,/src/deck.css,/src/print.css', `the style sheets with a deck: ${sheets}`);
     const look = `(() => {
       const p = document.getElementById('preview');
       const vis = (el) => el && getComputedStyle(el).visibility !== 'hidden' && el.getClientRects().length > 0;

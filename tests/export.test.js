@@ -5,7 +5,8 @@ import { exportCss, exportTitle, exportBody, standaloneHtml, exportFileName } fr
 import { renderMarkdown, sanitizeHtml } from '../src/markdown.js';
 import { VECTORS as XSS_VECTORS } from './xss-vectors.js';
 
-const appCss = readFileSync(new URL('../src/app.css', import.meta.url), 'utf8');
+// (the page's three sheets, as src/ui/download.js reads them)
+const appCss = ['app.css', 'deck.css', 'print.css'].map((f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8')).join('\n');
 
 test('exportCss: the rendered page\'s rules from app.css, light colours, dark ones for a dark system', () => {
   const css = exportCss(appCss);

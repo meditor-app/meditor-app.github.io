@@ -78,11 +78,13 @@ async function exportHtml() {
   const loc = state.loc;
   const name = loc ? basename(loc.path) : local?.name ?? 'scratchpad.md';
   status('Making the web page…');
-  // (export.js is loaded the first time a page is exported)
-  const [{ exportCss, exportTitle, exportBody, standaloneHtml, exportFileName }, css] = await Promise.all([
-    import('../export.js'),
-    fetch('src/app.css').then((r) => (r.ok ? r.text() : '')).catch(() => ''),
+  // (export.js is loaded the first time a page is exported; the styles are the page's three
+  // sheets, read as one, in their order: app.css)
+  const sheet = (f) => fetch(`src/${f}`).then((r) => (r.ok ? r.text() : '')).catch(() => '');
+  const [{ exportCss, exportTitle, exportBody, standaloneHtml, exportFileName }, ...sheets] = await Promise.all([
+    import('../export.js'), sheet('app.css'), sheet('deck.css'), sheet('print.css'),
   ]);
+  const css = sheets.join('\n');
   const data = new Map();
   const jobs = [];
   for (const img of out.querySelectorAll('img')) {

@@ -546,7 +546,7 @@ same files are what GitHub Pages serves.
 | `src/edit.js` | the formatting commands, as pure functions on text + selection; what a paste of a URL does |
 | `src/htmlmd.js` | pasted HTML (a web page, Google Docs, Word) → Markdown, with its own small HTML parser |
 | `src/table.js` | GFM tables: finding the one at the cursor, padding its columns, moving between cells, rows and columns |
-| `src/export.js` | the rendered page as a web page of its own: the styles it needs from `app.css`, its links and images |
+| `src/export.js` | the rendered page as a web page of its own: the styles it needs from the page's sheets, its links and images |
 | `src/linetops.js` | where the source's lines are drawn, as an edit moves them; the lines in sight |
 | `src/find.js` | find and replace, the keyboard shortcuts, and finding a word of the page in the source |
 | `src/quickopen.js` | the quick switcher (`Ctrl+P`): fuzzy matching of file names, and the outline |
@@ -593,6 +593,8 @@ same files are what GitHub Pages serves.
 | `src/ui/localfiles.js` | files on this computer, opened into the scratchpad (or a tab of their own) and saved back |
 | `src/ui/view.js`, `src/ui/install.js` | the panels, their sizes, the theme; installing as an app |
 | `src/app.css` | the look, shared with [quedit](https://quantum.fit.vut.cz/quedit/) |
+| `src/deck.css` | jimbeamer's slides and documents, linked when a deck is first rendered |
+| `src/print.css` | printing (`media="print"`: the page does not wait for it) |
 | `manifest.webmanifest`, `sw.js` | installing as an app, and starting offline |
 | `icons/` | the logo (`icon.svg`) and its PNG renderings for app icons |
 

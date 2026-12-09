@@ -1,0 +1,79 @@
+/* meditor — printing (linked with media="print" in index.html: the page does not wait for it).
+ * Its rules stay inside @media print, so that the sheets can be read as one (src/export.js). */
+
+/* ---- printing: the rendered page alone ------------------------------------
+ *
+ * What "print or PDF…" (under download) prints, and the browser's own print too: the
+ * rendered page at the paper's full width, without the masthead, toolbar, source, file list,
+ * banners or dialogs, in the light theme's colours whatever the screen shows (tests/app.test.js
+ * keeps them equal to :root's). Code blocks, tables, figures and quotes are not split across
+ * pages where they fit on one. A jimbeamer deck prints on landscape pages, a slide a page,
+ * each as large as fits the page and centred on it.
+ */
+@media print {
+  :root:is([data-theme], :not([data-theme])) {
+    color-scheme: light;
+    --paper: #dde4e9;
+    --plate: #ffffff;
+    --panel: #eef2f5;
+    --ink: #0b1620;
+    --ink-soft: #46596a;
+    --ink-faint: #546673;
+    --rule: #aab9c3;
+    --rule-soft: #cad6dd;
+    --accent: #a1155b;
+    --accent-soft: #fbdcea;
+    --bad: #b53328;
+    --good: #1f7a4d;
+    --link: #1d5d8f;
+    --code-bg: #eef2f5;
+    --note: #2a6fb0;
+    --tip: #1f7a4d;
+    --important: #7a4bc2;
+    --warning: #906000;
+    --caution: #b53328;
+  }
+  html, body { height: auto; background: #fff; }
+  .app { display: block; height: auto; padding: 0; translate: none; }
+  .masthead, .toolbar, .files, .tabstrip, .editorpane, .statusbar, .split, .scrim, .previewpane > .panehead,
+  .toast, .menu, .suggest, dialog { display: none !important; }
+  .workspace { display: block; }
+  .workspace .previewpane { display: block !important; border: 0; border-radius: 0; background: none; overflow: visible; }
+  .previewscroll { overflow: visible; contain: none; }
+  .markdown-body { max-width: none; padding: 0; margin: 0; font-size: 11pt; }
+  .markdown-body .anchor, .markdown-body .mermaid-note { display: none; }
+  .markdown-body .math-display, .markdown-body .jb-math-display { overflow: visible; }
+  .markdown-body h1, .markdown-body h2, .markdown-body h3, .markdown-body h4, .markdown-body h5, .markdown-body h6 { break-after: avoid; break-inside: avoid; }
+  .markdown-body pre, .markdown-body table, .markdown-body figure, .markdown-body img, .markdown-body blockquote,
+  .markdown-body .alert, .markdown-body .markdown-alert, .markdown-body .mermaid-source, .markdown-body .math-display,
+  .markdown-body tr, .markdown-body li { break-inside: avoid; }
+  /* nothing scrolls on paper: long lines wrap, wide tables shrink to the page */
+  .markdown-body pre, .markdown-body pre code { white-space: pre-wrap; overflow-wrap: anywhere; overflow: visible; }
+  .markdown-body table { display: table; width: auto; max-width: 100%; overflow: visible; }
+  .markdown-body tr:nth-child(2n) td { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  /* jimbeamer: on landscape pages (the named page "deck", below), a slide a page. The deck is
+     as wide as the page, or narrower when that would make a slide taller than the page (4:3
+     on A4 or Letter), so that each slide fits whole; it is centred, and each slide moved
+     down to the middle of its page (a margin's % is of the deck's width: 100% × h / w is a
+     slide's height). In print, 100vh is the page's height. */
+  .markdown-body .jb-deck {
+    page: deck; gap: 0; margin: 0 auto;
+    width: min(100%, calc((100vh - 4px) * var(--jb-w) / var(--jb-h)));
+  }
+  .markdown-body .jb-frame {
+    break-inside: avoid; break-after: page; box-shadow: none; print-color-adjust: exact; -webkit-print-color-adjust: exact;
+    margin-top: max(0px, calc((100vh - 4px - 100% * var(--jb-h) / var(--jb-w)) / 2));
+  }
+  .markdown-body .jb-frame:last-child { break-after: auto; }
+  .markdown-body .jb-frame.jb-overflow { border-color: var(--rule); }
+  .markdown-body .jb-frame.jb-overflow::after, .markdown-body .jb-sectionmark { display: none; }
+  /* a jimbeamer document (documentclass: article): on portrait pages with an article's margins
+     (the named page "article", below), its text the page's whole width; headings stay with
+     what follows them, and a figure, theorem, block, displayed formula or the title block is
+     not split across pages where it fits on one */
+  .markdown-body .jb-doc { page: article; }
+  .markdown-body .jb-paper .jb-h { break-after: avoid; break-inside: avoid; }
+  .markdown-body .jb-paper :is(.jb-figure, .jb-block, .jb-theorem, .jb-math-display, .jb-columns:not(.jb-paracol), .jb-maketitle, .jb-abstract, .jb-fn) { break-inside: avoid; }
+}
+@page deck { size: landscape; margin: 10mm; }
+@page article { size: portrait; margin: 25mm 22mm; }

@@ -19,6 +19,8 @@ const SHELL = [
   './',
   'manifest.webmanifest',
   'src/app.css',
+  'src/deck.css',
+  'src/print.css',
   'src/main.js',
   'src/ui.js',
   'src/ui/account.js',
