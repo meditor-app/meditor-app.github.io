@@ -343,6 +343,7 @@ export class Vim {
   /** A key typed in normal, visual or replace mode (insert mode's are the textarea's, but <Esc>: see endInsert). */
   key(k) {
     this.begin();
+    this.pendingPut = null; // (anything typed while the clipboard is read cancels its put)
     if (this.mode === 'replace') this.replaceKey(k);
     else if (this.mode === 'insert') {
       if (k === '<Esc>' || k === '<C-[>' || k === '<C-c>') this.finishInsert(this.text, this.cursor);
@@ -363,6 +364,7 @@ export class Vim {
   /** Insert mode is left (Esc): the text and caret as typing left them. */
   endInsert(text, caret) {
     this.begin();
+    this.pendingPut = null;
     this.text = text;
     this.finishInsert(text, caret);
     return this.result();
@@ -371,6 +373,7 @@ export class Vim {
   /** The command line was entered (`line`: what was typed after ':', '/' or '?'). */
   submit(line) {
     this.begin();
+    this.pendingPut = null;
     const p = this.prompt;
     this.prompt = null;
     if (p) {
@@ -387,15 +390,21 @@ export class Vim {
   /** The command line was left without entering it. */
   cancel() {
     this.begin();
+    this.pendingPut = null;
     this.prompt = null;
     return this.result();
   }
 
-  /** The clipboard's text, read for a put from "+ or "* (null: it could not be read). */
+  /**
+   * The clipboard's text, read for a put from "+ or "* (null: it could not be read). The put
+   * is done only if nothing else was typed meanwhile (a permission prompt or a Paste button
+   * can keep the read waiting): it would go into a text that has moved on.
+   */
   clipboard(text) {
     this.begin();
-    const p = this.pendingPut;
+    let p = this.pendingPut;
     this.pendingPut = null;
+    if (this.mode === 'insert' || this.mode === 'replace') p = null;
     if (text != null) this.regs.set('+', { text, linewise: /\n$/.test(text) && text.length > 1 });
     if (p && this.regs.has('+')) {
       this.replayingClipboard = true;
@@ -494,6 +503,7 @@ export class Vim {
       j = i + 1;
     }
     if (op) {
+      const opEnd = j;
       let count2 = null;
       while (j < keys.length && isDigit(keys[j]) && (keys[j] !== '0' || count2 !== null)) {
         count2 = (count2 || 0) * 10 + Number(keys[j]);
@@ -501,6 +511,8 @@ export class Vim {
       }
       if (j >= keys.length) return INCOMPLETE;
       const total = count || count2 ? (count || 1) * (count2 || 1) : null;
+      // (recorded with one count, d3w as 3dw: a count given to . replaces it, as in Vim)
+      const opChange = () => change({ keys: [...keys.slice(i, opEnd), ...keys.slice(j)], count: total });
       const m = keys[j];
       // dd, cc, yy, >>, <<, g~~, guu, gUU (and g~g~, gugu, gUgU)
       if (op.length === 2 && m === 'g' && j + 1 >= keys.length) return INCOMPLETE;
@@ -508,7 +520,7 @@ export class Vim {
         const l = lineNo(t, c);
         const l2 = Math.min(lineCount(t) - 1, l + (total || 1) - 1);
         this.operate(op, { linewise: true, l1: l, l2 }, reg, total);
-        if (op !== 'y') change();
+        if (op !== 'y') opChange();
         return true;
       }
       // a text object
@@ -517,7 +529,7 @@ export class Vim {
         const r = this.textObject(keys[j + 1], m === 'a', total || 1);
         if (!r) throw INVALID;
         this.operate(op, r, reg, total);
-        if (op !== 'y') change();
+        if (op !== 'y') opChange();
         return true;
       }
       if (m === '/' || m === '?') {
@@ -530,7 +542,7 @@ export class Vim {
       const r = this.motion(mv, total, op);
       if (!r) throw INVALID;
       this.operate(op, this.rangeOf(r), reg, total);
-      if (op !== 'y') change();
+      if (op !== 'y') opChange();
       return true;
     }
 
@@ -1036,6 +1048,35 @@ export class Vim {
       default:
         return null;
     }
+  }
+
+  /** iw, aw (`around`), iW, aW in a visual selection already made: it grows by `count` more. */
+  growByWord(around, count, big) {
+    const t = this.text;
+    const back = this.cursor < this.anchor;
+    const from = back ? (this.cursor > 0 ? bwd(t, this.cursor, 1) : -1) : fwd(t, this.cursor, 1);
+    if (from < 0 || from >= t.length || t[from] === '\n') return;
+    const c = this.cursor;
+    this.cursor = from;
+    let r;
+    try {
+      r = this.wordObject(around, count, big);
+    } finally {
+      this.cursor = c;
+    }
+    if (!r || r.end <= r.start) return;
+    if (!back) {
+      this.cursor = charStart(t, r.end - 1);
+      return;
+    }
+    let start = r.start;
+    // aw on the blanks before: the word before them too
+    if (around && cls(t[from], big) === 0) {
+      const L = lineStart(t, start);
+      const k = start > L ? cls(t[start - 1], big) : 0;
+      while (k && start > L && cls(t[start - 1], big) === k) start--;
+    }
+    this.cursor = start;
   }
 
   wordObject(around, count, big) {
@@ -1642,7 +1683,19 @@ export class Vim {
         return true;
       case 'i': case 'a': {
         if (i + 1 >= keys.length) return INCOMPLETE;
-        const r = this.textObject(keys[i + 1], k === 'a', count || 1);
+        const obj = keys[i + 1];
+        const grow = this.mode === 'visual' && this.anchor !== this.cursor;
+        if (grow && (obj === 'w' || obj === 'W')) {
+          // a selection of more than one character grows by the next word (or blanks): the
+          // one before it, when the cursor is at its start
+          this.growByWord(k === 'a', count || 1, obj === 'W');
+          return true;
+        }
+        let r = this.textObject(obj, k === 'a', count || 1);
+        // the pair the selection is already: the one around it
+        if (grow && r && !r.linewise && /^[()b[\]{}B<>]$/.test(obj) && r.start >= s && r.end <= e) {
+          r = this.textObject(obj, k === 'a', (count || 1) + 1);
+        }
         if (!r) throw INVALID;
         if (r.linewise) {
           if (this.mode === 'visual') this.mode = 'vline';

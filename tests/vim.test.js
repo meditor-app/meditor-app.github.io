@@ -425,6 +425,25 @@ test('v and V select, and operators act on the selection', () => {
   t('a|bc', 'vl<Esc>', 'ab|c');
 });
 
+test('a text object again in visual mode grows the selection (as in Vim)', () => {
+  const p = (marked, keys, want) => {
+    const q = new Page(marked);
+    q.keys(keys);
+    assert.equal(q.shown, want, `${JSON.stringify(marked)} ${keys}`);
+  };
+  p('|one two three', 'viwiw', '[one ]two three');
+  p('|one two three', 'viwiwiw', '[one two] three');
+  p('|one two three', 'vawaw', '[one two ]three');
+  p('one two |three', 'viwoiw', 'one two[ three]');
+  p('one two |three', 'viwoaw', 'one [two three]');
+  p('one |two three', 'vlliw', 'one [two ]three');
+  p('one |two three', 'vlhiw', 'one [two] three'); // (one character: the word around it)
+  p('x (a (b|c) d) y', 'vi(i(', 'x ([a (bc) d]) y');
+  p('x (a (b|c) d) y', 'va(a(', 'x [(a (bc) d)] y');
+  p('x (a (b|c) d) y', 'vi(a(', 'x (a [(bc)] d) y');
+  p('x (a (b|c) d) y', 'va(i(', 'x ([a (bc) d]) y');
+});
+
 test('the selection shown: v from anchor to cursor, inclusive; V whole lines', () => {
   const p = new Page('a|bcd\nef');
   p.keys('vl');
@@ -470,6 +489,15 @@ test('. repeats the last change, counts and insertions too', () => {
   t('|ab', 'u', '|ab');
 });
 
+test('a count given to . replaces the change\'s, the one after the operator too (as in Vim)', () => {
+  t('|a b c d e f g h', 'd3w2.', '|f g h');
+  t('|a b c d e f g h', 'd3w2..', '|h');
+  t('|a b c d e f g h', 'd3w.', '|g h');
+  t('|a b c d e f g h', '2d2w.', '|');
+  t('|a\nb\nc\nd\ne', 'd2d.', '|e');
+  t('|a\nb\nc\nd\ne', 'd2d1.', '|d\ne');
+});
+
 test('. without a change before does nothing', () => {
   t('|ab', '.', '|ab');
 });
@@ -503,6 +531,30 @@ test('"+ and "*: the system clipboard, written and read through the page', () =>
   q.clip = null;
   q.keys('"+p');
   assert.match(q.msgs.at(-1), /clipboard/);
+});
+
+test('a put from the clipboard is dropped if keys are typed while it is read', () => {
+  // (the page reads the clipboard after the key: a permission prompt, Firefox's Paste button)
+  const v = new Vim();
+  v.sync('abc', 0);
+  for (const k of '"+p') v.key(k);
+  v.key('A');
+  v.sync('abcx', 4); // typed meditor-side meanwhile
+  let r = v.clipboard('CLIP');
+  assert.equal(r.text, 'abcx');
+  assert.equal(r.mode, 'insert');
+  assert.equal(r.changed, false);
+  // a motion meanwhile: no put either (and the register has the clipboard's text)
+  v.endInsert('abcx', 4);
+  for (const k of '"+p') v.key(k);
+  v.key('0');
+  r = v.clipboard('CLIP');
+  assert.equal(r.text, 'abcx');
+  assert.equal(v.regs.get('+').text, 'CLIP');
+  // nothing meanwhile: put
+  for (const k of '"+P') v.key(k);
+  r = v.clipboard('Y');
+  assert.equal(r.text, 'Yabcx');
 });
 
 // ---------------------------------------------------------------- undo

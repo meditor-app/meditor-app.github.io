@@ -172,6 +172,17 @@ test('the service worker keeps only the app itself as the page to start offline'
   assert.equal(await sw.navigate('https://meditor-app.github.io/meditor/'), null);
 });
 
+test('an edit of meditor\'s own is followed up once, not again by the input event it fires', () => {
+  // #128: execCommand('insertText') fires 'input' at once, so onInput ran the after-edit work
+  // (undo, draft, highlighting, find, counts) and applyEdit then ran it again
+  const ed = read('src/ui/editor.js');
+  const onInput = ed.slice(ed.indexOf('export function onInput('), ed.indexOf('\n}\n', ed.indexOf('export function onInput(')));
+  assert.match(onInput, /^\s*if \(ownEdit\) return;/m);
+  assert.ok(onInput.indexOf('if (ownEdit) return;') < onInput.indexOf('onTextChanged()'));
+  const apply = ed.slice(ed.indexOf('export function applyEdit('), ed.indexOf('\n}\n', ed.indexOf('export function applyEdit(')));
+  assert.match(apply, /ownEdit = true;[\s\S]*execCommand[\s\S]*ownEdit = false;[\s\S]*drafts\.edit\(\);\s*onTextChanged\(\);\s*$/);
+});
+
 test('package.json asks for a Node that has what the code uses', () => {
   // src/auth.js uses the global `crypto` (Web Crypto), which Node has without a flag from 19 on
   const pkg = JSON.parse(read('package.json'));

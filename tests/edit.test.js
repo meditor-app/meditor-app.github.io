@@ -70,6 +70,9 @@ test('line prefixes, lists, headings', () => {
   assert.equal(show(togglePrefix(S('[1. a]'), '- ')), '[- a]');
   assert.equal(show(orderedList(S('[a\nb\nc]'))), '[1. a\n2. b\n3. c]');
   assert.equal(show(taskList(S('[- a]'))), '[- [ ] a]');
+  // the tasks among them keep their boxes, ticked ones ticked
+  const mixed = '- a\n- [x] b\n1. [X]  c\nd';
+  assert.equal(taskList({ text: mixed, start: 0, end: mixed.length }).text, '- [ ] a\n- [x] b\n- [X]  c\n- [ ] d');
   assert.equal(show(heading(S('ti|tle'), 2)), '## ti|tle');
   assert.equal(show(heading(S('## ti|tle'), 2)), 'ti|tle');
   assert.equal(show(heading(S('# ti|tle'), 3)), '### ti|tle');
@@ -122,6 +125,12 @@ test('Enter continues lists and quotes', () => {
   assert.equal(show(continueList(S('>|foo'))), '>\n>|foo');
   assert.equal(show(continueList(S('> > |foo'))), '> > \n> > |foo');
   assert.equal(continueList(S('plain|')), null);
+  // not in a fenced code block: a diff, a shell's prompt, numbered output
+  assert.equal(continueList(S('```\n- a|')), null);
+  assert.equal(continueList(S('~~~diff\n- |')), null);
+  assert.equal(continueList(S('```\n> ls|')), null);
+  assert.equal(continueList(S('- x\n  ```\n  1. a|')), null);
+  assert.equal(show(continueList(S('```\nx\n```\n- a|'))), '```\nx\n```\n- a\n- |');
 });
 
 test('task boxes tick in the source', () => {
