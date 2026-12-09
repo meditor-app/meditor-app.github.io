@@ -1,6 +1,8 @@
 // The page's IndexedDB database: pasted images (see images.js), the drafts' earlier versions
 // and the bin (history.js), and the files on this computer: the scratchpad's, and those open in
-// tabs of their own (localfiles.js).
+// tabs of their own (localfiles.js). And a second one, of what was read from GitHub, kept to
+// show at once on the next start (repocache.js): it can be lost at any time, so it has a
+// database of its own, never upgraded together with the first.
 
 import { status } from './context.js';
 
@@ -27,12 +29,33 @@ export const IDB = { name: 'meditor', version: 3, store: 'images', versions: 've
 // its open.
 const IDB_TIMEOUT = 8000;
 const IDB_CHANNEL = 'meditor:idb-open';
-let idb = null;
-let idbUpgrade = null; // the upgrade this page has under way: aborted when the page is left
+const opened = new Map(); // a database's name -> the promise of this page's connection to it
+const upgrades = new Set(); // the upgrades this page has under way: aborted when the page is left
 // beforeunload or pagehide came, and no sign since that the user stayed (boot() says so too)
 export const lifecycle = { leaving: false };
 
-function openIdb() {
+/** The page's database (IDB), its stores made as it is first opened. */
+const MAIN = {
+  name: IDB.name,
+  version: IDB.version,
+  upgrade(db) {
+    const has = (n) => db.objectStoreNames.contains(n);
+    if (!has(IDB.store)) db.createObjectStore(IDB.store, { keyPath: 'id' }).createIndex('doc', 'doc');
+    if (!has(IDB.versions)) db.createObjectStore(IDB.versions, { keyPath: 'id', autoIncrement: true }).createIndex('key', 'key');
+    if (!has(IDB.bin)) db.createObjectStore(IDB.bin, { keyPath: 'id', autoIncrement: true }).createIndex('key', 'key');
+    if (!has(IDB.files)) db.createObjectStore(IDB.files);
+  },
+};
+
+const openIdb = () => openDatabase(MAIN);
+
+/**
+ * This page's connection to the database `spec` ({name, version, upgrade(db), quiet}), opened
+ * once (and again after it failed or was let go of). `quiet`: its troubles are not the user's
+ * to hear of (a cache).
+ */
+function openDatabase(spec) {
+  let idb = opened.get(spec.name);
   if (!idb && lifecycle.leaving) return Promise.reject(new Error('the page is being left'));
   if (!idb) {
     const p = new Promise((resolve, reject) => {
@@ -45,47 +68,44 @@ function openIdb() {
         channel = new BroadcastChannel(IDB_CHANNEL);
         channel.onmessage = () => {}; // (only to be evicted by: it is never read)
       } catch { /* no BroadcastChannel */ }
-      const opened = () => { channel?.close(); channel = null; };
-      try { req = indexedDB.open(IDB.name, IDB.version); } catch (e) { opened(); reject(e); return; }
+      const answered = () => { channel?.close(); channel = null; };
+      try { req = indexedDB.open(spec.name, spec.version); } catch (e) { answered(); reject(e); return; }
       const timer = setTimeout(() => {
         reject(new Error('this browser’s storage (IndexedDB) does not answer'));
         // should it answer after all, that connection is not kept: the next call opens anew
         req.addEventListener('success', () => req.result.close());
       }, IDB_TIMEOUT);
       req.onupgradeneeded = () => {
-        idbUpgrade = req.transaction;
-        idbUpgrade.addEventListener('complete', () => { idbUpgrade = null; });
-        idbUpgrade.addEventListener('abort', () => { idbUpgrade = null; });
-        const db = req.result;
-        const has = (n) => db.objectStoreNames.contains(n);
-        if (!has(IDB.store)) db.createObjectStore(IDB.store, { keyPath: 'id' }).createIndex('doc', 'doc');
-        if (!has(IDB.versions)) db.createObjectStore(IDB.versions, { keyPath: 'id', autoIncrement: true }).createIndex('key', 'key');
-        if (!has(IDB.bin)) db.createObjectStore(IDB.bin, { keyPath: 'id', autoIncrement: true }).createIndex('key', 'key');
-        if (!has(IDB.files)) db.createObjectStore(IDB.files);
+        const tx = req.transaction;
+        upgrades.add(tx);
+        tx.addEventListener('complete', () => upgrades.delete(tx));
+        tx.addEventListener('abort', () => upgrades.delete(tx));
+        spec.upgrade(req.result);
       };
       req.onsuccess = () => {
-        opened();
+        answered();
         clearTimeout(timer);
         const db = req.result;
         // a newer meditor in another tab upgrades the database: let it (this tab opens it again)
         db.onversionchange = () => {
           db.close();
-          if (idb === p) idb = null;
+          if (opened.get(spec.name) === p) opened.delete(spec.name);
         };
         resolve(db);
       };
       req.onerror = () => {
-        opened();
+        answered();
         clearTimeout(timer);
         // a newer meditor in another tab has upgraded the database: this page is out of date
-        if (req.error?.name === 'VersionError') status('A newer meditor is open in another tab or window: reload this one, so that it can keep pasted images, earlier versions of drafts and the scratchpad’s file.', 'warn');
+        if (req.error?.name === 'VersionError' && !spec.quiet) status('A newer meditor is open in another tab or window: reload this one, so that it can keep pasted images, earlier versions of drafts and the scratchpad’s file.', 'warn');
         reject(req.error);
       };
       // a tab of an older meditor (before onversionchange above) holds the database open
-      req.onblocked = () => status('A meditor tab or window of an older version is open: reload or close it, so that this one can keep pasted images and earlier versions of drafts.', 'warn');
+      req.onblocked = () => spec.quiet || status('A meditor tab or window of an older version is open: reload or close it, so that this one can keep pasted images and earlier versions of drafts.', 'warn');
     });
     idb = p;
-    p.catch(() => { if (idb === p) idb = null; });
+    opened.set(spec.name, p);
+    p.catch(() => { if (opened.get(spec.name) === p) opened.delete(spec.name); });
   }
   return idb;
 }
@@ -97,11 +117,12 @@ function openIdb() {
  */
 export function closeIdb() {
   lifecycle.leaving = true;
-  try { idbUpgrade?.abort(); } catch { /* done meanwhile */ }
-  idbUpgrade = null;
-  const p = idb;
-  idb = null;
-  p?.then((db) => db.close(), () => {});
+  for (const tx of upgrades) {
+    try { tx.abort(); } catch { /* done meanwhile */ }
+  }
+  upgrades.clear();
+  for (const p of opened.values()) p.then((db) => db.close(), () => {});
+  opened.clear();
 }
 
 /**
@@ -114,6 +135,22 @@ export async function idbDo(mode, fn, name = IDB.store) {
     const tx = db.transaction(name, mode);
     const r = fn(tx.objectStore(name));
     tx.oncomplete = () => resolve(r?.result);
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
+/**
+ * Runs `fn(stores)` in a transaction on the stores `names` of the database `spec` (see
+ * openDatabase), `stores` by name; resolves with what `fn` returned (a request: its result),
+ * once done.
+ */
+export async function dbDo(spec, names, mode, fn) {
+  const db = await openDatabase(spec);
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(names, mode);
+    const r = fn(Object.fromEntries(names.map((n) => [n, tx.objectStore(n)])));
+    tx.oncomplete = () => resolve(r instanceof IDBRequest ? r.result : r);
     tx.onerror = () => reject(tx.error);
     tx.onabort = () => reject(tx.error);
   });

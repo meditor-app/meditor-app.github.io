@@ -13,6 +13,7 @@
 //   SMOKE_ARTIFACTS=dir      write the log and, for each failed check, a screenshot there
 
 import { spawn, execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mkdtempSync, mkdirSync, copyFileSync, readFileSync, writeFileSync, rmSync, existsSync, statSync, readdirSync } from 'node:fs';
 import { join, dirname, extname, resolve, sep } from 'node:path';
@@ -305,7 +306,7 @@ function github(req, origin) {
   if (method === 'GET' && p === '/user/repos') return [200, []]; // (the open… dialog's list)
   if (method === 'GET' && p === R) {
     return [200, {
-      name: REPO, full_name: `${OWNER}/${REPO}`, owner: { login: OWNER }, private: false, visibility: 'public',
+      name: REPO, full_name: `${OWNER}/${REPO}`, owner: { login: OWNER }, private: api.private, visibility: api.private ? 'private' : 'public',
       default_branch: 'main', permissions: { admin: false, push: true, pull: true }, fork: false, description: 'smoke', pushed_at: '2026-01-01T00:00:00Z',
     }];
   }
@@ -343,7 +344,7 @@ function github(req, origin) {
   }
   return [404, { message: 'Not Found (not mocked)' }];
 }
-const api = { calls: [], unmocked: [], made: 0, commit: null, hold: null }; // (hold: a promise the API's writes wait for)
+const api = { calls: [], unmocked: [], made: 0, commit: null, hold: null, holdReads: null, private: false }; // (hold: a promise the API's writes wait for; holdReads(path): one its reads wait for)
 // a check that leaves the page with changes it asks about (beforeunload) sets `accept`
 const leaving = { accept: false };
 
@@ -553,13 +554,13 @@ async function main() {
       }
       const cors = [
         { name: 'Access-Control-Allow-Origin', value: '*' },
-        { name: 'Access-Control-Expose-Headers', value: 'Link, X-RateLimit-Remaining, X-RateLimit-Reset' },
+        { name: 'Access-Control-Expose-Headers', value: 'ETag, Link, X-RateLimit-Remaining, X-RateLimit-Reset' },
       ];
       if (request.method === 'OPTIONS') {
         await cdp.send('Fetch.fulfillRequest', {
           requestId, responseCode: 204, body: '',
           responseHeaders: [...cors, { name: 'Access-Control-Allow-Methods', value: 'GET, POST, PATCH, PUT, DELETE' },
-            { name: 'Access-Control-Allow-Headers', value: 'Authorization, Content-Type, Accept, X-GitHub-Api-Version' }],
+            { name: 'Access-Control-Allow-Headers', value: 'Authorization, Content-Type, Accept, If-None-Match, X-GitHub-Api-Version' }],
         });
         return;
       }
@@ -567,15 +568,23 @@ async function main() {
       try { body = request.postData ? JSON.parse(request.postData) : undefined; } catch { body = request.postData; }
       const path = decodeURIComponent(url.pathname) + url.search;
       if (api.hold && request.method !== 'GET') { api.waiting = true; await api.hold; }
+      if (api.holdReads && request.method === 'GET') await api.holdReads(path);
       const auth = request.headers.Authorization || request.headers.authorization;
-      const [status, json] = auth === 'Bearer smoke-fake-token' ? github({ method: request.method, path, body }, origin)
+      let [status, json] = auth === 'Bearer smoke-fake-token' ? github({ method: request.method, path, body }, origin)
         : [401, { message: 'Bad credentials' }];
+      // a repository and a file list have ETags, as GitHub's: asked for with the one it has,
+      // nothing changed, the page gets a 304, without a body (#132)
+      const headers = [...cors, { name: 'Content-Type', value: 'application/json; charset=utf-8' }];
+      if (request.method === 'GET' && status === 200 && /^\/repos\/[^/]+\/[^/]+(\/git\/trees\/[^/?]+\?recursive=1)?$/.test(path)) {
+        const etag = `W/"${createHash('sha1').update(JSON.stringify(json)).digest('hex')}"`;
+        headers.push({ name: 'ETag', value: etag });
+        if ((request.headers['If-None-Match'] || request.headers['if-none-match']) === etag) status = 304;
+      }
       api.calls.push({ method: request.method, path, body, status });
       if (status === 404) api.unmocked.push(`${request.method} ${path}`);
       await cdp.send('Fetch.fulfillRequest', {
-        requestId, responseCode: status,
-        responseHeaders: [...cors, { name: 'Content-Type', value: 'application/json; charset=utf-8' }],
-        body: b64(JSON.stringify(json)),
+        requestId, responseCode: status, responseHeaders: headers,
+        body: status === 304 ? '' : b64(JSON.stringify(json)),
       });
     } catch (e) {
       problems.push(`mock: ${e.message}`);
@@ -2262,6 +2271,134 @@ async function main() {
   }, ['tabs']);
 
   // 5b ---------------------------------------------------------------
+
+  await check('kept (#132): a file read before shows at once on the next start, before GitHub answers, and is then checked (304s, not read again); changed on GitHub, it follows, a draft typed meanwhile offered to merge; not committed unchecked; a private repository’s forgotten on signing out', async () => {
+    const at = `${origin}/?kept#repo=${OWNER}/${REPO}&ref=main&path=docs/guide.md`;
+    const guide = FILES['docs/guide.md'];
+    const shows = (text) => `document.getElementById('docPath').textContent.includes('docs/guide.md') && document.getElementById('src').value === ${JSON.stringify(text)}`;
+    const unverified = () => evaluate(`import('/src/ui/document.js').then((m) => !!m.active.unverified)`);
+    // what the page keeps (src/ui/repocache.js): the records' {key, private, user}
+    const kept = () => evaluate(`new Promise((ok) => {
+      const r = indexedDB.open('meditor-cache');
+      r.onupgradeneeded = () => r.transaction.abort(); // (the page makes it, not this)
+      r.onerror = () => ok(null);
+      r.onsuccess = () => {
+        const db = r.result;
+        const q = db.transaction('seen').objectStore('seen').getAll();
+        q.onsuccess = () => { db.close(); ok(q.result.map((x) => ({ key: x.key, private: x.private, user: x.user }))); };
+        q.onerror = () => { db.close(); ok(null); };
+      };
+    })`);
+    const keptAll = async (keys) => { const k = await kept(); return !!k && keys.every((key) => k.some((x) => x.key === key)); };
+    const treeKey = `tree:${OWNER}/${REPO}@main`;
+    // (the reads held: the page starts with GitHub not answering, not even who is signed in)
+    // (pass(path): those let through)
+    let held = [];
+    let pass = () => false;
+    const hold = () => {
+      held = [];
+      pass = () => false;
+      api.holdReads = (path) => (pass(path) ? Promise.resolve() : new Promise((ok) => held.push({ path, ok })));
+    };
+    const letThrough = (p) => {
+      pass = p;
+      for (const h of held.filter((x) => p(x.path))) h.ok();
+      held = held.filter((x) => !p(x.path));
+    };
+    const release = () => {
+      letThrough(() => true);
+      api.holdReads = null;
+    };
+    const callsSince = (n) => api.calls.slice(n).map((c) => `${c.method} ${c.path.replace(`/repos/${OWNER}/${REPO}`, '')} ${c.status}`);
+    try {
+      await evaluate(`localStorage.removeItem(${JSON.stringify(draftKey('docs/guide.md'))})`);
+      await navigate(at);
+      await waitFor('docs/guide.md', shows(guide.text));
+      await settle();
+      for (let i = 0; i < 40 && !await keptAll([treeKey, `blob:${guide.sha}`]); i++) await sleep(50);
+      assert(await keptAll([treeKey, `blob:${guide.sha}`]), `not kept: ${JSON.stringify(await kept())}`);
+
+      // the next start: shown before GitHub answers anything, then checked
+      hold();
+      let n = api.calls.length;
+      const t0 = Date.now();
+      await navigate(at);
+      await waitFor('docs/guide.md, as kept, before GitHub answers', shows(guide.text));
+      const ms = await evaluate(`Math.round(performance.now())`);
+      log(`    shown as kept ${ms} ms after the page began loading (${Date.now() - t0} ms here), no API request answered`);
+      assert(api.calls.length === n && await unverified(), `GitHub answered first (${callsSince(n).join(', ')}), or it was not shown as kept`);
+      assert(await evaluate(`document.getElementById('tree').textContent.includes('guide.md') && document.querySelector('#preview h1')?.textContent.includes('Guide') !== false`), 'the file list is not shown');
+      // not committed on until it is checked (GitHub has said who is signed in, not yet what the file is)
+      letThrough((path) => path === '/user');
+      await waitFor('the account', `document.getElementById('account').textContent.includes('smoke-user')`);
+      await evaluate(`import('/src/ui/commit.js').then((m) => m.openCommitDialog())`);
+      assert(await evaluate(`!document.getElementById('commitDlg').open && window.smokeToasts.some((t) => t.includes('still being checked'))`), 'the commit dialog opened on what was kept, unchecked');
+      assert(await unverified(), 'checked before the file list was read');
+      release();
+      await waitFor('it checked', `import('/src/ui/document.js').then((m) => !m.active.unverified)`);
+      await settle();
+      let calls = callsSince(n);
+      assert(calls.includes('GET  304') && calls.includes('GET /git/trees/main?recursive=1 304'), `the repository and its file list were not asked for with their ETags: ${calls.join(', ')}`);
+      assert(!calls.some((c) => c.includes('/contents/docs/guide.md')), `the file was read again: ${calls.join(', ')}`);
+      assert(await evaluate(shows(guide.text)), 'the text changed');
+
+      // changed on GitHub since: shown as kept, then as it is now
+      FILES['docs/guide.md'] = { sha: sha('b3'), text: `${guide.text}\nChanged on GitHub.\n` };
+      hold();
+      n = api.calls.length;
+      await navigate(at);
+      await waitFor('docs/guide.md as kept', shows(guide.text));
+      release();
+      await waitFor('its latest version', shows(FILES['docs/guide.md'].text));
+      await waitFor('a word of it', `window.smokeToasts.some((t) => t.includes('has changed on GitHub since'))`);
+      await settle();
+      calls = callsSince(n);
+      assert(calls.includes('GET /git/trees/main?recursive=1 200') && calls.includes('GET /contents/docs/guide.md?ref=main 200'), `not read anew: ${calls.join(', ')}`);
+      for (let i = 0; i < 40 && !await keptAll([`blob:${sha('b3')}`]); i++) await sleep(50);
+
+      // typed over before the check: a draft of the version shown, offered to merge with GitHub's
+      const shown = FILES['docs/guide.md'].text;
+      FILES['docs/guide.md'] = { sha: sha('b4'), text: `${shown}Again.\n` };
+      hold();
+      await navigate(at);
+      await waitFor('docs/guide.md as kept', shows(shown));
+      await typeInEditor('Typed before the check.\n');
+      release();
+      await waitFor('the draft offered against GitHub’s version', `!document.getElementById('banner').hidden && document.getElementById('banner').textContent.includes('changed on GitHub since')
+        && [...document.querySelectorAll('#banner button')].some((b) => b.textContent.startsWith('merge'))`);
+      const d = JSON.parse(await evaluate(`localStorage.getItem(${JSON.stringify(draftKey('docs/guide.md'))})`));
+      assert(d?.text.includes('Typed before the check.') && d.sha === sha('b3'), `the draft: ${JSON.stringify(d)?.slice(0, 200)}`);
+      await settle();
+    } finally {
+      release();
+      FILES['docs/guide.md'] = guide;
+      await evaluate(`localStorage.removeItem(${JSON.stringify(draftKey('docs/guide.md'))})`).catch(() => {});
+    }
+
+    // a private repository's: kept with the account; forgotten on signing out
+    api.private = true;
+    try {
+      await navigate(at);
+      await waitFor('docs/guide.md', shows(guide.text));
+      await settle();
+      const mine = async () => (await kept() || []).filter((x) => x.private && x.user === 'smoke-user').length;
+      for (let i = 0; i < 40 && await mine() < 2; i++) await sleep(50);
+      assert(await mine() >= 2, `not kept as private: ${JSON.stringify(await kept())}`);
+      await evaluate(`import('/src/ui/account.js').then((m) => m.signOut())`);
+      let left = [];
+      for (let i = 0; i < 40; i++) {
+        left = (await kept() || []).filter((x) => x.private);
+        if (!left.length) break;
+        await sleep(50);
+      }
+      assert(!left.length, `kept after signing out: ${JSON.stringify(left)}`);
+    } finally {
+      api.private = false;
+      await evaluate(`localStorage.setItem('meditor:auth', JSON.stringify({ kind: 'pat', token: 'smoke-fake-token', id: 'smoke' }))`);
+      await navigate(`${origin}/`);
+      await settle();
+    }
+  }, ['repository']);
 
   await check('long document: rendered by the worker, links resolved; typing patches the page and keeps the keystroke cheap', async () => {
     await navigate(`${origin}/?long#repo=${OWNER}/${REPO}&ref=main&path=docs/long.md`);

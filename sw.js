@@ -89,6 +89,7 @@ const SHELL = [
   'src/ui/palette.js',
   'src/ui/quickswitch.js',
   'src/ui/recent.js',
+  'src/ui/repocache.js',
   'src/ui/repos.js',
   'src/ui/scrollsync.js',
   'src/ui/share.js',
