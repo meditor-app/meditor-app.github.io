@@ -2384,10 +2384,17 @@ function directive(node, name, args, overlay, at, ctx) {
     const skipped = (children, what) => {
       if (!children.length) return '';
       ctx.notTaken++;
+      // what it numbers LaTeX never sees: the counters (and its footnotes) are put back after
+      const { equations, theorems, figures, noteCount, noteNums, noteList } = ctx;
+      ctx.noteNums = new Map(noteNums);
+      ctx.noteList = [...noteList];
       try {
-        return `<div class="jb-skipped">${tag(`not in this build: ${what}`)}${scoped(ctx, () => flow(children))}</div>`;
+        // nor its overlays: the preview would step through slides the deck does not have
+        const html = scoped(ctx, () => flow(children)).replace(/ data-jb-mode="[^"]*"(?: data-jb-ov="[^"]*")?/g, '');
+        return `<div class="jb-skipped">${tag(`not in this build: ${what}`)}${html}</div>`;
       } finally {
         ctx.notTaken--;
+        Object.assign(ctx, { equations, theorems, figures, noteCount, noteNums, noteList });
       }
     };
     const say = `@${name} ${v}`;
@@ -2408,9 +2415,10 @@ function directive(node, name, args, overlay, at, ctx) {
   }
   if (name === 'column' || name === 'minipage') {
     // `{0.3\textwidth}` as LaTeX; anything else friendly: `0.3` and `30%` a fraction of the
-    // line, `4cm` a length
-    const w = args.match(/^\{([^{}]*)\}/);
-    const friendly = !w && args && !/^[[{<]/.test(args) ? relativeLength(args) ?? args : '';
+    // line, `4cm` a length; either after a position, `[t]`, as LaTeX has it
+    const a = args.replace(/^\[[^\]]*\]\s*/, '');
+    const w = a.match(/^\{([^{}]*)\}/);
+    const friendly = !w && a && !/^[[{<]/.test(a) ? relativeLength(a) ?? a : '';
     const len = node.ratio != null ? `${round(node.ratio * 100)}%` : columnWidth(cssLength(w ? w[1] : friendly, ctx), ctx);
     return `<div class="jb-column"${len ? ` data-jb-width="${escapeHtml(len)}"` : ''}${at}>${flow(node.children)}</div>`;
   }
@@ -2541,14 +2549,20 @@ function mathRows(body) {
     const c = body[i];
     if (c === '{') depth++;
     else if (c === '}') depth--;
-    else if (c === '\\') {
-      if (body.startsWith('\\begin{', i)) { depth++; i += 6; continue; }
-      if (body.startsWith('\\end{', i)) { depth--; i += 4; continue; }
+    else if (c === '%') {
+      // a comment (kept in its row): its braces and \\ are none
+      const e = body.indexOf('\n', i);
+      i = e < 0 ? body.length : e;
+    } else if (c === '\\') {
+      // (past the name's braces, which would count again)
+      const env = /^\\(begin|end)\{[^{}]*\}/.exec(body.slice(i, i + 64));
+      if (env) { depth += env[1] === 'begin' ? 1 : -1; i += env[0].length - 1; continue; }
       if (body[i + 1] === '\\' && depth === 0) {
         rows.push(body.slice(from, i));
         let j = i + 2;
         if (body[j] === '*') j++;
-        const opt = body.slice(j).match(/^\s*\[[^\]]*\]/);
+        // amsmath takes [len] only right after it: a row may start with [x, y]
+        const opt = body.slice(j).match(/^\[[^\]]*\]/);
         if (opt) j += opt[0].length;
         from = j;
         i = j - 1;
@@ -2619,7 +2633,7 @@ function rawEnvironment(name, text, ctx) {
       const cols = body.split(/\\column\b/).slice(1);
       if (!cols.length) return latexCode(text);
       return `<div class="jb-columns">${cols.map((c) => {
-        const w = c.match(/^\s*\{([^{}]*)\}/);
+        const w = c.match(/^\s*(?:\[[^\]]*\]\s*)?\{([^{}]*)\}/); // \column[t]{width}
         const len = w ? columnWidth(cssLength(w[1], ctx), ctx) : '';
         return `<div class="jb-column"${len ? ` data-jb-width="${escapeHtml(len)}"` : ''}>${latexBlock(w ? c.slice(w[0].length) : c, ctx)}</div>`;
       }).join('')}</div>`;
@@ -2969,6 +2983,7 @@ function ownMacroEnd(text, j, m) {
       j = e + 1;
     } else if (text[k] === '\\') {
       const c = /^\\(?:[A-Za-z@]+|[\s\S])/.exec(text.slice(k, k + 64));
+      if (!c) break; // a backslash last in the text, as while typing \foo\bar
       j = k + c[0].length;
     } else if (k < text.length && !/[\s{}]/.test(text[k])) {
       j = k + String.fromCodePoint(text.codePointAt(k)).length;

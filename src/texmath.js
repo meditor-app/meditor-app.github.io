@@ -401,6 +401,15 @@ class Src {
     this.i = Math.min(this.s.length, end + 1);
     return t;
   }
+
+  /**
+   * After a `\\`: its `*` and its `[…]`. amsmath takes the bracket only right after them
+   * (a next row may start with [x, y]); LaTeX's own array looks past spaces for it.
+   */
+  rowOpt(spaces = false) {
+    if (this.s[this.i] === '*') this.i++;
+    if (spaces || this.s[this.i] === '[') this.rawOpt();
+  }
 }
 
 /** A dimension (`2pt`, `-1.5em`, `3mu`) in em; null if it is not one. */
@@ -495,7 +504,7 @@ function parseList(src, ctx, mode) {
       if (name === '\\' || name === 'cr' || name === 'newline') {
         if (cellEnds) return finish('\\');
         src.i += 1 + name.length;
-        src.rawOpt();
+        src.rowOpt();
         continue;
       }
       if (name === 'end') {
@@ -1054,8 +1063,7 @@ function table(src, ctx, name, braced) {
     if (r.stop === '\\') {
       const c = src.peekCommand();
       src.i += 1 + c.length;
-      if (src.s[src.i] === '*') src.i++;
-      src.rawOpt();
+      src.rowOpt(name === 'array' || name === 'subarray' || name.startsWith('eqnarray'));
       rows.push(row);
       row = [];
       continue;
@@ -1132,7 +1140,7 @@ export function texToMathML(tex, { display = false, macros = null, scoped = fals
     if (r.stop === '\\') {
       const c = src.peekCommand();
       src.i += 1 + c.length;
-      src.rawOpt();
+      src.rowOpt();
       row.push(cell);
       rows.push(row);
       row = [];

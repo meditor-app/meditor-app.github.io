@@ -122,7 +122,14 @@ export function expandMacros(src, macros, opts = {}) {
   const st = tokenize(opts.hashes && DEFINER.test(s) ? s.replace(/##/g, '#') : s).reverse();
   const dp = new Array(st.length).fill(0);
   let depth = 0; // of the token just read
-  const pop = () => { depth = dp.pop() ?? 0; return st.pop(); };
+  let floor = 0; // the text below the macro being expanded (see `top`)
+  let readText = false; // whether its expansion read some of that text
+  const pop = () => {
+    depth = dp.pop() ?? 0;
+    const t = st.pop();
+    if (st.length < floor) readText = true;
+    return t;
+  };
   const unread = (t, d) => { st.push(t); dp.push(d); };
   const peek = () => st[st.length - 1];
   const skipSpace = () => { while (st.length && (isSpace(peek()) || peek()[0] === '%')) pop(); };
@@ -269,7 +276,8 @@ export function expandMacros(src, macros, opts = {}) {
     if (collect) continue;
     const e = lookup(name);
     if (!e) { emit(t); continue; }
-    if (depth === 0) { top = e; topName = t; work = 0; mark = out.length; }
+    const atTop = depth === 0;
+    if (atTop) { top = e; topName = t; work = 0; mark = out.length; }
     const d = depth + 1;
     // its arguments
     const nargs = Math.max(0, Math.min(9, e.nargs | 0));
@@ -278,6 +286,7 @@ export function expandMacros(src, macros, opts = {}) {
       args.push(opt() ?? tokenize(e.default));
       for (let k = 1; k < nargs; k++) args.push(arg() ?? []);
     } else for (let k = 0; k < nargs; k++) args.push(arg() ?? []);
+    if (atTop) { floor = st.length; readText = false; }
     const bad = BAD.get(e) || (d > MACRO_DEPTH ? `${t}: macros nested over ${MACRO_DEPTH} deep` : '');
     if (!bad && e.noexpand) { emit(e.body); continue; }
     const made = [];
@@ -290,7 +299,10 @@ export function expandMacros(src, macros, opts = {}) {
     const message = bad || (work > MACRO_WORK ? `${top ? topName : t}: expands to over ${MACRO_WORK} tokens` : '');
     if (message) {
       // the whole of the macro read from the text goes: what it made so far is dropped
-      BAD.set(top || e, message);
+      // Kept for next time only if it would fail again whatever follows: not a macro given
+      // arguments (\wrap{\loop} says nothing of \wrap{x}), nor one that read the text after
+      // it (\def\w{\wrap}). Nor the macro nested too deep: an innocent \x in \def\l{\x\l}.
+      if (top && !top.nargs && !readText) BAD.set(top, message);
       while (st.length && dp[dp.length - 1] > 0) pop();
       if (top) { count -= out.length - mark; out.length = mark; }
       fail(message);
