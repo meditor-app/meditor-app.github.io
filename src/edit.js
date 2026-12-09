@@ -286,9 +286,12 @@ export function continueList(sel) {
   if (BREAK.test(text.slice(from + quote.length, lineEnd(text, start)))) return null; // "* * *"
   const m = rest.match(/^(\s*)([-+*]|(\d+)([.)]))(\s+)(\[[ xX]\]\s+)?/);
   if (!m) {
-    if (quote && rest.trim()) return insert(sel, '\n' + quote);
-    if (quote && !rest.trim()) return { text: text.slice(0, from) + text.slice(start), start: from, end: from };
-    return null;
+    if (!quote) return null;
+    // a quote line with nothing on it but the marker: end the quote
+    if (!rest.trim() && !text.slice(start, lineEnd(text, start)).trim()) {
+      return { text: text.slice(0, from) + text.slice(start), start: from, end: from };
+    }
+    return insert(sel, '\n' + quote);
   }
   if (!rest.slice(m[0].length).trim() && start === lineEnd(text, start)) {
     // empty item: end the list
