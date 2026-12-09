@@ -50,11 +50,14 @@ export class NotTextError extends Error {
  * null if it failed). Rejects if the repository or the file cannot be read, and with a
  * NotTextError for a file that is not text or too large (known by its name, its size in the
  * list, `cur.notText(loc)` — what an earlier try found — or once read), so that it is not
- * opened either. A path that is a directory opens its README.
+ * opened either. A path that is a directory opens its README. An error reading the
+ * repository itself has `repoUnread` set.
  */
 export async function loadLocation(gh, cur, want, step = (label, fn) => fn()) {
   const newRepo = !sameRepo(want, cur.repo);
-  const repo = newRepo ? await step(`opening ${want.owner}/${want.name}`, () => gh.repo(want.owner, want.name)) : cur.repo;
+  const repo = newRepo ? await step(`opening ${want.owner}/${want.name}`, () => gh.repo(want.owner, want.name).catch((e) => {
+    throw Object.assign(e, { repoUnread: true }); // (see restoredTabFailed)
+  })) : cur.repo;
   // only needed for the branch selector: do not hold the file up for it
   const branches = newRepo ? gh.branches(repo.owner, repo.name).catch(() => null) : null;
   const ref = want.ref || repo.defaultBranch;
@@ -83,6 +86,19 @@ export async function loadLocation(gh, cur, want, step = (label, fn) => fn()) {
     }
   }
   return { repo, tree, loc, file, same, branches };
+}
+
+/**
+ * What becomes of a tab restored from an earlier visit when opening it failed with `e`
+ * (#123): 'close' when GitHub said the file is not there (a 404 once the repository was
+ * read); 'hidden' when the repository itself was not found, which is also GitHub's answer
+ * for a private repository to someone signed out (or whose sign-in expired, or whose app
+ * sign-in is not installed on it), so the tab is kept; null otherwise (kept too: a network
+ * error, say).
+ */
+export function restoredTabFailed(e) {
+  if (e?.status !== 404) return null;
+  return e.repoUnread ? 'hidden' : 'close';
 }
 
 /**

@@ -303,6 +303,8 @@ function github(req, origin) {
       default_branch: 'main', permissions: { admin: false, push: true, pull: true }, fork: false, description: 'smoke', pushed_at: '2026-01-01T00:00:00Z',
     }];
   }
+  // a private repository, to someone GitHub does not show it to
+  if (method === 'GET' && p === `/repos/${OWNER}/secret`) return [404, { message: 'Not Found' }];
   if (method === 'GET' && p === `${R}/branches`) return [200, [{ name: 'main', commit: { sha: HEAD } }]];
   if (method === 'GET' && p === `${R}/git/trees/main` && query.get('recursive') === '1') return [200, { sha: TREE, truncated: false, tree: treeEntries('', true) }];
   if (method === 'GET' && p === `${R}/git/trees/${TREE}`) return [200, { sha: TREE, truncated: false, tree: treeEntries('', false) }];
@@ -1734,6 +1736,30 @@ async function main() {
     await navigate(`${origin}/?tabs#repo=${OWNER}/${REPO}&ref=main&path=README.md`);
     await waitFor('README.md with its draft', `${src}.value.includes('One Kept') && ${front} === 'README.md' && !document.getElementById('banner').hidden`);
   }, ['commit']);
+
+  await check('tabs: one restored of a repository GitHub does not show (private, the sign-in expired) is kept, not closed as gone (#123)', async () => {
+    const tabOf = (name) => `[...document.querySelectorAll('#tabList .tab')].find((t) => t.querySelector('.nm').textContent === ${JSON.stringify(name)})`;
+    const hidden = { owner: OWNER, name: 'secret', ref: 'main', path: 'plan.md' };
+    await navigate(`${origin}/?hidden`);
+    // the tabs as a window left them, that one in front (put back after the page's own pagehide)
+    await evaluate(`(() => {
+      const v = JSON.parse(localStorage.getItem('meditor:tabs') || '{"tabs":[]}');
+      const s = JSON.stringify({ tabs: [${JSON.stringify(hidden)}].map((loc) => ({ loc })).concat(v.tabs), active: 0 });
+      const put = () => { localStorage.setItem('meditor:tabs', s); sessionStorage.setItem('meditor:tabs', s); };
+      put();
+      addEventListener('pagehide', put);
+    })()`);
+    await navigate(`${origin}/?hidden-again`);
+    await waitFor('the failure said', `document.getElementById('toast').textContent.includes('could not be opened')`);
+    const said = await evaluate(`document.getElementById('toast').textContent`);
+    assert(!said.includes('no longer on GitHub') && /secret/.test(said), `the toast says: ${said}`);
+    assert(await evaluate(`!!${tabOf('plan.md')}`), 'its tab was closed');
+    for (let i = api.unmocked.length - 1; i >= 0; i--) if (api.unmocked[i].includes(`/repos/${OWNER}/secret`)) api.unmocked.splice(i, 1);
+    expectProblems(/status of 404 .*\/repos\/[^/]+\/secret\)/);
+    // closed by hand, as anyone would who knows it is gone
+    await evaluate(`${tabOf('plan.md')}.querySelector('.tabx').click()`);
+    await waitFor('its tab closed', `!${tabOf('plan.md')}`);
+  }, ['tabs']);
 
   // 5b ---------------------------------------------------------------
 

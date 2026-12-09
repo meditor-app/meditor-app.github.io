@@ -1,7 +1,8 @@
 // #31: opening a location reads everything before the editor takes any of it over.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadLocation, latest, defaultFile, sameRepo, NotTextError } from '../src/nav.js';
+import { loadLocation, latest, defaultFile, sameRepo, NotTextError, restoredTabFailed } from '../src/nav.js';
+import { GitHub } from '../src/github.js';
 
 const R1 = { owner: 'o1', name: 'r1', defaultBranch: 'main', canPush: true };
 const R2 = { owner: 'o2', name: 'r2', defaultBranch: 'main', canPush: false };
@@ -171,4 +172,31 @@ test('a directory opens its README; a file that is not text is refused, changing
   assert.deepEqual(cur, { repo: null, tree: null, loc: null });
   assert.equal(defaultFile([file('a/README.md'), file('b.md')], 'a'), 'a/README.md');
   assert.equal(defaultFile([file('a/b/README.md'), file('b.md')], 'a'), 'b.md', 'not a README further down');
+});
+
+test('a restored tab is closed only when the repository was read; a hidden one is kept (#123)', async () => {
+  // signed out (or the sign-in expired): GitHub answers 404 for a private repository
+  const answer = (routes) => async (url) => {
+    const r = routes[url.replace('https://api.github.com', '')];
+    return r ? { ok: true, status: 200, headers: new Map(), json: async () => r }
+      : { ok: false, status: 404, headers: new Map(), json: async () => ({ message: 'Not Found' }) };
+  };
+  const want = { owner: 'o', name: 'private', ref: 'main', path: 'plan.md' };
+  const e = await loadLocation(new GitHub(null, answer({})), {}, want).catch((x) => x);
+  assert.equal(e.status, 404);
+  assert.equal(restoredTabFailed(e), 'hidden', 'not "no longer on GitHub"');
+  // the repository was read, and then GitHub had nothing where the file was (its blob, here)
+  const repo = { owner: { login: 'o' }, name: 'private', full_name: 'o/private', private: true, default_branch: 'main', permissions: { push: true } };
+  const gh = new GitHub('T', answer({
+    '/repos/o/private': repo,
+    '/repos/o/private/git/trees/main?recursive=1': { truncated: false, tree: [{ path: 'plan.md', type: 'blob', sha: 'sp', size: 2000 }] },
+    '/repos/o/private/contents/plan.md?ref=main': { type: 'file', sha: 'sp', size: 2000, encoding: 'none', content: '' },
+  }));
+  const g = await loadLocation(gh, {}, want).catch((x) => x);
+  assert.equal(g.status, 404);
+  assert.equal(restoredTabFailed(g), 'close');
+  // anything else keeps the tab, without a word about signing in
+  assert.equal(restoredTabFailed(Object.assign(new Error('offline'), { status: 0 })), null);
+  assert.equal(restoredTabFailed(Object.assign(new Error('x'), { status: 500, repoUnread: true })), null);
+  assert.equal(restoredTabFailed(new NotTextError(want, 'binary', 1)), null);
 });
