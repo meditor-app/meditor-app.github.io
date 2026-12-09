@@ -1943,9 +1943,11 @@ function swapCase(s) {
 /**
  * The name vim gives a key event (`k`: key, ctrlKey, metaKey, altKey), or null for a key
  * it leaves to the page (a shortcut, a modifier alone). Ctrl+R, Ctrl+D, Ctrl+U and Ctrl+[ are
- * vim's; the others (Ctrl+C, Ctrl+S, Ctrl+F…) and, on a Mac, ⌘ ones are the page's.
+ * vim's; the others (Ctrl+C, Ctrl+S, Ctrl+F…) and, on a Mac, ⌘ ones are the page's. On a
+ * Mac (`mac`), a character typed with Option is that character: many layouts have [ ] { } |
+ * @ ~ \ only there. Elsewhere Alt+key is a menu's or the browser's (AltGr is Ctrl+Alt).
  */
-export function vimKey(k) {
+export function vimKey(k, mac = false) {
   const { key } = k;
   if (!key || k.metaKey) return null;
   if (k.ctrlKey && !k.altKey) {
@@ -1959,6 +1961,6 @@ export function vimKey(k) {
     ArrowLeft: '<Left>', ArrowRight: '<Right>', ArrowUp: '<Up>', ArrowDown: '<Down>', Home: '<Home>', End: '<End>',
   };
   if (NAMED[key]) return NAMED[key];
-  if (k.altKey && !k.ctrlKey) return null;
+  if (k.altKey && !k.ctrlKey && !mac) return null;
   return [...key].length === 1 ? key : null;
 }

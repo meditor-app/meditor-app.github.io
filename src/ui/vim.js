@@ -18,7 +18,7 @@ import { Vim, vimKey, lineNo } from '../vim.js';
 import { indentUnit } from '../edit.js';
 import { fileLanguage } from '../filetypes.js';
 import { visibleLines } from '../linetops.js';
-import { $, state } from './context.js';
+import { $, IS_MAC, state } from './context.js';
 import { active, blank, tabs, eachSource, src, isMdDoc, typedPath } from './document.js';
 import { applyEdit, undoRedo, updateStats } from './editor.js';
 import { measureLines } from './scrollsync.js';
@@ -136,7 +136,7 @@ function onKey(e) {
   const ta = e.currentTarget;
   if (ta !== src() || ta === blank.ta || !$('menu').hidden || document.querySelector('dialog[open]')) return;
   ensure(ta);
-  const k = vimKey(e);
+  const k = vimKey(e, IS_MAC);
   if (vim.mode === 'insert') {
     if (k !== '<Esc>' && k !== '<C-[>') return;
     stop(e);
