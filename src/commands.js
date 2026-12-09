@@ -61,6 +61,9 @@ export const COMMANDS = [
   { id: 'tab.prev', group: 'go', label: 'previous tab', keys: ['Ctrl+Shift+Tab', 'Ctrl+PageUp'], mac: ['Ctrl+Shift+Tab', 'Ctrl+PageUp', 'Alt+Mod+←'] },
   { id: 'tab.nth', group: 'go', label: 'the first … ninth tab (9: the last)', keys: ['Alt+1…9'], mac: ['Ctrl+1…9'], info: true },
   { id: 'tab.close', group: 'go', label: 'close this tab', keys: ['Mod+W'], hint: 'the key in the installed app only: in a browser, it closes the browser’s tab' },
+  { id: 'tabs.keys', group: 'go', label: 'in the tabs: move between them, open one, close one', keys: ['← →', 'Home End', 'Enter', 'Delete'], hint: 'with a tab focused', info: true },
+  { id: 'tree.keys', group: 'go', label: 'in the file list: move, close or open a directory, open a file', keys: ['↑ ↓', '← →', 'Home End', 'Enter'], hint: 'with the list focused; ↓ from its filter goes into it', info: true },
+  { id: 'tree.edit', group: 'go', label: 'in the file list: rename, delete the file', keys: ['F2', 'Delete'], hint: 'with a file focused', info: true },
   { id: 'link.next', group: 'go', label: 'next broken link' },
   // the file
   { id: 'save', group: 'file', label: 'commit…, or save', keys: ['Mod+S'], hint: 'a repository’s file: the commit dialog; the scratchpad or a file on this computer: saved' },
