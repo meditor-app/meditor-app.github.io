@@ -727,6 +727,13 @@ test('searchRegExp and expandReplacement', () => {
   assert.equal(searchRegExp('a(').source, 'a\\(');
   assert.ok(searchRegExp('\\<is\\>').test('this is'));
   assert.ok(!searchRegExp('\\<is\\>').test('this'));
+  // an escaped backslash is not the start of \c, \C, \< or \> (#118)
+  assert.equal(String(searchRegExp('\\\\cite')), '/\\\\cite/gm');
+  assert.equal(String(searchRegExp('\\\\Cref', { ignorecase: true })), '/\\\\Cref/gim');
+  assert.ok(searchRegExp('\\\\<x').test('\\<x'));
+  assert.ok(searchRegExp('\\\\cite\\c').test('\\CITE'));
+  t('|rewrite \\cite{a}', ':s/\\\\cite/\\\\citep/<CR>', '|rewrite \\citep{a}');
+  t('|write \\cite{x}', '/\\\\cite<CR>', 'write |\\cite{x}');
   assert.equal(expandReplacement('<&>\\1\\\\', ['ab', 'a']), '<ab>a\\');
   assert.equal(expandReplacement('\\U&\\E!', ['ab']), 'AB!');
 });
