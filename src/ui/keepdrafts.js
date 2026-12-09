@@ -85,7 +85,7 @@ export async function askKeep() {
   try { ok = await s.persist(); } catch { /* refused */ }
   store.set(K.persist, { at: Date.now(), app: installedApp() });
   await showKeepState();
-  if (!ok) toast('The browser did not agree to keep them (Chrome decides by how much you use the site; installing meditor as an app helps).', 8000);
+  if (!ok) toast('The browser did not agree to keep them (Chrome decides by how much you use the site; installing meditor as an app helps).', 8000, { error: true });
 }
 
 /** Another tab stored a draft: show it in the file list, and offer it if it is of this document. */

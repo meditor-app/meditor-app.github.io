@@ -48,7 +48,7 @@ export async function openShared(want) {
   } catch (e) {
     history.replaceState(null, '', addressOf(active));
     if (active.kind === 'blank') focusScratch();
-    toast(`Could not open the shared text. ${escapeHtml(e.message)}`, 12000);
+    toast(`Could not open the shared text. ${escapeHtml(e.message)}`, 12000, { error: true });
     return;
   }
   const open = openAlready(want.name, text);

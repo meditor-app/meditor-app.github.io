@@ -293,12 +293,12 @@ export async function boot() {
   $('keepAsk').addEventListener('click', askKeep);
   $('historyOpen').addEventListener('click', openHistory);
   $('historyBtn').addEventListener('click', openHistory);
-  $('exportDrafts').addEventListener('click', () => exportDrafts().catch((e) => toast(escapeHtml(report(e, 'exporting the drafts').message), 8000)));
+  $('exportDrafts').addEventListener('click', () => exportDrafts().catch((e) => toast(escapeHtml(report(e, 'exporting the drafts').message), 8000, { error: true })));
   $('importOpen').addEventListener('click', () => $('importFile').click());
   $('importFile').addEventListener('change', (e) => {
     const f = e.target.files?.[0];
     e.target.value = '';
-    if (f) importDrafts(f).catch((err) => toast(escapeHtml(report(err, 'reading drafts to import').message), 8000));
+    if (f) importDrafts(f).catch((err) => toast(escapeHtml(report(err, 'reading drafts to import').message), 8000, { error: true }));
   });
   $('importForm').addEventListener('submit', (e) => {
     e.preventDefault();
@@ -449,7 +449,7 @@ export async function boot() {
       report(e, 'checking the sign-in');
       if (!keepSignIn(e)) {
         auth.save(null);
-        toast('Your GitHub sign-in has expired; please sign in again.');
+        toast('Your GitHub sign-in has expired; please sign in again.', 4000, { error: true });
       } else {
         // offline or rate-limited: carry on with what we have
         state.gh = new GitHub(auth);

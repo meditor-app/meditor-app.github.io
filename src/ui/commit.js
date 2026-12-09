@@ -66,7 +66,7 @@ export function openCommitDialog() {
   // and swap the files a running commit settles)
   if (!loc || $('commitDlg').open || committing) return;
   if (!state.user) {
-    toast('Sign in with a GitHub token to commit.');
+    toast('Sign in to GitHub to commit.');
     openSignin();
     return;
   }

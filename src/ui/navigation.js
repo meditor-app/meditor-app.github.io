@@ -159,7 +159,7 @@ async function applyLocation(want) {
     if (!(e instanceof NotTextError)) report(e, `opening ${want.path || 'a repository'}`);
     if (e instanceof NotTextError) {
       state.notText.set(notTextKey(e.loc), e.notText);
-      toast(`${escapeHtml(notTextReason(e.loc.path, e.size, e.notText))} <a href="${escapeHtml(githubUrl(e.loc, e.loc.path))}" target="_blank" rel="noopener">Open it on GitHub ↗</a>`, 10000);
+      toast(`${escapeHtml(notTextReason(e.loc.path, e.size, e.notText))} <a href="${escapeHtml(githubUrl(e.loc, e.loc.path))}" target="_blank" rel="noopener">Open it on GitHub ↗</a>`, 10000, { error: true });
       renderTree();
     }
     // a tab restored from an earlier visit whose file is gone: closed, with a word. One of a
@@ -172,7 +172,7 @@ async function applyLocation(want) {
       const how = !kind ? 'If it is private, sign in to open it.'
         : kind === 'app' ? 'If it is private, meditor may need to be installed on it.'
           : 'If it is private, the token may not reach it.';
-      toast(`${escapeHtml(want.path)} could not be opened: GitHub does not show ${escapeHtml(`${want.owner}/${want.name}`)} (it may also have been renamed or deleted). ${how} Its tab is kept.`, 10000);
+      toast(`${escapeHtml(want.path)} could not be opened: GitHub does not show ${escapeHtml(`${want.owner}/${want.name}`)} (it may also have been renamed or deleted). ${how} Its tab is kept.`, 10000, { error: true });
     }
     // nothing has changed (busy said why)
     addressBack(gone);
@@ -226,7 +226,7 @@ async function applyLocation(want) {
 /** A tab restored from an earlier visit whose file is gone from GitHub: closed, with a word. */
 function closeGone(d, want) {
   dropDoc(d);
-  toast(`${escapeHtml(want.path)} is no longer on GitHub (${escapeHtml(`${want.owner}/${want.name} @ ${want.ref}`)}): its tab is closed.`, 8000);
+  toast(`${escapeHtml(want.path)} is no longer on GitHub (${escapeHtml(`${want.owner}/${want.name} @ ${want.ref}`)}): its tab is closed.`, 8000, { error: true });
 }
 
 /**
@@ -360,7 +360,7 @@ function discardDraft() {
     if (!ids.length) return;
     // (a draft made before the file changed on GitHub, and edits made since: the first comes
     // back, offered as on opening; the edits stay in the bin)
-    toast('Your changes are in the bin (draft history…).', 12000, ['undo', () => restoreBinned(ids[0])]);
+    toast('Your changes are in the bin (draft history…).', 12000, { action: ['undo', () => restoreBinned(ids[0])] });
   });
   drafts.discard();
   clearPending();

@@ -1598,7 +1598,7 @@ async function main() {
       const i = labels.indexOf(label);
       assert(i >= 0, `the menu has ${labels.join(', ')}`);
       await evaluate(`document.querySelectorAll('#menu button')[${i}].click()`);
-      await waitFor('the link copied', `window.smokeCopied && !document.getElementById('toast').hidden && document.getElementById('toast').textContent.includes('Link copied') && document.getElementById('menu').hidden`);
+      await waitFor('the link copied', `window.smokeCopied && !document.getElementById('toast').hidden && document.getElementById('toast').textContent.includes('Link copied') && document.getElementById('toast').getAttribute('role') === 'status' && document.getElementById('menu').hidden`);
       return evaluate('window.smokeCopied');
     };
     const base = `${origin}/`;
@@ -1775,7 +1775,7 @@ async function main() {
       addEventListener('pagehide', put);
     })()`);
     await navigate(`${origin}/?hidden-again`);
-    await waitFor('the failure said', `document.getElementById('toast').textContent.includes('could not be opened')`);
+    await waitFor('the failure said, as an alert (#130)', `document.getElementById('toast').textContent.includes('could not be opened') && document.getElementById('toast').getAttribute('role') === 'alert'`);
     const said = await evaluate(`document.getElementById('toast').textContent`);
     assert(!said.includes('no longer on GitHub') && /secret/.test(said), `the toast says: ${said}`);
     assert(await evaluate(`!!${tabOf('plan.md')}`), 'its tab was closed');

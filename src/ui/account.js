@@ -59,7 +59,7 @@ export async function finishSignIn() {
   history.replaceState(null, '', location.pathname + (pending?.hash || location.hash));
   if (back.kind === 'ignore') return; // an error that answers no sign-in of this tab
   if (back.kind === 'error') {
-    toast(`GitHub did not sign you in: ${escapeHtml(back.message)}`, 8000);
+    toast(`GitHub did not sign you in: ${escapeHtml(back.message)}`, 8000, { error: true });
     return;
   }
   if (back.kind === 'code') {
@@ -81,7 +81,7 @@ export async function finishSignIn() {
       // new token (boot tries the user check again); GitHub refusing it revokes it.
       report(e, 'signing in with GitHub');
       if (issued && !keepSignIn(e)) auth.signOut();
-      toast(escapeHtml(e.message), 8000);
+      toast(escapeHtml(e.message), 8000, { error: true });
     }
     return;
   }
