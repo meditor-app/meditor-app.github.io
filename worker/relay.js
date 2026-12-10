@@ -14,10 +14,18 @@
 // 400 means GitHub turned the request down; 502 that GitHub could not be asked right now.
 //
 // Configuration (see wrangler.toml): GITHUB_CLIENT_ID and ALLOWED_ORIGINS as variables,
-// GITHUB_CLIENT_SECRET as a secret (`npx wrangler secret put GITHUB_CLIENT_SECRET`).
+// GITHUB_CLIENT_SECRET as a secret (`npx wrangler secret put GITHUB_CLIENT_SECRET`), and
+// LIMITER, a rate limit binding (each address: so many requests a minute; 429 beyond).
+//
+// The Origin header keeps other pages out, but any program can send one. So that the relay
+// is no use as a general proxy either, it takes only what meditor sends: a small JSON body
+// (Content-Type application/json) of codes and tokens made of the characters GitHub's are,
+// and a redirect_uri on the page's own origin.
 
 const TOKEN_URL = 'https://github.com/login/oauth/access_token';
 const MAX_BODY = 16 * 1024;
+// GitHub's codes and tokens, and PKCE verifiers (RFC 7636: [A-Za-z0-9._~-]): nothing else
+const TOKENISH = /^[\w.~-]{1,512}$/;
 
 function json(data, status, cors) {
   return new Response(JSON.stringify(data), {
@@ -64,8 +72,15 @@ export async function handle(request, env) {
   if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405, cors);
   if (!env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET) return json({ error: 'relay_not_configured' }, 500, cors);
 
+  if (env.LIMITER) {
+    const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+    const { success } = await env.LIMITER.limit({ key: ip });
+    if (!success) return json({ error: 'rate_limited', error_description: 'Too many sign-in requests; try again in a minute.' }, 429, cors);
+  }
+
   // a JSON object of a few short strings: anything else (null, an array, a huge body) is refused
   let body;
+  if (!/^application\/json\s*(;|$)/i.test(request.headers.get('Content-Type') || '')) return json({ error: 'bad_request' }, 400, cors);
   if (Number(request.headers.get('Content-Length')) > MAX_BODY) return json({ error: 'bad_request' }, 400, cors);
   try {
     const text = await request.text();
@@ -73,15 +88,21 @@ export async function handle(request, env) {
     body = JSON.parse(text);
   } catch { return json({ error: 'bad_request' }, 400, cors); }
   if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ error: 'bad_request' }, 400, cors);
-  const str = (v) => (typeof v === 'string' && v.length < 2048 ? v : undefined);
+  const str = (v) => (typeof v === 'string' && TOKENISH.test(v) ? v : undefined);
+  // the page signing in: an http(s) URL on the origin the request came from
+  const sameOrigin = (v) => {
+    try { return typeof v === 'string' && v.length < 2048 && new URL(v).origin === origin; } catch { return false; }
+  };
   const client = { client_id: env.GITHUB_CLIENT_ID, client_secret: env.GITHUB_CLIENT_SECRET };
   const path = new URL(request.url).pathname;
 
   if (path === '/token') {
     if (!str(body.code)) return json({ error: 'bad_request' }, 400, cors);
+    if (body.redirect_uri !== undefined && !sameOrigin(body.redirect_uri)) return json({ error: 'bad_request' }, 400, cors);
+    if (body.code_verifier !== undefined && !str(body.code_verifier)) return json({ error: 'bad_request' }, 400, cors);
     const params = { ...client, code: body.code };
-    if (str(body.redirect_uri)) params.redirect_uri = body.redirect_uri;
-    if (str(body.code_verifier)) params.code_verifier = body.code_verifier;
+    if (body.redirect_uri !== undefined) params.redirect_uri = body.redirect_uri;
+    if (body.code_verifier !== undefined) params.code_verifier = body.code_verifier;
     const { data, status } = await askGitHub(params);
     return json(data, status, cors);
   }

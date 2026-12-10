@@ -492,7 +492,10 @@ token needs the app's client secret, which cannot be published in a page, and gi
 not accept that request from a page anyway (no CORS). [`worker/relay.js`](worker/relay.js), a
 small Cloudflare Worker, does just that step (and token renewal): it adds the secret, asks
 GitHub, and hands the answer back. It stores and logs nothing, and serves only the pages
-listed in `ALLOWED_ORIGINS`. This is the same arrangement as prose.io's Gatekeeper.
+listed in `ALLOWED_ORIGINS`. Because any program can claim to be such a page, it also takes
+only what meditor sends (a small JSON body of codes and tokens, and a return address on the
+page's own origin) and answers each address at most 30 times a minute. This is the same
+arrangement as prose.io's Gatekeeper.
 
 ### Why its own address
 
@@ -528,6 +531,9 @@ Needed once, by whoever deploys meditor. Until it is done the page offers tokens
    npx wrangler secret put GITHUB_CLIENT_SECRET     # paste the client secret
    npx wrangler deploy                             # prints https://meditor-auth.<you>.workers.dev
    ```
+   That relay serves only `https://meditor-app.github.io`. To sign in from a copy on
+   `http://localhost:8000`, deploy the second one, `meditor-auth-dev`, the same way with
+   `--env dev` on both commands, and point `src/config.js` at it while testing.
 3. **Point the page at them** in `src/config.js` (client ID, slug, relay URL), and push.
 
 ## Problems and ideas
