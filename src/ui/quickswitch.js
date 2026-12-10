@@ -4,11 +4,11 @@ import { escapeHtml } from '../markdown.js';
 import { dirname, basename } from '../links.js';
 import { quickOpenShortcut } from '../find.js';
 import { isMarkdown } from '../filetypes.js';
-import { jimbeamerLoaded, loadJimbeamer } from '../renderjob.js';
+import { jimbeamerLoaded, loadJimbeamer, latexLoaded, loadLatex } from '../renderjob.js';
 import { parseQuery, withMode, rankFiles, highlightHtml, outline, filterHeadings } from '../quickopen.js';
 import { filterCommands, shortcutListKey } from '../commands.js';
 import { $, IS_MAC, keyInfo, K, store, state } from './context.js';
-import { isMdDoc, isDeckDoc, renderer, src } from './document.js';
+import { isMdDoc, isDeckDoc, isTexDoc, renderer, src } from './document.js';
 import { updateStats } from './editor.js';
 import { report } from './errors.js';
 import { go, notTextKey, notTextReason } from './navigation.js';
@@ -93,11 +93,17 @@ function renderQuick() {
     if (deck && !jb) {
       loadJimbeamer().then(() => { if ($('quickDlg').open && quick.mode === 'heading') renderQuick(); }, () => {});
     }
-    const heads = !isMdDoc() || (deck && !jb) ? [] : deck ? jb.jimbeamerOutline(src().value) : outline(src().value);
+    // (and a LaTeX file's headings are latex.js's)
+    const tex = isTexDoc();
+    const lx = tex && latexLoaded();
+    if (tex && !lx) loadLatex().then(() => { if ($('quickDlg').open && quick.mode === 'heading') renderQuick(); }, () => {});
+    const heads = tex ? (lx ? lx.latexOutline(src().value) : [])
+      : !isMdDoc() || (deck && !jb) ? [] : deck ? jb.jimbeamerOutline(src().value) : outline(src().value);
     const r = filterHeadings(text, heads);
     quick.items = r.items.slice(0, 500).map((h) => ({ kind: 'heading', ...h }));
     best = r.best;
-    note = !isMdDoc() ? 'No headings: this is not a Markdown file.'
+    note = tex && !lx ? 'Reading the LaTeX file’s headings…'
+      : !isMdDoc() && !tex ? 'No headings: this is not a Markdown or LaTeX file.'
       : deck && !jb ? 'Reading the deck’s frames…'
         : !heads.length ? 'No headings in this document.'
           : !quick.items.length ? 'No heading matches.' : '';

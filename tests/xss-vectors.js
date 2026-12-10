@@ -128,6 +128,53 @@ export const VECTORS = [
   '<![CDATA[<img src=x onerror=__xss()>]]>',
 ];
 
+// The same, written as LaTeX (a .tex file, src/latex.js): URLs, paths, keys and names that a
+// document gives, and raw HTML in its text, which must come out as text.
+export const LATEX_VECTORS = [
+  String.raw`\href{javascript:__xss()}{x}`,
+  String.raw`\href{JaVaScRiPt:__xss()}{x}`,
+  String.raw`\href{ javascript:__xss()}{x}`,
+  String.raw`\href{java\%09script:__xss()}{x}`,
+  String.raw`\href{data:text/html,<script>__xss()</script>}{x}`,
+  String.raw`\href{vbscript:__xss()}{x}`,
+  String.raw`\url{javascript:__xss()}`,
+  String.raw`\url{"><img src=x onerror=__xss()>}`,
+  String.raw`\url{https://example.com/" onmouseover="__xss()}`,
+  String.raw`\href{https://example.com/"><script>__xss()</script>}{<b onclick=__xss()>x</b>}`,
+  String.raw`\includegraphics{x" onerror="__xss()}`,
+  String.raw`\includegraphics{javascript:__xss()}`,
+  String.raw`\includegraphics[width=0.5\textwidth" onload="__xss()]{x.png}`,
+  String.raw`\includegraphics{data:text/html,<script>__xss()</script>}`,
+  String.raw`\graphicspath{{"><script>__xss()</script>/}}\includegraphics{pic}`,
+  String.raw`\section{A}\label{"><script>__xss()</script>}\ref{"><script>__xss()</script>}`,
+  String.raw`\label{x" onclick="__xss()}\ref{x" onclick="__xss()}\eqref{<img src=x onerror=__xss()>}`,
+  String.raw`\cite{"><img src=x onerror=__xss()>}\bibliography{"><img src=x onerror=__xss()>}`,
+  String.raw`\begin{thebibliography}{9}\bibitem{"><script>__xss()</script>} x\end{thebibliography}\cite{"><script>__xss()</script>}`,
+  String.raw`\input{"><script>__xss()</script>}\include{javascript:__xss()}`,
+  String.raw`\begin{"><script>__xss()</script>}x\end{"><script>__xss()</script>}`,
+  String.raw`\end{<img src=x onerror=__xss()>}`,
+  String.raw`\foo{<img src=x onerror=__xss()>}\bar<script>__xss()</script>`,
+  String.raw`<script>__xss()</script> <img src=x onerror=__xss()> &lt;b&gt;`,
+  String.raw`\verb|<script>__xss()</script>|`,
+  String.raw`\begin{verbatim}<script>__xss()</script>\end{verbatim}`,
+  String.raw`\begin{lstlisting}[language=html]<script>__xss()</script>\end{lstlisting}`,
+  String.raw`\begin{minted}{"><script>__xss()</script>}x\end{minted}`,
+  String.raw`$<script>__xss()</script>$ \[ \text{<img src=x onerror=__xss()>} \]`,
+  String.raw`\begin{equation}\label{"><b>}\tag{<script>__xss()</script>}x\end{equation}`,
+  String.raw`\begin{tabular}{l"><script>__xss()</script>}a & <b>b</b>\\\end{tabular}`,
+  String.raw`\begin{minipage}{0.5\textwidth" onload="__xss()}x\end{minipage}`,
+  String.raw`\usepackage[czech"><script>__xss()</script>]{babel}\begin{document}x\end{document}`,
+  String.raw`\documentclass["><script>__xss()</script>]{article}\begin{document}x\end{document}`,
+  String.raw`\newcommand{\x}{<script>__xss()</script>}\x \def\y#1{<img src=x onerror=#1>}\y{__xss()}`,
+  String.raw`\newenvironment{e}{<script>}{</script>}\begin{e}__xss()\end{e}`,
+  String.raw`\title{<script>__xss()</script>}\author{<img src=x onerror=__xss()>}\maketitle`,
+  String.raw`\footnote{<script>__xss()</script>}\textcolor{red" onclick="__xss()}{x}`,
+  String.raw`\begin{enumerate}[label=<img src=x onerror=__xss()>]\item x\end{enumerate}`,
+  String.raw`\newtheorem{t}{<script>__xss()</script>}\begin{t}[<img src=x onerror=__xss()>]x\end{t}`,
+  String.raw`\begin{multicols}{2" onclick="__xss()}x\end{multicols}`,
+  String.raw`\selectlanguage{czech"><script>__xss()</script>}`,
+];
+
 // The MathML the page writes itself (texmath.js): its tags and attributes.
 export const MATHML_TAGS = new Set(('math mi mn mo mtext mspace mrow msub msup msubsup munder mover munderover mfrac msqrt '
   + 'mroot mtable mtr mtd mphantom mpadded semantics annotation').split(' '));

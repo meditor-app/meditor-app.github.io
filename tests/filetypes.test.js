@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  isMarkdown, isBinaryPath, isBinaryContent, notTextKind, fileLanguage, newFilePath, MAX_TEXT_BYTES,
+  isMarkdown, isLatex, isBinaryPath, isBinaryContent, notTextKind, fileLanguage, newFilePath, MAX_TEXT_BYTES,
 } from '../src/filetypes.js';
 import { GitHub, bytesToBase64, encodeBase64 } from '../src/github.js';
 import { newFileText } from '../src/drafts.js';
@@ -115,4 +115,16 @@ test('getFile says when a file is not text, or too large, rather than mangle it'
   assert.deepEqual(await gh.getFile('o', 'r', 'big.json', 'main'), { text: null, sha: 's4', size: MAX_TEXT_BYTES + 1, tooLarge: true });
   assert.ok(!f.calls.some((u) => u.includes('/git/blobs/s4')), 'a file too large is not downloaded');
   assert.deepEqual(await gh.getFile('o', 'r', 'mid.csv', 'main'), { text: 'a,b\n', sha: 's5', format: plain });
+});
+
+test('LaTeX files: .tex, .ltx and .latex are rendered (latex.js), and coloured as LaTeX; .sty and .cls only coloured', () => {
+  for (const p of ['paper.tex', 'thesis/ch1.TEX', 'a.ltx', 'b.latex']) {
+    assert.ok(isLatex(p), p);
+    assert.equal(fileLanguage(p), 'latex', p);
+    assert.ok(!isMarkdown(p), p);
+  }
+  for (const p of ['x.texi', 'tex', 'a.tex.md', 'notes.txt', 'style.sty']) assert.ok(!isLatex(p), p);
+  assert.equal(fileLanguage('style.sty'), 'latex');
+  assert.equal(fileLanguage('class.cls'), 'latex');
+  assert.deepEqual(newFilePath('chapter.tex'), { path: 'chapter.tex' });
 });

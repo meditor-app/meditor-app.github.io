@@ -512,6 +512,29 @@ async function typeInEditor(text, { replace = false } = {}) {
   await cdp.send('Input.insertText', { text });
 }
 
+// a LaTeX file (added to the repository by its check)
+const PAPER = String.raw`\documentclass{article}
+\usepackage{graphicx}
+\newcommand{\R}{\mathbb{R}}
+\title{A Paper}
+\begin{document}
+\maketitle
+\section{Intro}\label{sec:intro}
+See Section~\ref{sec:method}; $x \in \R$.
+\subsection{Detail}
+\begin{equation}\label{eq:one}
+  E = mc^2
+\end{equation}
+\section{Method}\label{sec:method}
+\begin{figure}
+\centering
+\includegraphics[width=0.5\textwidth]{plot}
+\caption{A plot.}
+\end{figure}
+As in~\eqref{eq:one}.
+\end{document}
+`;
+
 // the file the fake launch opens (a .jimd: a deck by its name alone)
 const LAUNCHED = '# A talk\n\nIts first slide.\n';
 
@@ -528,7 +551,8 @@ const PASTED = `async (t, before) => {
 }`;
 
 // The modules loaded on first use (a deck, vim, a formatted paste, an export), not at start.
-const LATER = ['jimbeamer.js', 'vim.js', 'htmlmd.js', 'export.js', 'ui/draftexport.js', 'transfer.js', 'ui/filehistory.js', 'filehistory.js', 'ui/present.js', 'present.js'];
+const LATER = ['jimbeamer.js', 'vim.js', 'htmlmd.js', 'export.js', 'ui/draftexport.js', 'transfer.js', 'ui/filehistory.js', 'filehistory.js', 'ui/present.js', 'present.js',
+  'latex.js', 'latexwords.js'];
 const draftKey = (path) => `meditor:draft:${OWNER}/${REPO}@main:${path}`;
 
 async function main() {
@@ -2912,6 +2936,73 @@ async function main() {
     // (and counts its words itself, once typing pauses)
     await waitFor('the word count without a worker', wordsRight);
     await settle();
+  }, ['repository']);
+
+  // 5b' --------------------------------------------------------------
+  await check('LaTeX: a .tex file rendered beside its source (numbered headings, maths, references, an image found in the repository, data-line); the view switch; its renderer loaded only then', async () => {
+    // (added now, after the checks that walk the file list)
+    FILES['docs/paper.tex'] = { sha: sha('e7'), text: PAPER };
+    FILES['docs/plot.png'] = { sha: sha('e8'), text: 'not really a PNG' };
+    await navigate(`${origin}/?latex#repo=${OWNER}/${REPO}&ref=main&path=README.md`);
+    await waitFor('README.md rendered', `document.querySelector('#preview h1')?.textContent.includes('Notes')`);
+    await settle();
+    // Markdown alone loads nothing of LaTeX's
+    const has = `({ js: performance.getEntriesByType('resource').some((e) => new URL(e.name).pathname === '/src/latex.js'),
+      css: [...document.styleSheets].some((s) => s.href && new URL(s.href).pathname === '/src/latex.css') })`;
+    let loadedNow = await evaluate(has);
+    assert(!loadedNow.js && !loadedNow.css, `LaTeX's renderer loaded for Markdown: ${JSON.stringify(loadedNow)}`);
+    await evaluate(`location.hash = '#repo=${OWNER}/${REPO}&ref=main&path=docs/paper.tex'`);
+    const r = await waitFor('docs/paper.tex to render', `(() => {
+      const p = document.getElementById('preview');
+      const doc = p.querySelector('.ltx-doc');
+      if (!doc || p.querySelectorAll('.ltx-h').length < 3 || !p.querySelector('img.ltx-img')) return null;
+      return {
+        h: [...p.querySelectorAll('.ltx-h')].map((x) => x.textContent),
+        title: p.querySelector('.ltx-title')?.textContent,
+        refs: [...p.querySelectorAll('a.ltx-ref')].map((a) => a.textContent + ' ' + a.getAttribute('href')),
+        maths: p.querySelectorAll('.math math').length, eqno: p.querySelector('.ltx-eqno')?.textContent,
+        img: p.querySelector('img.ltx-img').getAttribute('src'), caption: p.querySelector('.ltx-caption')?.textContent,
+        lines: [...doc.children].map((c) => c.dataset.line ?? 'none'),
+        renderer: document.getElementById('renderer').value, fixed: document.getElementById('renderer').disabled,
+        codefile: document.body.classList.contains('codefile'), view: document.getElementById('workspace').dataset.view,
+        off: [...document.querySelectorAll('button[data-view]')].filter((b) => b.disabled).length,
+      };
+    })()`);
+    assert(JSON.stringify(r.h) === JSON.stringify(['1Intro', '1.1Detail', '2Method']), `the headings: ${JSON.stringify(r.h)}`);
+    assert(r.title === 'A Paper', `the title: ${r.title}`);
+    // \ref forward, \eqref back, as links to their targets
+    assert(JSON.stringify(r.refs) === JSON.stringify(['2 #ltx-sec-method', '(1) #ltx-eq-1']), `the references: ${JSON.stringify(r.refs)}`);
+    assert(r.maths === 2 && r.eqno === '(1)', `the maths: ${r.maths}, numbered ${r.eqno}`);
+    // \includegraphics{plot}: the extension the repository has, next to the .tex file
+    assert(r.img === `https://raw.githubusercontent.com/${OWNER}/${REPO}/main/docs/plot.png`, `the image: ${r.img}`);
+    assert(r.caption === 'Figure 1: A plot.', `the caption: ${r.caption}`);
+    // every top-level block names its source line, for scroll sync
+    assert(r.lines.length > 5 && r.lines.every((l) => /^\d+$/.test(l)), `the blocks' lines: ${r.lines.join()}`);
+    assert(r.lines[0] === '5' && r.lines.includes('6'), `the blocks' lines: ${r.lines.join()}`);
+    // the view as for Markdown, the Markdown toolbar not, the renderer LaTeX's own
+    assert(r.view === 'split' && r.off === 0, `the view ${r.view}, ${r.off} view buttons disabled`);
+    assert(r.codefile && r.renderer === 'latex' && r.fixed, `toolbar hidden ${r.codefile}, renderer ${r.renderer} (fixed: ${r.fixed})`);
+    loadedNow = await evaluate(has);
+    assert(loadedNow.js && loadedNow.css, `LaTeX's renderer not loaded: ${JSON.stringify(loadedNow)}`);
+    for (const [v, want] of [['preview', 'preview'], ['edit', 'edit'], ['split', 'split']]) {
+      await evaluate(`document.querySelector('button[data-view="${v}"]').click()`);
+      await waitFor(`the view ${v}`, `document.getElementById('workspace').dataset.view === '${want}'`);
+    }
+    // a click on a reference scrolls the page, and leaves the document open
+    await evaluate(`document.querySelector('#preview a.ltx-ref').click()`);
+    await sleep(100);
+    assert(await evaluate(`location.hash.includes('path=docs/paper.tex')`), 'a reference navigated away');
+    // typed into, the page follows (its numbers too)
+    await evaluate(`(() => { const t = document.getElementById('src'); t.focus(); const at = t.value.indexOf('\\\\end{document}'); t.setSelectionRange(at, at); })()`);
+    await cdp.send('Input.insertText', { text: '\\section{Added}\nTyped here.\n' });
+    await waitFor('the new section', `[...document.querySelectorAll('#preview .ltx-h')].map((x) => x.textContent).join() === '1Intro,1.1Detail,2Method,3Added'`);
+    // its source coloured as LaTeX
+    assert(await evaluate(`!!document.querySelector('#srcHlText .pl-k') && [...document.querySelectorAll('#srcHlText .pl-en')].some((e) => e.textContent === 'equation')`), 'the source is not coloured as LaTeX');
+    await settle();
+    await evaluate(`localStorage.removeItem(${JSON.stringify(draftKey('docs/paper.tex'))})`);
+    // (the image is not fetched here: raw.githubusercontent.com is no part of the fake)
+    await sleep(200);
+    expectProblems(/raw\.githubusercontent\.com|failed to load \(Image\): net::ERR_BLOCKED_BY_CLIENT/);
   }, ['repository']);
 
   // 5c ---------------------------------------------------------------

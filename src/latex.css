@@ -1,0 +1,162 @@
+/* meditor — a LaTeX file's rendered page (src/latex.js): linked by src/ui/preview.js when one
+ * is first rendered, before print.css; read with the other sheets when a page is exported
+ * (src/export.js). Every rule is under .ltx-doc, latex.js's own classes (ltx-*), and uses the
+ * page's colours only (app.css), so that both themes, and print, are readable.
+ *
+ * The look of a LaTeX article, roughly: serif type, justified and hyphenated in the document's
+ * language, numbered headings without Markdown's rules under them, the title block centred,
+ * theorems run in ("Theorem 1 (Name). Text …"), tables with LaTeX's rules only, footnotes at
+ * the end. Sizes asked for (\small, a minipage's width) come as classes and data-jb-width.
+ */
+.markdown-body .ltx-doc { font-family: var(--serif); font-size: 1.08em; line-height: 1.55; container-type: inline-size; }
+.markdown-body .ltx-doc > :first-child { margin-top: 0; }
+.markdown-body .ltx-doc :is(p, .ltx-p) { margin: 0 0 0.8em; text-align: justify; hyphens: auto; }
+.markdown-body .ltx-doc .ltx-p { display: block; }
+
+/* headings */
+.markdown-body .ltx-doc .ltx-h { font-family: var(--serif); font-weight: 700; border-bottom: 0; padding-bottom: 0; margin: 1.6em 0 0.7em; }
+.markdown-body .ltx-doc h1.ltx-h { font-size: 1.75em; }
+.markdown-body .ltx-doc h2.ltx-h { font-size: 1.4em; }
+.markdown-body .ltx-doc h3.ltx-h { font-size: 1.18em; }
+.markdown-body .ltx-doc h4.ltx-h { font-size: 1.04em; }
+.markdown-body .ltx-doc h5.ltx-h, .markdown-body .ltx-doc h6.ltx-h { font-size: 1em; color: var(--ink); }
+.markdown-body .ltx-doc .ltx-secnum { margin-right: 0.8em; }
+.markdown-body .ltx-doc .ltx-chapname { display: block; margin-bottom: 0.4em; font-size: 0.65em; font-weight: 400; color: var(--ink-soft); }
+.markdown-body .ltx-doc .ltx-part { text-align: center; margin: 2em 0; }
+
+/* \maketitle, the abstract, the contents */
+.markdown-body .ltx-doc .ltx-titleblock { margin: 0.5em 0 2em; text-align: center; }
+.markdown-body .ltx-doc .ltx-title { font-size: 1.75em; font-weight: 700; line-height: 1.25; }
+.markdown-body .ltx-doc .ltx-subtitle { margin-top: 0.3em; font-size: 1.2em; }
+.markdown-body .ltx-doc .ltx-authors { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4em 2.5em; margin-top: 1em; font-size: 1.1em; }
+.markdown-body .ltx-doc .ltx-date { margin-top: 0.7em; }
+.markdown-body .ltx-doc .ltx-abstract { margin: 0 2.5em 1.5em; font-size: 0.93em; }
+.markdown-body .ltx-doc .ltx-abstract-title { margin-bottom: 0.4em; font-weight: 700; text-align: center; }
+.markdown-body .ltx-doc .ltx-toc { margin: 0 0 1.5em; }
+.markdown-body .ltx-doc .ltx-toc-title { margin: 1em 0 0.6em; font-size: 1.4em; font-weight: 700; }
+.markdown-body .ltx-doc .ltx-toc ul { margin: 0; padding: 0; list-style: none; }
+.markdown-body .ltx-doc .ltx-toc li + li { margin-top: 0.2em; }
+.markdown-body .ltx-doc .ltx-toc :is(.ltx-toc-part, .ltx-toc-chapter) { margin-top: 0.6em; font-weight: 700; }
+.markdown-body .ltx-doc .ltx-toc .ltx-toc-subsection { padding-left: 1.6em; }
+.markdown-body .ltx-doc .ltx-toc .ltx-toc-subsubsection { padding-left: 3.4em; }
+.markdown-body .ltx-doc .ltx-toc :is(.ltx-toc-paragraph, .ltx-toc-subparagraph) { padding-left: 5em; }
+.markdown-body .ltx-doc .ltx-tocnum { display: inline-block; min-width: 2.4em; margin-right: 0.4em; }
+
+/* alignment (center, flushright, \centering) */
+.markdown-body .ltx-doc .ltx-center { text-align: center; }
+.markdown-body .ltx-doc .ltx-right { text-align: right; }
+.markdown-body .ltx-doc .ltx-left { text-align: left; }
+.markdown-body .ltx-doc .ltx-center > .ltx-tabular > table, .markdown-body .ltx-doc .ltx-tabular.ltx-center > table { margin-inline: auto; }
+.markdown-body .ltx-doc :is(.ltx-env-center, .ltx-env-flushleft, .ltx-env-flushright) { margin: 0 0 0.8em; }
+
+/* type */
+.markdown-body .ltx-doc .ltx-tt, .markdown-body .ltx-doc .ltx-code { font-family: var(--mono); font-size: 0.88em; }
+.markdown-body .ltx-doc .ltx-code { padding: 0.1em 0.3em; background: var(--code-bg); border-radius: 4px; }
+.markdown-body .ltx-doc .ltx-sc { font-variant: small-caps; }
+.markdown-body .ltx-doc .ltx-sf { font-family: var(--sans); }
+.markdown-body .ltx-doc em em { font-style: normal; }
+.markdown-body .ltx-doc .ltx-size-s2 { font-size: 0.75em; }
+.markdown-body .ltx-doc .ltx-size-s1 { font-size: 0.88em; }
+.markdown-body .ltx-doc .ltx-size-l1 { font-size: 1.15em; }
+.markdown-body .ltx-doc .ltx-size-l2 { font-size: 1.35em; }
+.markdown-body .ltx-doc .ltx-size-l3 { font-size: 1.65em; }
+.markdown-body .ltx-doc .ltx-c-red { color: var(--caution); }
+.markdown-body .ltx-doc .ltx-c-blue { color: var(--note); }
+.markdown-body .ltx-doc .ltx-c-green { color: var(--tip); }
+.markdown-body .ltx-doc .ltx-c-orange { color: var(--warning); }
+.markdown-body .ltx-doc .ltx-c-violet { color: var(--important); }
+.markdown-body .ltx-doc .ltx-c-grey { color: var(--ink-soft); }
+.markdown-body .ltx-doc .ltx-box { padding: 0 0.25em; border: 1px solid var(--rule); }
+.markdown-body .ltx-doc mark { color: var(--ink); background: var(--accent-soft); }
+.markdown-body .ltx-doc .ltx-margin { margin: 0 0.3em; padding: 0 0.3em; font-size: 0.85em; color: var(--ink-soft); border-left: 2px solid var(--rule); }
+
+/* references, citations, footnotes */
+.markdown-body .ltx-doc .ltx-undef { font-weight: 700; color: var(--bad); }
+.markdown-body .ltx-doc .ltx-citekey { font-family: var(--mono); font-size: 0.85em; }
+.markdown-body .ltx-doc .ltx-fnref { font-size: 0.75em; line-height: 0; }
+.markdown-body .ltx-doc .ltx-footnotes { margin-top: 2em; padding-top: 0.6em; font-size: 0.88em; border-top: 1px solid var(--rule-soft); }
+.markdown-body .ltx-doc .ltx-fn { display: flex; gap: 0.5em; margin-bottom: 0.3em; }
+.markdown-body .ltx-doc .ltx-fnnum { flex: none; min-width: 1.2em; text-align: right; }
+.markdown-body .ltx-doc .ltx-fnbody { flex: 1; min-width: 0; }
+.markdown-body .ltx-doc .ltx-fnbody > p { display: inline; margin: 0; }
+.markdown-body .ltx-doc .ltx-fnbody > p + p { display: block; margin-top: 0.3em; }
+.markdown-body .ltx-doc .ltx-fnback { text-decoration: none; }
+
+/* maths */
+.markdown-body .ltx-doc .math-display { margin: 0.6em 0 0.9em; }
+.markdown-body .ltx-doc .math-display.ltx-numbered { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; }
+.markdown-body .ltx-doc .math-display.ltx-numbered > math { grid-column: 2; }
+.markdown-body .ltx-doc .ltx-eqno { grid-column: 3; justify-self: end; padding-left: 1em; white-space: nowrap; }
+.markdown-body .ltx-doc .math-display.ltx-rows { container-type: inline-size; }
+.markdown-body .ltx-doc mtd.tex-eqno > mtext { font-family: var(--serif); }
+
+/* lists */
+.markdown-body .ltx-doc .ltx-list { padding-left: 2.2em; list-style: none; }
+.markdown-body .ltx-doc .ltx-list > li { position: relative; margin: 0 0 0.3em; }
+.markdown-body .ltx-doc .ltx-list > li > p { margin-bottom: 0.3em; }
+.markdown-body .ltx-doc .ltx-itemlabel { position: absolute; right: 100%; margin-right: 0.6em; white-space: nowrap; }
+.markdown-body .ltx-doc .ltx-list .ltx-list { margin: 0.2em 0 0.4em; }
+.markdown-body .ltx-doc .ltx-description dt { font-style: normal; font-weight: 700; margin-top: 0.4em; }
+.markdown-body .ltx-doc .ltx-description dd { margin: 0 0 0.3em 2em; }
+
+/* theorems, proofs, quotes */
+.markdown-body .ltx-doc .ltx-thm, .markdown-body .ltx-doc .ltx-proof { margin: 0.8em 0; }
+.markdown-body .ltx-doc .ltx-thm-plain > :is(p, .ltx-p, ul, ol) { font-style: italic; }
+.markdown-body .ltx-doc .ltx-thm-plain .ltx-thmhead, .markdown-body .ltx-doc .ltx-thm-plain .math { font-style: normal; }
+.markdown-body .ltx-doc .ltx-proofhead { font-style: italic; }
+.markdown-body .ltx-doc .ltx-qed { float: right; margin-left: 1em; }
+.markdown-body .ltx-doc .ltx-qedline { text-align: right; }
+.markdown-body .ltx-doc blockquote { margin: 0 0 0.8em; padding: 0 2em; color: inherit; border-left: 0; }
+
+/* floats, images, tables */
+.markdown-body .ltx-doc .ltx-figure { margin: 1.2em 0; }
+.markdown-body .ltx-doc .ltx-caption { margin: 0.5em 0; font-size: 0.93em; text-align: center; }
+.markdown-body .ltx-doc .ltx-caplabel { font-weight: 700; }
+.markdown-body .ltx-doc .ltx-img { max-width: 100%; height: auto; }
+.markdown-body .ltx-doc .ltx-noimg, .markdown-body .ltx-doc .ltx-placeholder {
+  display: inline-block; padding: 1.5em 2em; font: 0.85em var(--mono); color: var(--ink-soft);
+  border: 1px dashed var(--rule); border-radius: 4px; overflow-wrap: anywhere;
+}
+.markdown-body .ltx-doc .ltx-placeholder { display: block; margin: 0 0 0.8em; text-align: center; }
+.markdown-body .ltx-doc :is(.ltx-minipage, .ltx-subfigure) { display: inline-block; max-width: 100%; vertical-align: top; text-align: initial; }
+.markdown-body .ltx-doc .ltx-subfigure { margin: 0 0.5em; }
+.markdown-body .ltx-doc .ltx-subfigure .ltx-caption { font-size: 0.9em; }
+.markdown-body .ltx-doc .ltx-tabular { margin: 0 0 0.8em; max-width: 100%; overflow-x: auto; }
+.markdown-body .ltx-doc .ltx-table { display: table; width: auto; margin: 0; border-collapse: collapse; font-size: 0.95em; }
+.markdown-body .ltx-doc .ltx-table td { padding: 0.25em 0.6em; border: 0; background: none; vertical-align: top; }
+.markdown-body .ltx-doc .ltx-table tr:nth-child(2n) td { background: none; }
+.markdown-body .ltx-doc .ltx-table .ltx-l { text-align: left; }
+.markdown-body .ltx-doc .ltx-table .ltx-c { text-align: center; }
+.markdown-body .ltx-doc .ltx-table .ltx-r { text-align: right; }
+.markdown-body .ltx-doc .ltx-table td:not(.ltx-wrap) { white-space: nowrap; }
+.markdown-body .ltx-doc .ltx-table .ltx-vl { border-left: 1px solid var(--ink-soft); }
+.markdown-body .ltx-doc .ltx-table .ltx-vr { border-right: 1px solid var(--ink-soft); }
+.markdown-body .ltx-doc .ltx-table .ltx-rule-above > td { border-top: 1px solid var(--ink-soft); }
+.markdown-body .ltx-doc .ltx-table .ltx-thick-above > td { border-top-width: 2px; }
+.markdown-body .ltx-doc .ltx-table .ltx-rule-below > td { border-bottom: 1px solid var(--ink-soft); }
+.markdown-body .ltx-doc .ltx-table .ltx-thick-below > td { border-bottom-width: 2px; }
+.markdown-body .ltx-doc pre.ltx-verbatim { margin: 0 0 0.8em; }
+.markdown-body .ltx-doc .ltx-multicols { column-gap: 2em; margin: 0 0 0.8em; }
+.markdown-body .ltx-doc .ltx-cols-2 { columns: 2; }
+.markdown-body .ltx-doc .ltx-cols-3 { columns: 3; }
+.markdown-body .ltx-doc .ltx-cols-4 { columns: 4; }
+@container (max-width: 520px) {
+  .markdown-body .ltx-doc .ltx-multicols { columns: 1; }
+  .markdown-body .ltx-doc .ltx-abstract { margin-inline: 0.5em; }
+}
+
+/* the bibliography */
+.markdown-body .ltx-doc .ltx-bibitem { display: flex; gap: 0.6em; margin-bottom: 0.4em; }
+.markdown-body .ltx-doc .ltx-biblabel { flex: none; min-width: 2em; }
+.markdown-body .ltx-doc .ltx-bibbody { flex: 1; min-width: 0; }
+.markdown-body .ltx-doc .ltx-bibbody > p { margin: 0; text-align: left; }
+.markdown-body .ltx-doc .ltx-note { font-size: 0.9em; color: var(--ink-soft); }
+
+/* what is not read here: an \input, a command or environment not known, an error */
+.markdown-body .ltx-doc .ltx-input { margin: 0 0 0.8em; padding: 0.4em 0.8em; font: 0.88em var(--mono); background: var(--code-bg); border-left: 3px solid var(--rule); }
+.markdown-body .ltx-doc .ltx-unknown { font: 0.85em var(--mono); color: var(--ink-soft); }
+.markdown-body .ltx-doc .ltx-unknowncmd { text-decoration: underline dotted var(--ink-faint); text-underline-offset: 0.2em; }
+.markdown-body .ltx-doc .ltx-unknownenv { padding-left: 0.6em; border-left: 1px dotted var(--rule); }
+.markdown-body .ltx-doc .ltx-error { font: 0.85em var(--mono); color: var(--bad); }
+.markdown-body .ltx-doc .ltx-frame { margin: 0 0 1.5em; padding: 0.8em 1em; border: 1px solid var(--rule-soft); border-radius: 6px; }
+.markdown-body .ltx-doc .ltx-frametitle { margin-bottom: 0.6em; font-size: 1.2em; font-weight: 700; }

@@ -67,8 +67,9 @@
 // everything else here is built from escaped text. Each scan is (near) linear.
 
 import { renderMarkdown, escapeHtml, safeUrl, ID_PREFIX, LogMap, noFunctions, shiftLines } from './markdown.js';
-import { texToMathML } from './texmath.js';
+import { texToMathML, mathRows } from './texmath.js';
 import { expandMacros, hasMacros, definitionEnd, macroEnd, ERR_OPEN, ERR_CLOSE } from './texmacros.js';
+import { BABEL, WORDS, TEXT_SYMBOLS, TEXT_ACCENTS } from './latexwords.js';
 
 // ---------------------------------------------------------------- the deck's lines
 
@@ -153,31 +154,7 @@ const OV_MODES = { only: 'only', onlyenv: 'only', uncover: 'uncover', uncoverenv
 const LATEX_TOKEN = /\\(?:([A-Za-z@]+)|[\s\S])/g;
 const LATEX_BEGIN = /\\begin\{([^{}\n]*)\}/g;
 
-// `lang:` (a BCP 47 tag, or babel's own name) as babel's name, as jimbeamer's BABEL_LANGUAGES.
-const BABEL = {
-  en: 'english', 'en-us': 'american', 'en-gb': 'british', 'en-au': 'australian', 'en-ca': 'canadian', 'en-nz': 'newzealand',
-  cs: 'czech', sk: 'slovak', pl: 'polish', sl: 'slovene', hr: 'croatian', sr: 'serbian', hu: 'magyar', ro: 'romanian',
-  de: 'ngerman', 'de-at': 'naustrian', 'de-ch': 'nswissgerman', nl: 'dutch', fr: 'french', it: 'italian', es: 'spanish',
-  ca: 'catalan', gl: 'galician', eu: 'basque', pt: 'portuguese', 'pt-br': 'brazilian', sv: 'swedish', da: 'danish', nb: 'norsk',
-  no: 'norsk', nn: 'nynorsk', fi: 'finnish', is: 'icelandic', et: 'estonian', lt: 'lithuanian', lv: 'latvian', ga: 'irish',
-  tr: 'turkish', el: 'greek', ru: 'russian', uk: 'ukrainian',
-};
-// The words babel puts on the page, in the languages it is most likely asked for (English otherwise).
-const W = (abstract, contents, part, chapter, figure, proof) => ({ abstract, contents, part, chapter, figure, proof });
-const WORDS = {
-  english: W('Abstract', 'Contents', 'Part', 'Chapter', 'Figure', 'Proof'),
-  czech: W('Abstrakt', 'Obsah', 'Část', 'Kapitola', 'Obrázek', 'Důkaz'),
-  slovak: W('Abstrakt', 'Obsah', 'Časť', 'Kapitola', 'Obrázok', 'Dôkaz'),
-  ngerman: W('Zusammenfassung', 'Inhaltsverzeichnis', 'Teil', 'Kapitel', 'Abbildung', 'Beweis'),
-  french: W('Résumé', 'Table des matières', 'Partie', 'Chapitre', 'Figure', 'Démonstration'),
-  spanish: W('Resumen', 'Índice', 'Parte', 'Capítulo', 'Figura', 'Demostración'),
-  italian: W('Sommario', 'Indice', 'Parte', 'Capitolo', 'Figura', 'Dimostrazione'),
-  polish: W('Streszczenie', 'Spis treści', 'Część', 'Rozdział', 'Rysunek', 'Dowód'),
-  portuguese: W('Resumo', 'Conteúdo', 'Parte', 'Capítulo', 'Figura', 'Demonstração'),
-};
-for (const [k, v] of [['ngerman', ['naustrian', 'nswissgerman', 'german']], ['english', ['american', 'british', 'australian', 'canadian', 'newzealand']], ['portuguese', ['brazilian']]]) {
-  for (const n of v) WORDS[n] = WORDS[k];
-}
+// babel's names for language tags, and its words in them: latexwords.js (shared with latex.js)
 const FONT_SIZES = new Set([8, 9, 10, 11, 12, 14, 17, 20]);
 // beamer's themes as their .sty files make them: the colour themes they load (in order), their
 // inner theme and their outer theme. Those with a sidebar or a tree are drawn with the default
@@ -2638,46 +2615,6 @@ function mathEnvironment(name, body, ctx, at = '', note = '') {
   return open(html, ' jb-numbered').replace(/<\/div>$/, `<span class="jb-eqno">(${++ctx.equations})</span></div>`);
 }
 
-/**
- * A maths environment's body split into its rows, at each `\\` outside braces and inner
- * environments (with what follows it, `*` and `[len]`, dropped); a last row that is empty (a
- * trailing `\\`) is no row, as texmath.js reads it.
- */
-function mathRows(body) {
-  const rows = [];
-  let depth = 0;
-  let from = 0;
-  for (let i = 0; i < body.length; i++) {
-    const c = body[i];
-    if (c === '{') depth++;
-    else if (c === '}') depth--;
-    else if (c === '%') {
-      // a comment (kept in its row): its braces and \\ are none
-      const e = body.indexOf('\n', i);
-      i = e < 0 ? body.length : e;
-    } else if (c === '\\') {
-      // (past the name's braces, which would count again)
-      const env = /^\\(begin|end)\{[^{}]*\}/.exec(body.slice(i, i + 64));
-      if (env) { depth += env[1] === 'begin' ? 1 : -1; i += env[0].length - 1; continue; }
-      if (body[i + 1] === '\\' && depth === 0) {
-        rows.push(body.slice(from, i));
-        let j = i + 2;
-        if (body[j] === '*') j++;
-        // amsmath takes [len] only right after it: a row may start with [x, y]
-        const opt = body.slice(j).match(/^\[[^\]]*\]/);
-        if (opt) j += opt[0].length;
-        from = j;
-        i = j - 1;
-        continue;
-      }
-      i++;
-    }
-  }
-  const tail = body.slice(from);
-  if (tail.trim() || !rows.length) rows.push(tail);
-  return rows;
-}
-
 // ---------------------------------------------------------------- raw LaTeX
 
 /** The index of the bracket closing the one at s[i] ({ or [), or -1. */
@@ -2960,19 +2897,8 @@ const DECLARATIONS = {
   rmfamily: FORMAT.textrm, normalfont: FORMAT.textrm, upshape: FORMAT.textup, centering: ['<span class="jb-centering">', '</span>'],
   raggedright: ['<span>', '</span>'], raggedleft: ['<span class="jb-raggedleft">', '</span>'],
 };
-const SYMBOLS = {
-  ldots: '…', dots: '…', textellipsis: '…', LaTeX: 'LaTeX', TeX: 'TeX', LaTeXe: 'LaTeX2ε', quad: '\u2003', qquad: '\u2003\u2003',
-  enspace: '\u2002', thinspace: '\u2009', textbackslash: '\\', textasciitilde: '~', textasciicircum: '^', textless: '<',
-  textgreater: '>', textbar: '|', textbraceleft: '{', textbraceright: '}', textunderscore: '_', textendash: '–', textemdash: '—',
-  textquoteleft: '‘', textquoteright: '’', textquotedblleft: '“', textquotedblright: '”', copyright: '©', textcopyright: '©',
-  textregistered: '®', texttrademark: '™', S: '§', P: '¶', dag: '†', ddag: '‡', textdagger: '†', textbullet: '•', checkmark: '✓',
-  ss: 'ß', ae: 'æ', AE: 'Æ', oe: 'œ', OE: 'Œ', o: 'ø', O: 'Ø', aa: 'å', AA: 'Å', l: 'ł', L: 'Ł', i: 'ı', j: 'ȷ',
-  textdegree: '°', pounds: '£', euro: '€', EUR: '€', textrightarrow: '→', textleftarrow: '←', noindent: '', relax: '', par: '\n\n',
-  indent: '', protect: '', nobreak: '',
-  today: 'today', xspace: '', ignorespaces: '', leavevmode: '', strut: '', null: '', clearpage: '', newpage: '',
-};
-const ACCENTS = { "'": '\u0301', '`': '\u0300', '^': '\u0302', '"': '\u0308', '~': '\u0303', '=': '\u0304', '.': '\u0307',
-  v: '\u030C', u: '\u0306', H: '\u030B', c: '\u0327', k: '\u0328', r: '\u030A', d: '\u0323', b: '\u0331' };
+const SYMBOLS = { ...TEXT_SYMBOLS, par: '\n\n', today: 'today' };
+const ACCENTS = TEXT_ACCENTS;
 const NAMED_COLOURS = {
   red: 'red', blue: 'blue', green: 'green', olive: 'green', orange: 'orange', Orange: 'orange', violet: 'violet', purple: 'violet',
   magenta: 'violet', gray: 'grey', grey: 'grey', black: '', darkgray: 'grey', teal: 'green', cyan: 'blue', brown: 'orange',

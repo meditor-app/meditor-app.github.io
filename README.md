@@ -265,8 +265,34 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   `\phantom`, in any unit, `\baselineskip`, `0.5\textwidth` & co., or glue at its natural size
   (`1em plus 2pt`; in a document, in ems of its type); a length it cannot read (`\mylen`) is
   shown as written. It approximates what `jimbeamer --pdf` makes — the PDF is the judge.
+- **LaTeX files** (`.tex`, `.ltx`) are rendered beside their source too, by a LaTeX reader of
+  meditor's own (no TeX engine runs here: it is best effort, made to make an article, a
+  report or a thesis chapter readable, not to match the PDF). It reads the preamble (the
+  class: chapters or not; babel's or polyglossia's language — English, Czech and Slovak words
+  such as *Obsah*, *Obrázek*, *Důkaz*; `\title`, `\author`, `\date`; `\newtheorem`;
+  `\newcommand`, `\def`, `\DeclareMathOperator`, `\newenvironment`, used in text and maths),
+  and in the body: paragraphs, accents (`\v{c}`, `\'e`, `\r{u}` …), quotes, dashes, ties,
+  `\textbf` and the other fonts and `{\bf …}` switches, sizes, `\verb`, footnotes (at the end, a
+  report's at each chapter's), `\url` and `\href` (safe links only), headings numbered as LaTeX
+  numbers them (`\part` to `\paragraph`, starred ones not, `\appendix` in letters), a linked
+  `\tableofcontents`, `\listoffigures`, `\label` and `\ref`, `\eqref`, `\autoref`, `\cref`,
+  `\pageref` (forward too; an unknown one is `??`), itemize, enumerate (1. (a) i. A., enumitem's
+  `label=`), description, quote, verse, center, minipage, verbatim, lstlisting and minted
+  (coloured when the language is known), theorems and proofs (∎), figures and tables with
+  numbered captions and subfigures, `\includegraphics` (from the repository, next to the .tex
+  file; with no extension, the one the repository has; a PDF or EPS image, which a browser
+  cannot show, as a box with its name), tabular and its kin (rules, `\multicolumn`, booktabs),
+  the bibliography (`thebibliography` and `\cite`; with `\bibliography{refs}` alone, BibTeX
+  not being run, the citations show their keys), and maths through the same typesetter as
+  Markdown's (`$…$`, `\[…\]`, equation, align, gather, multline, eqnarray, numbered, with
+  `\tag` and `\nonumber`). `\input{chapter}` and `\include` are not read: they are links that
+  open that file here. What it does not know degrades: an unknown command shows its
+  arguments' text (dotted, its name in the tooltip), an unknown environment its content, TikZ
+  a placeholder; a missing `\end` runs to the end as in LaTeX, a stray one is marked. The
+  source is coloured as LaTeX (commands, environments, maths, comments), and the Markdown
+  toolbar is hidden.
 - **Download and export**: *download* (an icon on a phone) saves the file as it is; for a
-  Markdown file it opens a menu with *Markdown (.md)*, *web page (.html)* and *print or
+  Markdown or LaTeX file it opens a menu with the file, *web page (.html)* and *print or
   PDF…*. The web page is one file with the rendered page, styled as here (light, or dark
   when the reader's system is), with no scripts: links into the repository point to
   github.com, a public repository's images to their raw URLs, and a private one's images
@@ -582,9 +608,11 @@ same files are what GitHub Pages serves.
 | `src/jimbeamer.js` | a jimbeamer deck as slides, or a jimbeamer document as a page: frames or numbered sections, directives, footnotes, raw LaTeX and maths, approximated in HTML |
 | `src/texmath.js` | TeX maths → MathML (for Markdown's math and jimbeamer's): symbols, alphabets, scripts and limits, fractions, fences, environments, with TeX's spacing |
 | `src/texmacros.js` | a document's own TeX macros (`\newcommand`, `\def`, `\DeclareMathOperator` …): defined and expanded as TeX does, within bounds |
+| `src/latex.js` | a LaTeX file as a page: its macros expanded, headings, lists, floats, theorems, tables, maths, footnotes, numbered, its references filled in at the end; best effort, loaded when a .tex file is first rendered |
+| `src/latexwords.js` | LaTeX's text symbols and accents, and babel's words in a few languages, shared by jimbeamer.js and latex.js |
 | `src/fonts/` | Latin Modern Math, the maths font, and Latin Modern Sans and Mono, a deck's (see *Credits*) |
 | `tests/fidelity/` | decks to compare the preview with jimbeamer's PDF, and the script that does (see its README) |
-| `src/filetypes.js` | which files are Markdown (a jimbeamer deck or document among them), other text (in which language) or not text |
+| `src/filetypes.js` | which files are Markdown (a jimbeamer deck or document among them), LaTeX, other text (in which language) or not text |
 | `src/emoji.js` | the emoji shortcodes (`:tada:`) |
 | `src/github.js` | the REST API calls (files, trees, branches, commits, pull requests) |
 | `src/auth.js` | signing in: the GitHub App's OAuth flow (with PKCE), token renewal, tokens |
@@ -649,6 +677,7 @@ same files are what GitHub Pages serves.
 | `src/ui/view.js`, `src/ui/install.js` | the panels, their sizes, the theme; installing as an app |
 | `src/app.css` | the look, shared with [quedit](https://quantum.fit.vut.cz/quedit/) |
 | `src/deck.css` | jimbeamer's slides and documents, linked when a deck is first rendered |
+| `src/latex.css` | a LaTeX file's page, linked when one is first rendered |
 | `src/print.css` | printing (`media="print"`: the page does not wait for it) |
 | `manifest.webmanifest`, `sw.js` | installing as an app, and starting offline |
 | `icons/` | the logo (`icon.svg`) and its PNG renderings for app icons |

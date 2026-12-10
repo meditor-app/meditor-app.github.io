@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { highlight, languageOf } from '../src/highlight.js';
+import { highlight, languageOf, tokenizeCode } from '../src/highlight.js';
 import { assertLinear } from './timing.js';
 
 // The tokens a block was cut into, as [class, text] pairs (top-level spans only).
@@ -85,10 +85,22 @@ test('HTML, CSS and diff', () => {
     + '<span class="pl-md"><span class="pl-md">-</span>old</span>\n<span class="pl-mi1"><span class="pl-mi1">+</span>new</span>\n same');
 });
 
+test('LaTeX: commands, environments\' names, comments (not \\%), maths on a line and across lines', () => {
+  assert.equal(highlight('\\section{A} % c\n$x$ \\% y', 'tex'),
+    '<span class="pl-k">\\section</span>{A} <span class="pl-c">% c</span>\n<span class="pl-c1">$x$</span> <span class="pl-c1">\\%</span> y');
+  assert.equal(highlight('\\begin{align}\na &= b\n\\end{align}\n\\[ c \\]', 'latex'),
+    '<span class="pl-k">\\begin</span>{<span class="pl-en">align</span>}\n<span class="pl-c1">a &amp;= b</span>\n'
+    + '<span class="pl-k">\\end</span>{<span class="pl-en">align</span>}\n<span class="pl-c1">\\[ c \\]</span>');
+  // $$ … $$ over lines; a lone $ ends with its line
+  assert.equal(tokenizeCode('a $$ b', 'latex').state, 'm$$');
+  assert.equal(tokenizeCode('a $ b', 'latex').state, '');
+  assert.deepEqual(tokenizeCode('c $$ d', 'latex', 'm$$').tokens, [[0, 4, 'pl-c1']]);
+});
+
 test('the output is the source, escaped, and nothing but pl- spans', () => {
   const nasty = '<script>alert("x")</script> \' " & </span> <img onerror=x>\n/* <b> */ "</code>" `${"<"}`';
   for (const lang of ['js', 'ts', 'python', 'sh', 'json', 'yaml', 'c', 'cpp', 'java', 'rust', 'go', 'html', 'css', 'diff',
-    'toml', 'ini', 'make', 'dockerfile', 'ruby', 'lua', 'sql', 'cs', 'kotlin', 'swift', 'scss', 'conf']) {
+    'toml', 'ini', 'make', 'dockerfile', 'ruby', 'lua', 'sql', 'cs', 'kotlin', 'swift', 'scss', 'conf', 'tex']) {
     const out = highlight(nasty, lang);
     assert.equal(text(out), escaped(nasty), lang);
     for (const tag of out.match(/<[^>]*>/g) ?? []) assert.match(tag, /^(?:<span class="pl-[a-z0-9]+">|<\/span>)$/, `${lang}: ${tag}`);
@@ -101,7 +113,7 @@ test('linear time, also on input made to make it backtrack', () => {
     go: 'v := f("s", 2.5) // c', java: 'int v = f("s", 2.5); // c', html: '<a href="x">t &amp; u</a>', css: '.a { color: #fff; }',
     diff: '+ added line', toml: 'key = "v" # c', ini: 'key = value ; c', make: '\t$(CC) -o $@ "$<" # c',
     dockerfile: 'RUN echo "$HOME" && make \\', ruby: 'def f(x) = @a + :b # c', sql: "SELECT a FROM t WHERE b = 'c' -- d",
-    scss: '.a { $x: 1px; } // c', kotlin: 'fun f(s: String) = """t""" // c' };
+    scss: '.a { $x: 1px; } // c', kotlin: 'fun f(s: String) = """t""" // c', tex: '\\textbf{a} $x^2$ \\% b % c' };
   for (const [lang, l] of Object.entries(line)) {
     assertLinear(`${lang}: 1,500 lines`, (n) => {
       const s = Array(n).fill(l).join('\n');

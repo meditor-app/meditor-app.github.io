@@ -42,6 +42,29 @@ export function useJimbeamer(m) {
   jimbeamer = m;
 }
 
+// latex.js (a .tex file's renderer) is loaded the same way: by the page when a LaTeX file is
+// first rendered (loadLatex), by the render worker at once (useLatex).
+let latex = null;
+let loadingLatex = null;
+
+/** latex.js's exports, or null while it is not loaded. */
+export const latexLoaded = () => latex;
+
+/** Loads latex.js (once; again after a failure): a promise of its exports. */
+export function loadLatex() {
+  if (latex) return Promise.resolve(latex);
+  loadingLatex ??= import('./latex.js').then((m) => (latex = m), (e) => {
+    loadingLatex = null;
+    throw e;
+  });
+  return loadingLatex;
+}
+
+/** latex.js, imported by who runs the jobs (the render worker). */
+export function useLatex(m) {
+  latex = m;
+}
+
 // What was rendered of the last few documents (`doc`: which document, by which renderer),
 // for the renderers to take the parts an edit did not change from (#132: a deck's frames, a
 // long document's sections; see BlockCache in markdown.js). The newest last.
@@ -62,13 +85,17 @@ function cacheOf(doc) {
  * `doc`, if given, names the document (and renderer): what was rendered of it last time is
  * kept for the next job of the same `doc`, and taken from where the text has not changed.
  * The HTML is the same either way.
- * @param {{kind: 'local'|'jimbeamer', text: string, doc?: string}} job
+ * A LaTeX file ('latex') is rendered whole each time (its numbers and references run through
+ * all of it); only its blocks that changed are replaced on the page, as for the others.
+ * @param {{kind: 'local'|'jimbeamer'|'latex', text: string, doc?: string}} job
  * @returns {{html: string, blocks: Blocks|null}}
  */
 export function renderJob({ kind, text, doc = null }) {
   if (kind === 'jimbeamer' && !jimbeamer) throw new Error('jimbeamer.js is not loaded (loadJimbeamer)');
+  if (kind === 'latex' && !latex) throw new Error('latex.js is not loaded (loadLatex)');
   const cache = cacheOf(doc);
-  const html = kind === 'jimbeamer' ? jimbeamer.renderDeck(text, {}, cache) : renderMarkdown(text, cache ? { cache } : {});
+  const html = kind === 'latex' ? latex.renderLatex(text)
+    : kind === 'jimbeamer' ? jimbeamer.renderDeck(text, {}, cache) : renderMarkdown(text, cache ? { cache } : {});
   // (cut, as far as it is the same, where the last HTML was cut)
   const blocks = splitBlocks(html, cache?.blocks);
   if (cache) cache.blocks = blocks;

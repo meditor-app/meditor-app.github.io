@@ -195,7 +195,8 @@ test('deckMacros: every definition, as texmacros.js reads it', () => {
 });
 
 test('the deck lists are what jimbeamer.js reads', () => {
-  const src = readFileSync(new URL('../src/jimbeamer.js', import.meta.url), 'utf8');
+  // (its text symbols are in latexwords.js, shared with latex.js)
+  const src = ['jimbeamer.js', 'latexwords.js'].map((f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8')).join('\n');
   for (const { name } of DECK_DIRECTIVES) assert.match(src, new RegExp(`\\b${name}\\b`), `@${name}`);
   for (const name of DECK_MACROS) assert.ok(src.includes(name), `\\${name}`);
 });

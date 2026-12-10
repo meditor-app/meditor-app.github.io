@@ -1173,6 +1173,46 @@ export function texToMathML(tex, { display = false, macros = null, scoped = fals
   return display ? `<math display="block">${sem}</math>` : `<math>${sem}</math>`;
 }
 
+/**
+ * A maths environment's body split into its rows, at each `\\` outside braces and inner
+ * environments (with what follows it, `*` and `[len]`, dropped); a last row that is empty (a
+ * trailing `\\`) is no row, as texmath.js reads it.
+ */
+export function mathRows(body) {
+  const rows = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < body.length; i++) {
+    const c = body[i];
+    if (c === '{') depth++;
+    else if (c === '}') depth--;
+    else if (c === '%') {
+      // a comment (kept in its row): its braces and \\ are none
+      const e = body.indexOf('\n', i);
+      i = e < 0 ? body.length : e;
+    } else if (c === '\\') {
+      // (past the name's braces, which would count again)
+      const env = /^\\(begin|end)\{[^{}]*\}/.exec(body.slice(i, i + 64));
+      if (env) { depth += env[1] === 'begin' ? 1 : -1; i += env[0].length - 1; continue; }
+      if (body[i + 1] === '\\' && depth === 0) {
+        rows.push(body.slice(from, i));
+        let j = i + 2;
+        if (body[j] === '*') j++;
+        // amsmath takes [len] only right after it: a row may start with [x, y]
+        const opt = body.slice(j).match(/^\[[^\]]*\]/);
+        if (opt) j += opt[0].length;
+        from = j;
+        i = j - 1;
+        continue;
+      }
+      i++;
+    }
+  }
+  const tail = body.slice(from);
+  if (tail.trim() || !rows.length) rows.push(tail);
+  return rows;
+}
+
 /** The names of every symbol, function and command known (for tests). */
 export const KNOWN = new Set([...Object.keys(SYMBOLS), ...FUNCTIONS, ...Object.keys(LIMIT_FUNCTIONS),
   ...Object.keys(FONTS), ...Object.keys(ACCENTS), ...Object.keys(UNDER_ACCENTS), ...Object.keys(SPACES)]);

@@ -19,7 +19,7 @@ import { checkOtherDevices } from './backups.js';
 import { updateCommitButton } from './commit.js';
 import { $, IS_MAC, K, store, drafts, state, toast, status, busy, draftWarning, phone } from './context.js';
 import { report } from './errors.js';
-import { active, tabs, newDoc, WELCOME, isMdDoc, draftKey, src, local } from './document.js';
+import { active, tabs, newDoc, WELCOME, isMdDoc, hasPreview, isTexDoc, draftKey, src, local } from './document.js';
 import { toBin, draftsToLose, restoreBinned, openHistory } from './drafthistory.js';
 import { setText, updateDirty, updateStats } from './editor.js';
 import { drawSource } from './highlighting.js';
@@ -571,25 +571,30 @@ export function showDoc({ preview = true } = {}) {
 
 /**
  * Markdown is edited beside its rendered page, with the formatting toolbar and a word count;
- * any other text file in the editor alone, full width (the view chosen for Markdown is kept
- * for the next Markdown file), as code.
+ * a LaTeX file beside its rendered page too, as code (no Markdown toolbar); any other text
+ * file in the editor alone, full width (the view chosen is kept for the next file that has a
+ * rendered page), as code.
  */
 function showDocKind() {
   const md = isMdDoc();
+  const page = hasPreview();
+  const tex = isTexDoc();
   document.body.classList.toggle('codefile', !md);
   const ta = src();
   ta.spellcheck = md;
-  ta.setAttribute('aria-label', md ? 'Markdown source' : 'source');
+  ta.setAttribute('aria-label', md ? 'Markdown source' : tex ? 'LaTeX source' : 'source');
   for (const b of document.querySelectorAll('button[data-view]')) {
     b.dataset.title ??= b.title;
-    b.disabled = !md;
-    b.title = md ? b.dataset.title : 'only Markdown files are rendered';
+    b.disabled = !page;
+    b.title = page ? b.dataset.title : 'only Markdown and LaTeX files are rendered';
   }
-  // download: a Markdown file also as its rendered page, or printed (a menu)
+  // (a LaTeX file has one renderer, latex.js: the choice is Markdown's)
+  $('renderer').disabled = tex;
+  // download: a file with a rendered page also as that page, or printed (a menu)
   const dl = $('download');
-  if (md) dl.setAttribute('aria-haspopup', 'menu');
+  if (page) dl.setAttribute('aria-haspopup', 'menu');
   else dl.removeAttribute('aria-haspopup');
-  dl.title = md ? 'download this file, or its rendered page as a web page, or print it (or save it as a PDF)' : 'download this file';
+  dl.title = page ? 'download this file, or its rendered page as a web page, or print it (or save it as a PDF)' : 'download this file';
   applyView();
   updateStats();
   drawSource(); // a rename may have changed the language

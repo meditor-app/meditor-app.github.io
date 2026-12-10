@@ -5,7 +5,7 @@ import { shortcutText } from '../find.js';
 import { suggestedName } from '../localfile.js';
 import { $, IS_MAC, PIXEL, state, status } from './context.js';
 import { report } from './errors.js';
-import { active, isMdDoc, isDeckDoc, src, local } from './document.js';
+import { active, isMdDoc, hasPreview, isDeckDoc, src, local } from './document.js';
 import { forgetLocal, hasSavePicker, saveAs } from './localfiles.js';
 import { openMenu } from './menus.js';
 import { renderPreview } from './preview.js';
@@ -34,7 +34,7 @@ export function onDownloadClick(e) {
       run: saveAs,
     });
   }
-  if (md) {
+  if (hasPreview()) {
     items.push(
       { label: 'web page (.html)', title: 'the rendered page as one HTML file, images included, to open in any browser', run: exportPage },
       { label: 'print or PDF…', title: 'print the rendered page, or save it as a PDF (in the print dialog)', run: printPage },
@@ -78,11 +78,11 @@ async function exportHtml() {
   const loc = state.loc;
   const name = loc ? basename(loc.path) : local?.name ?? 'scratchpad.md';
   status('Making the web page…');
-  // (export.js is loaded the first time a page is exported; the styles are the page's three
-  // sheets, read as one, in their order: app.css)
+  // (export.js is loaded the first time a page is exported; the styles are the page's
+  // sheets, read as one, in their order: app.css, deck.css, latex.css, print.css)
   const sheet = (f) => fetch(`src/${f}`).then((r) => (r.ok ? r.text() : '')).catch(() => '');
   const [{ exportCss, exportTitle, exportBody, standaloneHtml, exportFileName }, ...sheets] = await Promise.all([
-    import('../export.js'), sheet('app.css'), sheet('deck.css'), sheet('print.css'),
+    import('../export.js'), sheet('app.css'), sheet('deck.css'), sheet('latex.css'), sheet('print.css'),
   ]);
   const css = sheets.join('\n');
   const data = new Map();

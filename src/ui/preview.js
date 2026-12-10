@@ -1,15 +1,15 @@
 // The rendered page: renderPreview renders the open document into the preview panel (by
-// meditor's renderer, jimbeamer's, or GitHub's), with the repository's links and images
-// resolved.
+// meditor's renderer, jimbeamer's, or GitHub's; a LaTeX file by latex.js), with the
+// repository's links and images resolved.
 
 import { sanitizeGithubHtml, isExternalLink } from '../markdown.js';
-import { renderJob, diffBlocks, jimbeamerLoaded, loadJimbeamer } from '../renderjob.js';
+import { renderJob, diffBlocks, jimbeamerLoaded, loadJimbeamer, latexLoaded, loadLatex } from '../renderjob.js';
 import { RenderQueue } from '../renderqueue.js';
 import { MARKDOWN_EXT } from '../github.js';
 import { formatFragment, resolveRef, githubUrl, rawUrl, mapSrcset } from '../links.js';
 import { $, PIXEL, state, status } from './context.js';
 import { report } from './errors.js';
-import { active, docKey, isMdDoc, isDeckDoc, renderer, setRenderer, src } from './document.js';
+import { active, docKey, isMdDoc, hasPreview, isDeckDoc, renderer, setRenderer, src } from './document.js';
 import { renderTimer, noteWords, updateStats } from './editor.js';
 import { notTextKey, notTextReason } from './navigation.js';
 import { sync } from './scrollsync.js';
@@ -126,7 +126,7 @@ function fromWorker(msg) {
  * not count it.
  */
 export function workerCounts(text) {
-  return text.length > SMALL && renderer() !== 'github' && !!startWorker();
+  return text.length > SMALL && isMdDoc() && renderer() !== 'github' && !!startWorker();
 }
 
 /** How long typing waits before the preview is rendered again (ms). */
@@ -149,7 +149,7 @@ export async function renderPreview(now = false) {
   const text = src().value;
   const out = $('preview');
   const seq = ++renderSeq;
-  if (!isMdDoc()) {
+  if (!hasPreview()) {
     // nothing to render (and a repository's HTML is never shown as a page): the panel is hidden
     out.replaceChildren();
     out.dataset.rendered = '';
@@ -208,9 +208,25 @@ export async function renderPreview(now = false) {
     if (seq !== renderSeq) return; // (newer text, or another document, is on its way)
     $('renderNote').textContent = '';
   }
+  if (by === 'latex' && (!latexLoaded() || !latexSheet.loaded)) {
+    // (the first LaTeX file: latex.js and latex.css, as a deck's are)
+    $('renderNote').textContent = 'loading the LaTeX renderer…';
+    try {
+      await Promise.all([loadLatex(), sheetLoaded(latexSheet)]);
+    } catch (e) {
+      report(e, 'loading the LaTeX renderer');
+      if (seq === renderSeq) {
+        $('renderNote').textContent = '';
+        status(`meditor could not load its LaTeX renderer: ${e.message}`, 'warn');
+      }
+      return;
+    }
+    if (seq !== renderSeq) return;
+    $('renderNote').textContent = '';
+  }
   const job = { kind: by, text, doc: pageId(by), at: seq };
   if (text.length > SMALL && startWorker()) {
-    const r = queue.request({ ...job, words: true });
+    const r = queue.request({ ...job, words: by !== 'latex' });
     sentTexts.set(r.seq, text);
     for (const k of sentTexts.keys()) if (sentTexts.size > 3) sentTexts.delete(k);
     return r.done;
@@ -229,30 +245,36 @@ export async function renderPreview(now = false) {
 
 // A deck's styles are a sheet of their own, deck.css (half of all the styles: the page waits for
 // app.css before it is first drawn, so they are not in it). It is linked when a deck is first
-// rendered, before print.css, so that the cascade's order is app.css, deck.css, print.css.
-const deckSheet = { loaded: false, ready: null };
+// rendered, before print.css, so that the cascade's order is app.css, deck.css, print.css. A
+// LaTeX file's, latex.css, the same way, when one is first rendered (app.css, deck.css and
+// latex.css style apart: their order among them does not matter, print.css's after them does).
+const deckSheet = { href: 'src/deck.css', what: 'rendering a deck', loaded: false, ready: null };
+const latexSheet = { href: 'src/latex.css', what: 'rendering a LaTeX file', loaded: false, ready: null };
 
 /** Links deck.css (once): resolves once its rules apply, or (reported) it failed to load. */
-function deckStyles() {
-  if (deckSheet.loaded) return Promise.resolve();
-  deckSheet.ready ??= new Promise((ok) => {
+const deckStyles = () => sheetLoaded(deckSheet);
+
+/** Links a sheet (once): resolves once its rules apply, or (reported) it failed to load. */
+function sheetLoaded(sheet) {
+  if (sheet.loaded) return Promise.resolve();
+  sheet.ready ??= new Promise((ok) => {
     const link = document.createElement('link');
     link.rel = 'stylesheet';
-    link.href = 'src/deck.css';
+    link.href = sheet.href;
     link.addEventListener('load', () => {
-      deckSheet.loaded = true;
+      sheet.loaded = true;
       ok();
     }, { once: true });
     link.addEventListener('error', () => {
-      // (the slides unstyled, rather than none: the next render tries again)
-      report(new Error('the deck styles (src/deck.css) did not load'), 'rendering a deck');
+      // (the page unstyled, rather than none: the next render tries again)
+      report(new Error(`the styles ${sheet.href} did not load`), sheet.what);
       link.remove();
-      deckSheet.ready = null;
+      sheet.ready = null;
       ok();
     }, { once: true });
     document.head.insertBefore(link, $('printCss'));
   });
-  return deckSheet.ready;
+  return sheet.ready;
 }
 
 /** Which page the preview shows: of which document, by which renderer (steps.js keeps its slides by it). */
@@ -305,7 +327,7 @@ export function showPreview() {
   const d = active;
   const p = d.preview;
   const now = context();
-  if (!p || !isMdDoc() || p.el.dataset.rendered !== src().value || p.kind !== renderer() || !Object.keys(now).every((k) => now[k] === p.ctx[k])) {
+  if (!p || !hasPreview() || p.el.dataset.rendered !== src().value || p.kind !== renderer() || !Object.keys(now).every((k) => now[k] === p.ctx[k])) {
     forgetPreview(d);
     return renderPreview(true);
   }
@@ -509,6 +531,7 @@ function noteSlides(root, fresh) {
 
 /** Raw HTML in the document, and GitHub's renderer, leave relative links and images as written. */
 function fixRelative(root) {
+  pickTexImages(root);
   for (const a of root.querySelectorAll('a[href]')) {
     let href = a.getAttribute('href');
     if (!/^[a-z][a-z0-9+.-]*:|^\/\/|^#/i.test(href)) {
@@ -541,6 +564,33 @@ function fixRelative(root) {
     else el.setAttribute('srcset', set);
   }
   loadPrivateImages(root);
+}
+
+// A LaTeX file's \includegraphics{plot} names no extension (LaTeX tries .png, .jpg, .pdf …,
+// in each \graphicspath directory): latex.js lists the paths it may be (data-ltx-try, the
+// first in src), and the one the repository has is taken. A PDF or PostScript image, which an
+// <img> cannot show, is a box with its name instead.
+function pickTexImages(root) {
+  const loc = state.loc;
+  for (const img of root.querySelectorAll('img[data-ltx-try]')) {
+    const tries = img.dataset.ltxTry.split('|');
+    img.removeAttribute('data-ltx-try');
+    if (!loc || !state.tree) continue;
+    const found = tries.find((t) => {
+      const r = resolveRef(t, loc);
+      return r.kind === 'repo' && (state.pending.has(r.path) || state.tree.entries.some((e) => e.path === r.path && e.type === 'file'));
+    });
+    if (!found) continue;
+    if (/\.(?:pdf|eps|ps)$/i.test(found)) {
+      const box = document.createElement('span');
+      box.className = 'ltx-noimg';
+      box.title = `${found}: a PDF or PostScript image, which a browser does not show in a page`;
+      box.textContent = found;
+      img.replaceWith(box);
+      continue;
+    }
+    img.setAttribute('src', found);
+  }
 }
 
 function loadPrivateImages(root) {

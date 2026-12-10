@@ -3,7 +3,7 @@
 //
 // Pure (no DOM). It knows the languages repositories hold most (JavaScript/TypeScript,
 // Python, shell, JSON, YAML, TOML, INI, C/C++, C#, Java, Kotlin, Swift, Rust, Go, Ruby, Lua,
-// SQL, HTML/XML/SVG, CSS/SCSS, Makefile, Dockerfile, diff) at the level a reader notices:
+// SQL, HTML/XML/SVG, CSS/SCSS, Makefile, Dockerfile, diff, LaTeX) at the level a reader notices:
 // comments, strings, numbers, keywords, function names, and a few things of each language's
 // own (diff lines, tags, shell variables, YAML keys, Make targets). It uses the class names
 // GitHub's highlighter uses, so that the same stylesheet colours both renderers.
@@ -153,6 +153,7 @@ const ALIASES = {
   make: 'make', makefile: 'make', mk: 'make', mak: 'make',
   dockerfile: 'dockerfile', docker: 'dockerfile', containerfile: 'dockerfile',
   gitignore: 'conf', ignore: 'conf', conf: 'conf',
+  latex: 'latex', tex: 'latex', ltx: 'latex', sty: 'latex', cls: 'latex',
 };
 
 /** The highlighter's name for a language (a fenced block's info string, a file extension), or null. */
@@ -470,6 +471,59 @@ function diffLine(s, out) {
     out.push([0, 1, `${cls} ${cls}`]);
     if (n > 1) out.push([1, n, cls]);
   } else if (s[0] === '!') out.push([0, n, 'pl-mc']);
+}
+
+// LaTeX: comments, control sequences (an environment's name too), and maths: $…$ and \(…\)
+// on a line; $$…$$, \[…\] and the maths environments across lines (state 'm', or 'm$$').
+const TEX_MATH_ENVS = /^(?:equation|align|gather|multline|flalign|alignat|eqnarray|displaymath|math|dmath)\*?$/;
+const TEX_TOKEN = /%|\\(?:[A-Za-z@]+\*?|.)|\$\$?/g;
+function latexLine(s, state, out) {
+  let math = state; // '', 'm' (\[ or an environment), 'm$$' ($$), 'm$' ($, this line only)
+  let mathFrom = math ? 0 : -1;
+  const closeMath = (to) => {
+    if (mathFrom >= 0 && to > mathFrom) out.push([mathFrom, to, 'pl-c1']);
+    mathFrom = -1;
+  };
+  TEX_TOKEN.lastIndex = 0;
+  for (let m; (m = TEX_TOKEN.exec(s));) {
+    const t = m[0];
+    const at = m.index;
+    if (t === '%') {
+      closeMath(at);
+      out.push([at, s.length, 'pl-c']);
+      if (math === 'm$') math = '';
+      return math;
+    }
+    if (t === '$$' || t === '$') {
+      if (!math) { math = t === '$$' ? 'm$$' : 'm$'; mathFrom = at; continue; }
+      if ((math === 'm$$' && t === '$$') || (math === 'm$' && t === '$')) { closeMath(at + t.length); math = ''; }
+      continue;
+    }
+    if (t === '\\[' || t === '\\(') {
+      if (!math) { math = t === '\\[' ? 'm' : 'm$'; mathFrom = at; }
+      continue;
+    }
+    if (t === '\\]' || t === '\\)') {
+      if (math === 'm' || math === 'm$') { closeMath(at + 2); math = ''; }
+      continue;
+    }
+    if (t === '\\begin' || t === '\\end') {
+      const env = /^\s*\{([^{}]*)\}/.exec(s.slice(at + t.length, at + t.length + 80));
+      const isMath = env && TEX_MATH_ENVS.test(env[1].trim());
+      if (t === '\\end' && isMath && math === 'm') closeMath(at);
+      if (!math || (t === '\\end' && isMath)) {
+        out.push([at, at + t.length, 'pl-k']);
+        if (env) out.push([at + t.length + env[0].indexOf('{') + 1, at + t.length + env[0].length - 1, 'pl-en']);
+      }
+      if (env) TEX_TOKEN.lastIndex = at + t.length + env[0].length;
+      if (isMath && t === '\\begin' && !math) { math = 'm'; mathFrom = TEX_TOKEN.lastIndex; }
+      else if (isMath && t === '\\end' && math === 'm') math = '';
+      continue;
+    }
+    if (!math && t.length > 1) out.push([at, at + t.length, /^\\[A-Za-z@]/.test(t) ? 'pl-k' : 'pl-c1']);
+  }
+  closeMath(s.length);
+  return math === 'm$' ? '' : math;
 }
 
 const YAML_CONST = /^(?:true|false|yes|no|on|off|null|~|[+-]?(?:\d[\d_]*(?:\.\d*)?(?:[eE][+-]?\d+)?|0x[\da-fA-F]+|\.inf|\.nan))$/i;
@@ -979,6 +1033,7 @@ export function tokenizeCode(line, name, state = CODE_START) {
   let st = '';
   switch (name) {
     case 'diff': diffLine(line, tokens); break;
+    case 'latex': st = latexLine(line, state, tokens); break;
     case 'yaml': st = yamlLine(line, state, tokens); break;
     case 'toml': st = tomlLine(line, state, tokens); break;
     case 'ini': iniLine(line, tokens); break;

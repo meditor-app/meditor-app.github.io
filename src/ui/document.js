@@ -7,7 +7,7 @@
 // (#src, #srcWrap, #srcHl, #srcHlText). state.loc, .doc, .pending, .repo, .tree and
 // .branches are the one in front's. src/ui/tabs.js switches between them.
 
-import { isMarkdown, isDeck } from '../filetypes.js';
+import { isMarkdown, isDeck, isLatex } from '../filetypes.js';
 import { TabList, SCRATCH, locKey, localKey } from '../tabs.js';
 import { UndoHistory } from '../undo.js';
 import { $, K, state } from './context.js';
@@ -166,11 +166,18 @@ export const docName = () => (state.loc ? state.loc.path : local?.name ?? null);
 /** The open document is a jimbeamer deck (filetypes.js isDeck: by its name or its text). */
 export const isDeckDoc = () => isMdDoc() && isDeck(docName(), src().value);
 
-/** How the open document is rendered: the choice made for its kind (Markdown, or a deck). */
-export const renderer = () => (isDeckDoc() ? state.deckRenderer : state.renderer);
+/** The open document is a LaTeX file (.tex): rendered beside its source too, by latex.js. */
+export const isTexDoc = () => { const p = typedPath(); return !!p && isLatex(p); };
 
-/** Remember `r` as the renderer of the open document's kind. */
+/** The open document has a rendered page: Markdown (a deck too), or LaTeX. */
+export const hasPreview = () => isMdDoc() || isTexDoc();
+
+/** How the open document is rendered: the choice made for its kind (Markdown, or a deck); LaTeX's own. */
+export const renderer = () => (isTexDoc() ? 'latex' : isDeckDoc() ? state.deckRenderer : state.renderer);
+
+/** Remember `r` as the renderer of the open document's kind (LaTeX has no other). */
 export function setRenderer(r) {
+  if (isTexDoc()) return;
   if (isDeckDoc()) state.deckRenderer = r;
   else state.renderer = r;
 }
