@@ -2377,13 +2377,18 @@ async function main() {
       await waitFor('? typed into the text', `document.getElementById('src').value.endsWith('?')`);
       assert(!await evaluate(`document.getElementById('quickDlg').open`), '? in the text opened the shortcut list');
       await evaluate(`(() => { const t = document.getElementById('src'); t.setSelectionRange(t.value.length - 1, t.value.length); document.execCommand('delete'); })()`);
-      await evaluate(`(() => { const p = document.getElementById('previewScroll'); p.tabIndex = p.tabIndex; p.focus(); })()`);
+      // (focused, and still so when the key comes: on CI the ? once went into the text instead,
+      // and that file's stray edit failed the next check too)
+      await waitFor('the rendered panel focused', `(() => { const p = document.getElementById('previewScroll'); p.tabIndex = p.tabIndex; if (document.activeElement !== p) p.focus(); return document.activeElement === p; })()`);
       await key('?', { shift: true });
       await waitFor('the shortcut list by ? in the rendered panel', `document.getElementById('quickDlg').open && document.getElementById('quickInput').value === '?'`);
       await key('Escape');
     } finally {
       await evaluate(`(() => {
         if (document.getElementById('quickDlg').open) document.getElementById('quickDlg').close();
+        // (a ? typed where it should have opened the list: not left as an edit to the file)
+        const t = document.getElementById('src');
+        if (t.value.endsWith('?')) { t.focus(); t.setSelectionRange(t.value.length - 1, t.value.length); document.execCommand('delete'); }
         if (!document.getElementById('lineNumbers').checked) document.getElementById('lineNumbers').click();
         document.querySelector('button[data-view="split"]').click();
       })()`).catch(() => {});
