@@ -11,6 +11,7 @@ import { openFileDialog } from './fileops.js';
 import { go, notTextKey, notTextReason } from './navigation.js';
 import { renderRecent } from './recent.js';
 import { closeDrawer } from './view.js';
+import { setHtml, insertHtml } from './html.js';
 
 // ---------------------------------------------------------------- the file tree
 
@@ -182,9 +183,9 @@ export function renderTree() {
     }
     const icon = why ? '<span class="ic" aria-hidden="true">◦</span>'
       : md ? '<span class="ic" aria-hidden="true">▤</span>' : '<span class="ic" aria-hidden="true">▢</span>';
-    b.innerHTML = icon;
+    setHtml(b, icon);
     b.append(highlighted(label, positions));
-    b.insertAdjacentHTML('beforeend', (why ? '<span class="sr-only">, not text</span>' : '')
+    insertHtml(b, 'beforeend', (why ? '<span class="sr-only">, not text</span>' : '')
       + (drafts.has(path) ? '<span class="draft" title="unsaved changes in this browser" aria-hidden="true">●</span><span class="sr-only">, unsaved changes</span>' : ''));
     const acts = document.createElement('span');
     acts.className = 'acts';
@@ -233,7 +234,7 @@ export function renderTree() {
       li.textContent = `and ${(total - hits.length).toLocaleString()} more: type more of the name`;
       ul.append(li);
     }
-    if (!total) ul.innerHTML = `<li class="note">no ${none} matches</li>`;
+    if (!total) setHtml(ul, `<li class="note">no ${none} matches</li>`);
   } else {
     // a directory tree holding the files (the Markdown ones only, if so chosen); a closed
     // directory's items are not drawn
@@ -259,7 +260,7 @@ export function renderTree() {
         b.dataset.dir = path;
         const isOpen = state.open.has(path);
         b.setAttribute('aria-expanded', String(isOpen));
-        b.innerHTML = `<span class="ic" aria-hidden="true">${isOpen ? '▾' : '▸'}</span><span class="nm">${escapeHtml(d)}/</span>`;
+        setHtml(b, `<span class="ic" aria-hidden="true">${isOpen ? '▾' : '▸'}</span><span class="nm">${escapeHtml(d)}/</span>`);
         li.append(b);
         if (isOpen) {
           const inner = document.createElement('ul');
@@ -272,7 +273,7 @@ export function renderTree() {
     };
     build(root, '', ul);
     drawn = { tree: state.tree, model: m, build };
-    if (!files.length) ul.innerHTML = `<li class="note">no ${none}s on this branch</li>`;
+    if (!files.length) setHtml(ul, `<li class="note">no ${none}s on this branch</li>`);
   }
   tree.append(ul);
   if (state.tree.truncated) {

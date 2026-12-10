@@ -10,8 +10,10 @@
      only from this site, no inline ones; network requests only to this site, GitHub's API and
      the sign-in relay (src/config.js). So even if a hostile document got script past the
      sanitiser, it would not run, and could not send the token anywhere. Images may come
-     from anywhere, as on GitHub. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src * data: blob:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com https://meditor-auth.ondra-lengal.workers.dev; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+     from any https: address, as on GitHub (not http:, which would also let a document's
+     tracking pixel be fetched in the clear). Trusted Types: HTML and script URLs reach the
+     page only through the one policy, `meditor` (src/ui/html.js), where Chromium enforces it. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self' https: data: blob:; connect-src 'self' https://api.github.com https://meditor-auth.ondra-lengal.workers.dev; manifest-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types meditor">
 <title>meditor</title>
 <meta name="description" content="Edit the Markdown files of your GitHub repositories in the browser, side by side with the rendered page, and their other text files too.">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">

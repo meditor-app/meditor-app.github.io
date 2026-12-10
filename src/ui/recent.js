@@ -5,6 +5,7 @@ import { dirname, basename, addRecent, removeRecent, ago } from '../links.js';
 import { $, K, store, state } from './context.js';
 import { go } from './navigation.js';
 import { closeDrawer } from './view.js';
+import { setHtml } from './html.js';
 
 // ---------------------------------------------------------------- recent files
 //
@@ -30,8 +31,8 @@ export function renderRecent() {
       open.dataset.loc = JSON.stringify(r);
       open.title = `${r.owner}/${r.name} @ ${r.ref} : ${r.path}`;
       const dir = dirname(r.path);
-      open.innerHTML = `<span class="nm">${escapeHtml(basename(r.path))}</span>`
-        + `<span class="where">${escapeHtml(`${r.owner}/${r.name}${dir ? '/' + dir : ''} @ ${r.ref}`)} · ${escapeHtml(ago(r.at, now))}</span>`;
+      setHtml(open, `<span class="nm">${escapeHtml(basename(r.path))}</span>`
+        + `<span class="where">${escapeHtml(`${r.owner}/${r.name}${dir ? '/' + dir : ''} @ ${r.ref}`)} · ${escapeHtml(ago(r.at, now))}</span>`);
       const forget = document.createElement('button');
       forget.type = 'button';
       forget.className = 'forget';

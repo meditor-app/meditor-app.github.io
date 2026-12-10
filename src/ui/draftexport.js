@@ -14,6 +14,7 @@ import { idbDo } from './idb.js';
 import { saveDraftNow } from './keepdrafts.js';
 import { imageId } from './paste.js';
 import { renderTree } from './tree.js';
+import { setHtml } from './html.js';
 
 // ---------------------------------------------------------------- export and import
 //
@@ -117,7 +118,7 @@ function renderImport() {
     if (row.status === 'differs') {
       const pre = el('pre', 'diff');
       pre.hidden = true;
-      const show = toggleButton('changes', pre, () => { pre.innerHTML = diffHtml(row.mine.text, row.incoming.text, [], ''); });
+      const show = toggleButton('changes', pre, () => { setHtml(pre, diffHtml(row.mine.text, row.incoming.text, [], '')); });
       show.title = 'how the imported draft differs from yours';
       li.append(show, pre);
     }

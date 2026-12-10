@@ -38,6 +38,7 @@ import { stashPreview, showPreview, forgetPreview } from './preview.js';
 import { sync, keepLines, takeLines } from './scrollsync.js';
 import { closeSuggest } from './suggest.js';
 import { renderBranches } from './tree.js';
+import { setHtml } from './html.js';
 
 const installedApp = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
@@ -334,14 +335,14 @@ export function renderTabs() {
     // one Tab stop, the tab in front; ←/→ move between them (onTabListKey)
     b.tabIndex = front ? 0 : -1;
     b.title = title;
-    b.innerHTML = `<span class="nm">${escapeHtml(name)}</span>${where ? `<span class="where">${escapeHtml(where)}</span>` : ''}`;
+    setHtml(b, `<span class="nm">${escapeHtml(name)}</span>${where ? `<span class="where">${escapeHtml(where)}</span>` : ''}`);
     const x = document.createElement('button');
     x.type = 'button';
     x.className = 'tabx';
     x.title = 'close (middle click, or Delete on the tab); a draft is kept';
     x.tabIndex = -1;
     x.setAttribute('aria-label', `close ${name}`);
-    x.innerHTML = '<span class="dot" aria-hidden="true">●</span><span class="cross" aria-hidden="true">×</span>';
+    setHtml(x, '<span class="dot" aria-hidden="true">●</span><span class="cross" aria-hidden="true">×</span>');
     box.append(b, x);
     list.append(box);
     tabEls.set(d, box);

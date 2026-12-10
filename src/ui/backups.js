@@ -14,6 +14,7 @@ import { go, when, showBanner, hideBanner } from './navigation.js';
 import { imageId, imagesOf, pendingEntry } from './paste.js';
 import { renderPreview } from './preview.js';
 import { closeDrawer } from './view.js';
+import { setHtml } from './html.js';
 
 // ---------------------------------------------------------------- backups on GitHub
 //
@@ -127,7 +128,7 @@ function showBackupWhat() {
   const where = ref.startsWith('refs/heads/')
     ? `the branch <code>${escapeHtml(ref.slice('refs/heads/'.length))}</code> (GitHub would not take a ref outside the branches here)`
     : `<code>${escapeHtml(ref)}</code>, a ref that is not a branch, so github.com lists it nowhere,`;
-  $('backupWhat').innerHTML = `Each backup is a commit on ${where} of ${escapeHtml(repo.full)}: the text of every draft of this repository in this browser (all its branches), the images pasted into them, and a list of them. Your branches are never touched. Anyone who can read the repository can read the backups. A backup follows each change after a few seconds; other devices with backups of this repository turned on offer your drafts when they open the file.`;
+  setHtml($('backupWhat'), `Each backup is a commit on ${where} of ${escapeHtml(repo.full)}: the text of every draft of this repository in this browser (all its branches), the images pasted into them, and a list of them. Your branches are never touched. Anyone who can read the repository can read the backups. A backup follows each change after a few seconds; other devices with backups of this repository turned on offer your drafts when they open the file.`);
 }
 
 /** The list of the drafts that other devices backed up (and a way to delete a lost device's backup). */

@@ -175,7 +175,8 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
 - **Rendering**: *meditor (live)* renders as you type, GitHub-flavoured: tables, task lists,
   strikethrough, autolinks, footnotes, alerts (`> [!NOTE]`), front matter, emoji shortcodes
   (`:tada:`), syntax colours in code blocks (the languages above), and HTML (sanitised much
-  like GitHub does).
+  like GitHub does). Images are shown from `https:` addresses (and the repository's own),
+  not from plain `http:` ones, which the page's security policy blocks.
   Math (`$…$`, `$$…$$`, ```` ```math ````) is typeset as close to LaTeX as a browser gets
   without TeX: the TeX becomes MathML, which the browser lays out (stacked fractions,
   radicals, limits under a sum in display, stretchy brackets, matrices, `aligned`), with
@@ -597,6 +598,7 @@ same files are what GitHub Pages serves.
 | `src/ui.js` | `boot()`: starts the page and wires its controls; with `src/ui/`, the only modules that touch the DOM |
 | `src/errorlog.js`, `src/ui/errors.js` | what went wrong: the last 50 errors, in memory only, and `redact()`, which takes tokens and secrets out of text; the listeners for uncaught errors (loaded before the rest of the page), `report()` for those caught, the error notice and the diagnostics dialog |
 | `src/ui/context.js` | what the page's modules share: the state, local storage, the drafts, the status bar, toasts |
+| `src/ui/html.js` | the one way HTML (and a worker's script) gets into the page: the Trusted Types policy `meditor` |
 | `src/tabs.js`, `src/ui/tabs.js` | tabs: the open documents as a list (what is kept of it, the keys that switch tabs); the tab strip, switching (what each tab keeps), closing, keeping them over a reload |
 | `src/undo.js` | undo and redo, a history per open document (the browser's is one for the whole page) |
 | `src/vim.js`, `src/ui/vim.js` | Vim's keys (the *vim* setting): the modes, motions, operators, registers and ex commands as a machine over the text and cursor; the keys of the source taken to it, its edits applied, its mode line and command line |

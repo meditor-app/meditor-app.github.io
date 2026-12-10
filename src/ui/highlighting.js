@@ -8,6 +8,7 @@ import { $ } from './context.js';
 import { docName, typedPath, src } from './document.js';
 import { find } from './findbar.js';
 import { measureLines, sync } from './scrollsync.js';
+import { setHtml, insertHtml } from './html.js';
 
 // ---------------------------------------------------------------- highlighting
 //
@@ -72,7 +73,7 @@ const lineAt = (i) => lineHtml(hl.lines[i], hl.mode === 'colour' ? hl.tokens[i] 
 /** Draws line i again, if it is drawn. */
 function redraw(i) {
   const el = hl.els[i];
-  if (el) el.innerHTML = lineAt(i);
+  if (el) setHtml(el, lineAt(i));
 }
 
 /**
@@ -103,8 +104,8 @@ function render(first, end) {
     const html = [];
     let j = i;
     for (; j < end && !els[j]; j++) html.push(`<div>${lineAt(j)}</div>`);
-    if (prev) prev.insertAdjacentHTML('afterend', html.join(''));
-    else list.insertAdjacentHTML('afterbegin', html.join(''));
+    if (prev) insertHtml(prev, 'afterend', html.join(''));
+    else insertHtml(list, 'afterbegin', html.join(''));
     let el = prev ? prev.nextElementSibling : list.firstElementChild;
     for (; i < j; i++, el = el.nextElementSibling) els[i] = el;
     prev = els[j - 1];
