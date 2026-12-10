@@ -66,10 +66,22 @@ test('the Content Security Policy allows what the page needs and nothing inline'
   // images from this site, any https: address, and the page's own (pasted ones, data: URLs);
   // not http:
   assert.deepEqual(dir['img-src'], ["'self'", 'https:', 'data:', 'blob:']);
-  // exactly this site, GitHub's API and the relay: nothing fetches raw.githubusercontent.com
-  // (its URLs are only <img>s, which img-src covers)
-  const { GITHUB_APP } = await import('../src/config.js');
-  assert.deepEqual(dir['connect-src'], ["'self'", 'https://api.github.com', new URL(GITHUB_APP.relay).origin]);
+  // exactly this site, GitHub's API and the relays (the site's, and the dev one a checkout on
+  // localhost:8000 signs in through): nothing fetches raw.githubusercontent.com (its URLs are
+  // only <img>s, which img-src covers)
+  const { GITHUB_APP, RELAYS, relayFor } = await import('../src/config.js');
+  assert.deepEqual(dir['connect-src'], ["'self'", 'https://api.github.com', new URL(RELAYS.site).origin, new URL(RELAYS.dev).origin]);
+  assert.equal(GITHUB_APP.relay, RELAYS.site); // (node has no location: as the site)
+  assert.equal(relayFor('https://meditor-app.github.io'), RELAYS.site);
+  assert.equal(relayFor('http://localhost:8000'), RELAYS.dev);
+  assert.equal(relayFor('http://127.0.0.1:8000'), RELAYS.site);
+  // and each relay lets in the pages that use it, and only them
+  const toml = read('worker/wrangler.toml').replace(/^#.*\n/gm, '');
+  const [prod, dev] = toml.split(/^\[env\.dev\]$/m);
+  assert.match(prod, /^ALLOWED_ORIGINS = "https:\/\/meditor-app\.github\.io"$/m);
+  assert.match(dev, /^ALLOWED_ORIGINS = "http:\/\/localhost:8000"$/m);
+  assert.equal(new URL(RELAYS.dev).hostname.split('.')[0], /^name = "([^"]+)"$/m.exec(dev)[1]);
+  assert.equal(new URL(RELAYS.site).hostname.split('.')[0], /^name = "([^"]+)"$/m.exec(prod)[1]);
   // Trusted Types: one policy, src/ui/html.js's
   assert.deepEqual(dir['require-trusted-types-for'], ["'script'"]);
   assert.deepEqual(dir['trusted-types'], ['meditor']);
