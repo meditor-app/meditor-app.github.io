@@ -5,7 +5,9 @@
 // sha, kept in src/ui/repocache.js too, so that opening the document again costs nothing).
 // The file list (state.tree) says which exist: one it does not list is no file, and is not
 // asked for. Only what the document reaches is read: latex.js says what it still needs at each
-// rendering, and the page renders again once that has come.
+// rendering, and the page renders again once that has come. A package or class it loads
+// (\usepackage{mymacros}) is read only if the repository has it (the file list says so, or it
+// is open in a tab, or drafted here): amsmath is none of its files, and costs no request.
 //
 // A file on this computer, or a shared text, has no repository: its \input's stay links.
 
@@ -79,16 +81,29 @@ export function sameFiles(a, b) {
   return ka.every((k) => Object.hasOwn(b, k) && a[k] === b[k]);
 }
 
+/** Whether the package (or class) at `path` is a file of `d`'s branch: open in a tab, drafted here, or in its file list. */
+function hasPackage(d, path) {
+  const loc = d.loc;
+  const want = { owner: loc.owner, name: loc.name, ref: loc.ref, path };
+  const tab = tabs.find(locKey(want));
+  if (tab && tab !== d && tab.loaded && tab.ta) return true;
+  if (entryOf(d.tree, path)) return true;
+  const draft = store.get(draftKey(want));
+  return !!(draft && typeof draft.text === 'string');
+}
+
 /**
- * A rendering of `d` read the files `used` and needs `needs` (renderJob's `includes`): the
- * ones not known yet are read, and `again()` is called once something new is known (it renders
- * again, if `d` is still in front).
+ * A rendering of `d` read the files `used` and needs `needs` (renderJob's `includes`), and loads
+ * packages that may be at `packages`: the ones not known yet are read (of the packages, those
+ * the repository has), and `again()` is called once something new is known (it renders again,
+ * if `d` is still in front).
  */
-export function noteIncludes(d, { used = [], needs = [] }, again) {
+export function noteIncludes(d, { used = [], needs = [], packages = [] }, again) {
   if (d.kind !== 'repo' || !d.loc) return;
-  d.texPaths = new Set([...used, ...needs]);
+  const local = packages.filter((p) => hasPackage(d, p));
+  d.texPaths = new Set([...used, ...needs, ...local]);
   let known = false;
-  for (const p of needs) {
+  for (const p of [...needs, ...local]) {
     if (textOf(d, p) !== undefined) known = true;
     else fetchText(d, p, again);
   }

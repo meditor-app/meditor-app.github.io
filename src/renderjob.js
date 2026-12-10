@@ -89,9 +89,9 @@ function cacheOf(doc) {
  * all of it); only its blocks that changed are replaced on the page, as for the others. Its
  * job may carry the texts of the files it includes (`files`, path → text, and its own `path`:
  * latex.js renderLatex), and its result then says which it read and which it still needs
- * (`includes`: {used, needs}), for the page to fetch.
+ * (`includes`: {used, needs, packages}), for the page to fetch.
  * @param {{kind: 'local'|'jimbeamer'|'latex', text: string, doc?: string, files?: object, path?: string}} job
- * @returns {{html: string, blocks: Blocks|null, includes?: {used: string[], needs: string[]}}}
+ * @returns {{html: string, blocks: Blocks|null, includes?: {used: string[], needs: string[], packages: string[]}}}
  */
 export function renderJob({ kind, text, doc = null, files = null, path = '' }) {
   if (kind === 'jimbeamer' && !jimbeamer) throw new Error('jimbeamer.js is not loaded (loadJimbeamer)');

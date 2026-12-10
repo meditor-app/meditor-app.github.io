@@ -192,6 +192,19 @@ export const LATEX_INCLUDE_VECTORS = [
   { text: String.raw`\subimport{"><script>__xss()</script>/}{x}\import{javascript:}{x}`, files: {} },
   { text: String.raw`\subfile{s}`, files: { 's.tex': String.raw`\begin{document}<img src=x onerror=__xss()>\end{document}` } },
   { text: String.raw`\input <img/src=x/onerror=__xss()> \input ../../"><b>`, files: {} },
+  // packages and classes of the repository's own (\usepackage, \documentclass): their text,
+  // what they pass on to the preamble, their macros, their names
+  { text: String.raw`\documentclass{evil}\usepackage{evil}\begin{document}\evil{} \Evil{x} \begin{thm}t\end{thm}\end{document}`, files: {
+    'docs/evil.sty': String.raw`<script>__xss()</script>\newcommand\evil{<img src=x onerror=__xss()>}\NewDocumentCommand\Evil{o m}{\href{javascript:__xss()}{#2}}`
+      + String.raw`\newtheorem{thm}{"><img src=x onerror=__xss()>}\RequirePackage{"><script>__xss()</script>}\makeatletter\def\@x{<b onclick=__xss()>}`,
+    'docs/evil.cls': String.raw`\LoadClass{"><img src=x onerror=__xss()>}<img src=x onerror=__xss()>\renewcommand\section{<script>__xss()</script>}`,
+  } },
+  { text: String.raw`\usepackage[x"><script>__xss()</script>]{"><img src=x onerror=__xss()>}\begin{document}x\end{document}`, files: {
+    'docs/"><img src=x onerror=__xss()>.sty': String.raw`\newcommand\x{<script>__xss()</script>}`,
+  } },
+  { text: String.raw`\usepackage{p}\begin{document}\begin{ev}[<img src=x onerror=__xss()>]{a}x\end{ev}\end{document}`, files: {
+    'p.sty': String.raw`\NewDocumentEnvironment{ev}{o m}{\textbf{#1}<b onclick=__xss()>}{\emph{#2}}`,
+  } },
 ];
 
 // The MathML the page writes itself (texmath.js): its tags and attributes.

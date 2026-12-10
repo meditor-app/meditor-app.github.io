@@ -17,7 +17,8 @@
 //    its number), the document's macros are defined and expanded (texmacros.js: \newcommand,
 //    \def, \DeclareMathOperator …; and \newenvironment, here), while verbatim text (\verb,
 //    verbatim, lstlisting, minted …) is left as it is. The files it includes (\input …, given
-//    as opts.files) are read in place there, as TeX reads them (see "included files").
+//    as opts.files) are read in place there, as TeX reads them (see "included files"), and
+//    the packages of its own it loads, for their definitions (see "packages").
 // 2. The braces and the \begin / \end that match are found, in one pass each.
 // 3. The preamble gives the class, the language, the title, the theorems; the body is read
 //    once, numbering as LaTeX numbers (sections, equations, figures, theorems, footnotes);
@@ -32,7 +33,7 @@
 
 import { escapeHtml, safeUrl, ID_PREFIX, slugify } from './markdown.js';
 import { texToMathML, mathRows } from './texmath.js';
-import { expandMacros, definitionEnd, ERR_OPEN, ERR_CLOSE } from './texmacros.js';
+import { expandMacros, definitionEnd, parseSpec, NO_VALUE, ERR_OPEN, ERR_CLOSE } from './texmacros.js';
 import { highlight } from './highlight.js';
 import { BABEL, WORDS, TEXT_SYMBOLS, TEXT_ACCENTS } from './latexwords.js';
 
@@ -145,7 +146,8 @@ const THANKS_MARKS = ['*', '†', '‡', '§', '¶', '‖', '**', '††', '‡
 
 // ---------------------------------------------------------------- small helpers
 
-const isLetter = (c) => (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
+// (U+E013 is `@` where @ is a letter: in a package, or after \makeatletter; see atLetters)
+const isLetter = (c) => (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 0xE013;
 const ROMAN = [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']];
 function roman(n) {
   let out = '';
@@ -221,13 +223,18 @@ function prepare(source, macros, envs, inc = null) {
   const out = [];
   let len = 0;
   const verb = [];
-  const emit = (s) => { if (s) { out.push(s); len += s.length; } };
+  let mute = 0; // within a package: nothing is put out
+  let atOn = false; // whether @ is a letter (see atLetters)
+  const emit = (s) => { if (s && !mute) { out.push(s); len += s.length; } };
+  /** Put out even in a package (\newtheorem …, for the preamble): on one line. */
+  const pass = (s) => { if (mute) { mute--; emit(s.replace(/[\n\uE012]/g, ' ')); mute++; } else emit(s); };
   const st = inc && includeState(inc);
   run(source, st && { path: null, dir: st.mainDir, stack: [], depth: 0, top: null, lineOf: lineCounter(source, 0) });
   return { text: out.join(''), verb, inc: st };
 
   // one file's text: the main file's, or an included one's (`frame`: which, see include())
   function run(src, frame) {
+    if (atOn || src.includes('\\makeatletter')) src = atLetters(src, atOn);
     const n = src.length;
     const lines = (a, b) => { let k = 0; for (let j = src.indexOf('\n', a); j >= 0 && j < b; j = src.indexOf('\n', j + 1)) k++; return k; };
     const special = /[\\%]/g;
@@ -253,11 +260,13 @@ function prepare(source, macros, envs, inc = null) {
       while (j < n && isLetter(src.charCodeAt(j))) j++;
       if (j === i + 1) { emit(src.slice(i, i + 2)); i += 2; continue; } // \%, \\, \{ …
       const name = src.slice(i + 1, j);
+      if (name === 'makeatletter') atOn = true;
+      else if (name === 'makeatother') atOn = false;
       if (name === 'verb' || name === 'lstinline' || name === 'mintinline' || name === 'Verb') {
         const e = verbEnd(src, j, name);
         if (e) {
           emit(src.slice(i, e.from));
-          verb.push([len, len + (e.to - e.from)]);
+          if (!mute) verb.push([len, len + (e.to - e.from)]);
           emit(src.slice(e.from, e.end));
           i = e.end;
           continue;
@@ -296,7 +305,7 @@ function prepare(source, macros, envs, inc = null) {
             continue;
           }
           emit(src.slice(i, k));
-          verb.push([len, len + (end - k)]);
+          if (!mute) verb.push([len, len + (end - k)]);
           emit(src.slice(k, end));
           i = end;
           if (end < n) { emit(close); i += close.length; }
@@ -313,28 +322,43 @@ function prepare(source, macros, envs, inc = null) {
         const env = /^\s*\{([^{}\n]*)\}/.exec(src.slice(j, j + 80));
         const nm = env && env[1].trim();
         if (nm && envs.has(nm)) {
-          emit(flatten(expandSafe(envs.get(nm).end, macros)) + GAP.repeat(lines(i, j + env[0].length)));
+          emit(flatten(expandSafe(envEnd(envs.get(nm)), macros)) + GAP.repeat(lines(i, j + env[0].length)));
           i = j + env[0].length;
           continue;
         }
       }
-      if (/^(?:newcommand|renewcommand|providecommand|DeclareMathOperator|[gex]?def|let|DeclareRobustCommand|newcommandx)$/.test(name)) {
+      if (DEFINITION.test(name)) {
         const at = name === 'DeclareRobustCommand' ? null : i;
         const e = at === null ? robustEnd(src, i, j) : definitionEnd(src, i);
         if (e > 0) {
           const def = src.slice(i, e);
-          try {
-            expandMacros(at === null ? `\\newcommand${src.slice(j, e)}` : def, macros, { collect: true });
-          } catch { /* (a definition it cannot read: none) */ }
+          // (a package's of what the reader does itself: not made)
+          const dn = mute && definedName(def);
+          if (!(dn && (RESERVED.has(dn) || RESERVED_THE.test(dn)))) {
+            try {
+              expandMacros(at === null ? `\\newcommand${src.slice(j, e)}` : def, macros, { collect: true });
+            } catch { /* (a definition it cannot read: none) */ }
+          }
           emit('{}' + GAP.repeat(lines(i, e)));
           i = e;
           continue;
         }
       }
-      if (name === 'newenvironment' || name === 'renewenvironment' || name === 'provideenvironment') {
-        const e = environmentDefinition(src, j);
+      if (name === 'newif') {
+        // \newif\iffoo: \footrue and \foofalse (which do nothing here)
+        const m = /^[ \t]*\\if([A-Za-z\uE013]+)/.exec(src.slice(j, j + 100));
+        if (m) {
+          for (const v of ['true', 'false']) if (!macros.has(m[1] + v)) macros.set(m[1] + v, { nargs: 0, default: null, body: '' });
+          emit('{}');
+          i = j + m[0].length;
+          continue;
+        }
+      }
+      if (ENVIRONMENT_DEFINITION.test(name)) {
+        const e = name.endsWith('DocumentEnvironment') ? documentEnvironment(src, j) : environmentDefinition(src, j);
         if (e) {
-          envs.set(e.name, e);
+          const keep = name.startsWith('Provide') || name === 'provideenvironment' ? !envs.has(e.name) : true;
+          if (keep && !(mute && KNOWN_ENVS.has(e.name))) envs.set(e.name, e);
           emit('{}' + GAP.repeat(lines(i, e.stop)));
           i = e.stop;
           continue;
@@ -349,6 +373,16 @@ function prepare(source, macros, envs, inc = null) {
           st.includeOnly = new Set(src.slice(k + 1, e - 1).split(',').map((x) => x.trim()).filter(Boolean)
             .map((x) => joinTex(st.mainDir, x)).filter(Boolean).map((x) => x.replace(/\.tex$/i, '')));
         }
+      }
+      if (st && Object.hasOwn(PACKAGES, name) && !macros.has(name)) {
+        const e = packages(src, i, j, name, frame);
+        if (e > 0) { i = e; continue; }
+      }
+      if (mute && Object.hasOwn(PASSED, name)) {
+        const e = rawArgsEnd(src, j, PASSED[name]);
+        pass(src.slice(i, e).replace(/(^|[^\\])%[^\n]*\n?/g, '$1'));
+        i = e;
+        continue;
       }
       if (st && Object.hasOwn(INCLUDES, name) && !macros.has(name)) {
         const e = include(src, i, j, name, frame);
@@ -416,7 +450,7 @@ function prepare(source, macros, envs, inc = null) {
     }
     const cands = texCandidates(dirs, f);
     const note = (kind, path) => {
-      st.status.set(len, { kind, path, label, end: len + name.length + 1 });
+      if (!mute) st.status.set(len, { kind, path, label, end: len + name.length + 1 });
       emit(`\\${name}`);
       return k;
     };
@@ -446,12 +480,82 @@ function prepare(source, macros, envs, inc = null) {
     const body = docBody(text);
     const top = frame.top ?? frame.lineOf(i);
     if (how.page) emit('\\par ');
-    st.segments.push({ from: len, file: pick, line0: body.line0, top });
+    if (!mute) st.segments.push({ from: len, file: pick, line0: body.line0, top });
+    // (a package's text, \input as a file: read with @ a letter, as TeX reads it from \usepackage)
+    const saveAt = atOn;
+    if (/\.(?:sty|cls)$/i.test(pick)) atOn = true;
     run(body.text, { path: pick, dir: childDir, stack: [...frame.stack, pick], depth: frame.depth + 1, top, lineOf: lineCounter(body.text, body.line0) });
+    if (/\.(?:sty|cls)$/i.test(pick)) atOn = saveAt;
     // (the line's end TeX reads at a file's end: a space)
     if (!body.text.endsWith('\n')) emit(' ');
     if (how.page) emit('\\par ');
-    st.segments.push({ from: len, file: frame.path, line0: frame.lineOf(k), top: frame.top });
+    if (!mute) st.segments.push({ from: len, file: frame.path, line0: frame.lineOf(k), top: frame.top });
+    return k;
+  }
+
+  /**
+   * \usepackage and its kin at src[i] (its name ends at j), in `frame`'s file (see "packages"):
+   * the command put out as it is (for the reader: babel's language …), and each package of the
+   * repository's that it names read in its place, put out muted. Returns where it ends; 0 if it
+   * cannot be read (the reader skips it then).
+   */
+  function packages(src, i, j, name, frame) {
+    const ext = PACKAGES[name];
+    const n = src.length;
+    let k = j;
+    const ws = () => { while (k < n && /[ \t\n\uE012]/.test(src[k])) k++; };
+    ws();
+    if (src[k] === '[') {
+      const e = src.indexOf(']', k);
+      if (e < 0 || e - k > OPT_SCAN) return 0;
+      k = e + 1;
+      ws();
+    }
+    if (src[k] !== '{') return 0;
+    const e = rawGroupEnd(src, k);
+    if (e < 0) return 0;
+    const list = src.slice(k + 1, e - 1).replace(/%[^\n]*/g, '');
+    k = e;
+    // (a date it asks for: \usepackage{x}[2020/01/01])
+    const d = /^[ \t]*\[[^\]\n]{0,40}\]/.exec(src.slice(k, k + 50));
+    if (d) k += d[0].length;
+    // the command, for the reader (its comments out, each with its line's end, as GAP)
+    const cmd = src.slice(i, k).replace(/(^|[^\\])%[^\n]*\n[ \t]*/g, `$1${GAP}`);
+    if (!name.startsWith('LoadClass')) pass(cmd);
+    else emit(GAP.repeat((src.slice(i, k).match(/\n/g) || []).length));
+    for (const raw of list.split(',')) {
+      const p = raw.trim();
+      if (!/^[\w.\-/]+$/.test(p) || p.length > 200) continue;
+      const file = /\.(?:sty|cls)$/i.test(p) ? p : `${p}.${ext}`;
+      if (STANDARD.has(p) || st.loaded.has(file)) {
+        if (name.startsWith('LoadClass')) st.baseClass ??= p;
+        continue;
+      }
+      const cands = [...new Set([st.mainDir, ''].map((dir) => joinTex(dir, file)).filter(Boolean))];
+      let pick = null;
+      for (const c of cands) {
+        const v = st.get(c);
+        if (v === undefined) { st.packages.add(c); continue; }
+        if (v === null) continue;
+        if (typeof v === 'string') pick = c;
+        break;
+      }
+      if (!pick) {
+        if (name.startsWith('LoadClass')) st.baseClass ??= p;
+        continue;
+      }
+      if (frame.depth >= MAX_INCLUDE_DEPTH || frame.stack.includes(pick)) continue;
+      const text = cleanSource(st.get(pick));
+      if (++st.count > MAX_INCLUDES || (st.chars += text.length) > MAX_INCLUDED) continue;
+      st.loaded.add(file);
+      st.used.add(pick);
+      const saveAt = atOn;
+      atOn = true;
+      mute++;
+      run(text, { path: pick, dir: frame.dir, stack: [...frame.stack, pick], depth: frame.depth + 1, top: frame.top ?? frame.lineOf(i), lineOf: lineCounter(text, 0) });
+      mute--;
+      atOn = saveAt;
+    }
     return k;
   }
 }
@@ -469,14 +573,109 @@ function prepare(source, macros, envs, inc = null) {
 // import's directory first; \subimport's from the current one; `.tex` added to a name without
 // it; never above the repository's root.
 
+// the definitions prepare() makes (texmacros.js), and the environments'
+const DEFINITION = /^(?:newcommand|renewcommand|providecommand|DeclareMathOperator|[gex]?def|let|DeclareRobustCommand|newcommandx|(?:New|Renew|Provide|Declare)(?:Expandable)?DocumentCommand)$/;
+const ENVIRONMENT_DEFINITION = /^(?:(?:new|renew|provide)environment|(?:New|Renew|Provide|Declare)DocumentEnvironment)$/;
+
 const INCLUDES = {
   input: {}, include: { page: true }, subfile: {},
   import: { dir: 'main' }, inputfrom: { dir: 'main' }, includefrom: { dir: 'main', page: true },
   subimport: { dir: 'sub' }, subinputfrom: { dir: 'sub' }, subincludefrom: { dir: 'sub', page: true },
 };
 const MAX_INCLUDE_DEPTH = 16; // files within files (TeX allows some 15)
+// \usepackage and its kin: a package (or class) of the repository's own is read for its
+// definitions (see "packages")
+const PACKAGES = { usepackage: 'sty', RequirePackage: 'sty', RequirePackageWithOptions: 'sty', documentclass: 'cls', LoadClass: 'cls', LoadClassWithOptions: 'cls' };
 const MAX_INCLUDES = 2000; // files read, all told (the same one twice counts twice)
 const MAX_INCLUDED = 16e6; // characters read from them, all told
+
+// ---------------------------------------------------------------- packages
+//
+// \usepackage{a,b} (\RequirePackage, \documentclass, \LoadClass) of a package or class the
+// repository has (a.sty, mythesis.cls: next to the main file, as TeX finds it, or at the
+// repository's root) reads it in the command's place, once, for its definitions: its text
+// shows nothing (a package typesets nothing), only \newtheorem and its kin and the packages it
+// loads are passed on to the preamble. As TeX reads a package, `@` is a letter in it. Its
+// definitions of what this reader does itself (\section, \maketitle, \thesection, the
+// abstract …: a class's layout) are not made. A standard package (amsmath) is none of the
+// repository's: whether a package is one is the caller's to say (opts.files: its text, or no
+// entry), the paths it may be at are reported as `packages`, not as `needs`. A class's
+// \LoadClass{report} of a standard class gives the document that class's headings.
+
+// standard classes and packages, never looked for in the repository
+const STANDARD = new Set(('article report book letter slides proc minimal amsart amsbook amsproc memoir scrartcl scrreprt scrbook scrlttr2 '
+  + 'beamer standalone subfiles extarticle extreport extbook revtex4-1 revtex4-2 llncs IEEEtran acmart elsarticle '
+  + 'amsmath amssymb amsthm amsfonts graphicx graphics hyperref xcolor color geometry babel inputenc fontenc lmodern xspace booktabs '
+  + 'tikz pgf pgfplots listings url cleveref natbib biblatex enumitem caption subcaption float fancyhdr mathtools xparse ifthen '
+  + 'etoolbox kvoptions calc array tabularx multirow microtype csquotes siunitx algorithm algorithmic algorithm2e algpseudocode '
+  + 'minted verbatim setspace titlesec tocloft appendix pdfpages wrapfig lipsum todonotes polyglossia fontspec unicode-math '
+  + 'textcomp times mathptmx xstring tcolorbox thmtools bm braket physics stmaryrd mathrsfs dsfont bbm amsbsy amscd '
+  + 'longtable makecell threeparttable dcolumn rotating pdflscape afterpage placeins subfig epstopdf svg import import '
+  + 'lineno hyphenat ragged2e changepage parskip indentfirst footmisc nomencl glossaries acronym makeidx imakeidx ifpdf ifxetex '
+  + 'iftex xifthen keyval pgfkeys environ comment fancyvrb upquote alltt mdframed framed soul ulem cancel nicefrac xfrac '
+  + 'chngcntr totcount refcount lastpage zref nameref varioref bookmark doi tabu tabularray nicematrix colortbl xltabular '
+  + 'pifont marvosym wasysym fontawesome fontawesome5 eurosym upgreek mathabx txfonts pxfonts newtxtext newtxmath libertine '
+  + 'cmap ucs luatextra luacode shellesc letltxmacro xpatch regexpatch expl3 l3keys2e').split(' '));
+
+// what this reader does itself: a package's (a class's) definition of it is not made
+const RESERVED = new Set([...Object.keys(LEVELS), ...Object.keys(FORMATS), ...Object.keys(DECLARATIONS), ...Object.keys(IGNORED),
+  ...Object.keys(SYMBOLS), ...('begin end item bibitem par newline label ref eqref pageref autoref cref Cref nameref cite citep citet '
+  + 'footnote thanks footnotetext footnotemark url href includegraphics input include caption captionof verb ensuremath today '
+  + 'appendix tableofcontents listoffigures listoftables maketitle title author date subtitle bibliography printbibliography '
+  + 'addcontentsline newtheorem theoremstyle setcounter addtocounter stepcounter refstepcounter arabic roman Roman alph Alph '
+  + 'fnsymbol value documentclass usepackage RequirePackage selectlanguage textcolor colorbox color multicolumn multirow marginpar '
+  + 'section chapter quad qquad hspace vspace and abstractname contentsname listfigurename listtablename refname bibname '
+  + 'figurename tablename chaptername appendixname partname proofname indexname').split(' ')]);
+const RESERVED_THE = /^the(?:part|chapter|section|subsection|subsubsection|paragraph|subparagraph|equation|figure|table|footnote|mpfootnote|page|enumi{1,3}|enumiv)$/;
+const KNOWN_ENVS = new Set([...VERBATIM_ENVS, ...MATH_ENVS, ...TABLE_ENVS, ...LIST_ENVS, ...Object.keys(FLOAT_ENVS), ...Object.keys(SUB_FLOATS),
+  ...PICTURES, ...QUOTES, ...Object.keys(ALIGNS), ...PLAIN_ENVS, 'abstract', 'thebibliography', 'titlepage', 'proof', 'minipage', 'document', 'center']);
+// commands a package's text passes on to the preamble (with their arguments)
+const PASSED = { newtheorem: 'smomo', theoremstyle: 'm', numberwithin: 'omm', counterwithin: 'smm', counterwithout: 'smm', setcounter: 'mm' };
+
+const AT = '\uE013';
+/**
+ * `src` with `@` in the names of its control words made U+E013 (a letter to texmacros.js and the
+ * reader) where @ is a letter: from the start if `on`, else from a \makeatletter (to a
+ * \makeatother). Its length is kept.
+ */
+function atLetters(src, on) {
+  if (!on && !src.includes('\\makeatletter')) return src;
+  return src.replace(/\\(?:([A-Za-z@\uE013]+)|[^])|%[^\n]*/g, (m, name) => {
+    if (!name) return m;
+    if (name === 'makeatletter') on = true;
+    else if (name === 'makeatother') on = false;
+    else if (on && name.includes('@')) return m.replace(/@/g, AT);
+    return m;
+  });
+}
+
+/** Where the arguments `pattern` (IGNORED's: s a star, o optional, m mandatory) of a command ending at s[j] end. */
+function rawArgsEnd(s, j, pattern) {
+  let k = j;
+  const ws = () => { while (k < s.length && /[ \t\n\uE012]/.test(s[k])) k++; };
+  for (const p of pattern) {
+    const save = k;
+    ws();
+    if (p === 's') { if (s[k] === '*') k++; else k = save; } else if (p === 'o') {
+      const e = s[k] === '[' ? s.indexOf(']', k) : -1;
+      if (e > 0 && e - k < OPT_SCAN) k = e + 1; else k = save;
+    } else if (s[k] === '{') {
+      const e = rawGroupEnd(s, k);
+      k = e > 0 ? e : k + 1;
+    } else if (s[k] === '\\') {
+      k++;
+      if (isLetter(s.charCodeAt(k))) while (k < s.length && isLetter(s.charCodeAt(k))) k++;
+      else k++;
+    } else if (k < s.length) k++;
+  }
+  return k;
+}
+
+/** The name a definition (\newcommand{\foo}…, \def\foo…, \let\foo…) defines, or null. */
+function definedName(def) {
+  const m = /^\\[A-Za-z]+\*?\s*\{?\s*\\([A-Za-z\uE013]+)/.exec(def);
+  return m ? m[1] : null;
+}
 
 /** A source as the renderer reads it: LF line ends, no NUL, none of the renderer's own marks. */
 const cleanSource = (s) => String(s).replace(/\r\n?/g, '\n').replace(/\u0000/g, '�').replace(PRIVATE, '�');
@@ -530,7 +729,7 @@ function includeState({ files, path = '' }) {
   const get = files instanceof Map ? (p) => files.get(p) : (p) => (Object.hasOwn(files, p) ? files[p] : undefined);
   return {
     get, mainPath: path, mainDir: dirOf(path), includeOnly: null, status: new Map(), segments: [],
-    needs: new Set(), used: new Set(), count: 0, chars: 0,
+    needs: new Set(), used: new Set(), count: 0, chars: 0, packages: new Set(), loaded: new Set(), baseClass: null,
   };
 }
 
@@ -572,14 +771,16 @@ function docBody(text) {
  * The files a LaTeX document reads (\input, \include …) as far as `opts.files` (path → text,
  * null if there is no such file, false if it could not be read) lets it be followed: `needs`,
  * the paths it may still read that are not in `files` (to fetch, then ask again: what they
- * include is known only once they are read); `used`, those it read.
+ * include is known only once they are read); `used`, those it read; `packages`, the paths a
+ * package or class it loads may be at, not in `files` (to read, as `needs`, those the
+ * repository has: the others are standard packages, and are no files of its).
  * @param {string} source
  * @param {{path?: string, files: Object<string, string|null|false>|Map}} opts
- * @returns {{needs: string[], used: string[]}}
+ * @returns {{needs: string[], used: string[], packages: string[]}}
  */
 export function latexIncludes(source, opts) {
   const { inc } = prepare(cleanSource(source), new Map(), new Map(), { files: opts.files ?? {}, path: opts.path ?? '' });
-  return { needs: [...inc.needs], used: [...inc.used] };
+  return { needs: [...inc.needs], used: [...inc.used], packages: [...inc.packages] };
 }
 
 /** expandMacros, never throwing (a macro it cannot expand: its text). */
@@ -644,6 +845,17 @@ function callEnd(s, j, entry) {
   const n = s.length;
   let k = j;
   const ws = () => { while (k < n && (s[k] === ' ' || s[k] === '\t' || s[k] === '\n')) k++; };
+  if (entry.spec) {
+    // (an xparse command: the spaces after its name are TeX's, then its arguments)
+    while (s[k] === ' ' || s[k] === '\t') k++;
+    if (s[k] === '\n') {
+      let q = k + 1;
+      while (s[q] === ' ' || s[q] === '\t') q++;
+      if (s[q] !== '\n') k = q;
+    }
+    const a = specArgs(s, k, entry.spec);
+    return { args: a.end, end: a.end };
+  }
   const nargs = entry.nargs || 0;
   let need = nargs;
   if (entry.default != null && need > 0) {
@@ -703,8 +915,105 @@ function environmentDefinition(s, j) {
   return { name: m[1].trim(), nargs: m[2] ? +m[2] : 0, default: dflt, begin: s.slice(k + 1, b - 1), end: s.slice(k2 + 1, e - 1), stop: e };
 }
 
+/**
+ * The arguments of an xparse command (or environment) with the specification `spec`
+ * (texmacros.js's parseSpec) in `s` from k, as raw text: {args (an absent optional one
+ * -NoValue- or its default, a star \BooleanTrue or \BooleanFalse), end}. Spaces are skipped
+ * before each but a trailing optional one, as texmacros.js does.
+ */
+function specArgs(s, k, spec) {
+  const n = s.length;
+  const args = [];
+  let last = spec.length;
+  while (last > 0 && !'mrRv'.includes(spec[last - 1].t)) last--;
+  const ws = () => { while (k < n && /[ \t\n\uE012]/.test(s[k])) k++; };
+  const delimited = (open, close) => {
+    if (!s.startsWith(open, k)) return null;
+    let level = 0;
+    const cap = Math.min(n, k + OPT_SCAN);
+    for (let e = k + open.length; e < cap; e++) {
+      const c = s[e];
+      if (c === '\\') { e++; continue; }
+      if (c === '{') level++;
+      else if (c === '}') level--;
+      else if (level <= 0 && s.startsWith(close, e)) {
+        const v = s.slice(k + open.length, e);
+        k = e + close.length;
+        return v;
+      }
+    }
+    return null;
+  };
+  spec.forEach((p, idx) => {
+    if (idx < last) ws();
+    switch (p.t) {
+      case 'm': {
+        if (s[k] === '{') {
+          const e = rawGroupEnd(s, k);
+          if (e > 0) { args.push(s.slice(k + 1, e - 1)); k = e; break; }
+        }
+        const from = k;
+        if (s[k] === '\\') {
+          k++;
+          if (isLetter(s.charCodeAt(k))) while (k < n && isLetter(s.charCodeAt(k))) k++;
+          else k++;
+        } else if (k < n) k++;
+        args.push(s.slice(from, k));
+        break;
+      }
+      case 's': case 't': {
+        const c = p.t === 's' ? '*' : p.open;
+        const yes = s.startsWith(c, k);
+        if (yes) k += c.length;
+        args.push(yes ? '\\BooleanTrue' : '\\BooleanFalse');
+        break;
+      }
+      case 'g': case 'G': {
+        const e = s[k] === '{' ? rawGroupEnd(s, k) : -1;
+        if (e > 0) { args.push(s.slice(k + 1, e - 1)); k = e; } else args.push(p.t === 'G' ? p.d : NO_VALUE);
+        break;
+      }
+      default: {
+        const v = delimited(p.open ?? '[', p.close ?? ']');
+        args.push(v ?? (p.d !== undefined ? p.d : NO_VALUE));
+      }
+    }
+  });
+  return { args, end: Math.min(k, n) };
+}
+
+/** \NewDocumentEnvironment{name}{spec}{begin}{end}, from after the command: as environmentDefinition's, with `spec`. */
+function documentEnvironment(s, j) {
+  const groups = [];
+  let k = j;
+  for (let g = 0; g < 4; g++) {
+    while (/\s/.test(s[k] || '')) k++;
+    const e = s[k] === '{' ? rawGroupEnd(s, k) : -1;
+    if (e < 0) return null;
+    groups.push(s.slice(k + 1, e - 1));
+    k = e;
+  }
+  const spec = parseSpec(groups[1]);
+  const name = groups[0].trim();
+  if (!spec || !name || /[{}\\\n]/.test(name)) return null;
+  return { name, nargs: spec.length, default: null, spec, begin: groups[2], end: groups[3], stop: k, open: [] };
+}
+
+/** The end code of an environment of the document's own, at its \end (an xparse one's may use its arguments). */
+function envEnd(env) {
+  if (!env.spec) return env.end;
+  const args = env.open.pop() ?? [];
+  return env.end.replace(/#([1-9])/g, (x, d) => args[d - 1] ?? '');
+}
+
 /** \begin{env} of the document's own: its begin code, its arguments put in. */
 function expandEnvBegin(s, k, env, macros) {
+  if (env.spec) {
+    const a = specArgs(s, k, env.spec);
+    if (env.open.length < 1000) env.open.push(a.args);
+    const code = env.begin.replace(/#([1-9])/g, (x, d) => a.args[d - 1] ?? '');
+    return { text: flatten(expandSafe(code, macros)), end: a.end };
+  }
   const args = [];
   let need = env.nargs;
   const n = s.length;
@@ -1637,6 +1946,13 @@ class Reader {
       }
       case 'S': case 'P': case 'dag': case 'ddag': break;
       default:
+    }
+    if (name === 'xspace') {
+      // a space, unless punctuation, a group's end or a line's end follows (as the xspace package)
+      this.skipWordSpace();
+      const rest = this.s.slice(this.i, Math.min(this.end, this.i + 14));
+      if (rest && !/^(?:[\s,.'\/?;:!~\-)}\]\uE012]|\\(?:[ \/]|footnote|footnotemark|\\|par(?![A-Za-z])))/.test(rest)) out.text(' ');
+      return;
     }
     if (Object.hasOwn(SYMBOLS, name)) {
       this.skipWordSpace();
@@ -2596,8 +2912,8 @@ function itemRef(refs, level) {
  * → text; null: no such file; false: it could not be read), read in place of \input and its
  * kin (see "included files"), what is not there yet shown as loading; `opts.path`: the
  * document's own path, which their paths start from. Without `files`, an \input is a link.
- * `opts.report`, if given, is told which files it read (`used`) and which it still needs
- * (`needs`), as latexIncludes() tells.
+ * `opts.report`, if given, is told which files it read (`used`), which it still needs
+ * (`needs`) and where the packages it loads may be (`packages`), as latexIncludes() tells.
  * @param {string} source
  * @param {{today?: Date, files?: Object<string, string|null|false>|Map, path?: string, report?: object}} [opts]
  * @returns {string}
@@ -2610,6 +2926,7 @@ export function renderLatex(source, opts = {}) {
   if (opts.report && inc) {
     opts.report.needs = [...inc.needs];
     opts.report.used = [...inc.used];
+    opts.report.packages = [...inc.packages];
   }
   const { brace, envs: envPairs } = pairs(text, verb);
 
@@ -2630,7 +2947,8 @@ export function renderLatex(source, opts = {}) {
 
   // the class, before anything is numbered
   const dc = /\\documentclass\s*(?:\[([^\]]*)\])?\s*\{([^{}]*)\}/.exec(text.slice(0, docBegin ? docBegin.index : Math.min(text.length, 20000)));
-  const cls = dc ? dc[2].trim() : '';
+  // (a class of the repository's own: the standard one it loads)
+  const cls = inc?.baseClass ?? (dc ? dc[2].trim() : '');
   ctx.chapters = dc ? CHAPTER_CLASSES.test(cls) : /\\chapter\*?\s*[[{]/.test(text);
   if (dc?.[1]) {
     const langs = dc[1].split(',').map((x) => x.trim()).filter((x) => Object.hasOwn(WORDS, x) || Object.hasOwn(NAMED_LANG, x));
@@ -2665,7 +2983,7 @@ export function renderLatex(source, opts = {}) {
   blocks.push(...tail.done());
 
   // (an eaten line's mark left in text read raw where an environment was crossed: nothing)
-  const html = fill(ctx, blocks.join('\n'), true).replace(/\uE012/g, '');
+  const html = fill(ctx, blocks.join('\n'), true).replace(/\uE012/g, '').replace(/\uE013/g, '@');
   const lang = ctx.lang !== 'en' ? ` lang="${escapeHtml(ctx.lang)}"` : '';
   return `<div class="ltx-doc"${lang}>\n${html}\n</div>`;
 }
