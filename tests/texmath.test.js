@@ -486,3 +486,12 @@ test('a length\'s long run of digits: linear time (#126)', () => {
     }, { n: 20000 });
   }
 });
+
+test('\\xspace (a macro\'s, from the xspace package) is no command in maths: nothing there, a space in \\text before a word', () => {
+  const m = macros('\\newcommand{\\zz}{Z3\\xspace}');
+  for (const src of ['\\xspace x', '\\text{\\zz}', 'a\\text{\\zz} b']) {
+    assert.doesNotMatch(texToMathML(src, { macros: m }).replace(/<annotation[^]*<\/annotation>/, ''), /xspace|tex-unknown/, src);
+  }
+  assert.match(texToMathML('\\text{\\zz is}', { macros: m }), /Z3[ \u00a0]is/);
+  assert.match(texToMathML('\\text{\\zz, x}', { macros: m }), /Z3,[ \u00a0]x/);
+});
