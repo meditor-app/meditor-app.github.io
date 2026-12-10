@@ -15,6 +15,7 @@ import {
   backups, showBackupStatus, openBackupDialog, onBackupSwitch, setBackup, deleteOwnBackup,
 } from './ui/backups.js';
 import { nextBrokenLink } from './ui/brokenlinks.js';
+import { initChanges } from './ui/changes.js';
 import { commitSet, openCommitDialog, showDiff, doCommit, wireCommitDialog } from './ui/commit.js';
 import { $, IS_MAC, keyInfo, K, store, drafts, state, narrow, phone, toast, busy } from './ui/context.js';
 import { renderer, setRenderer, eachSource, onDropSource, local, active, tabs, isDeckDoc, isMdDoc } from './ui/document.js';
@@ -191,6 +192,7 @@ export async function boot() {
     savePrefs();
   });
   initGutter();
+  initChanges(prefs, savePrefs);
   initSubstitution();
   initFind();
   initSuggest();

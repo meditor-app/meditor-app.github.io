@@ -1017,6 +1017,9 @@ async function main() {
     // lines added in sight: the numbers below move with them
     await cdp.send('Input.insertText', { text: `${long}\n\n` });
     await aligned('two lines typed');
+    // the scratchpad (no file of its own) has nothing to mark changes against (#131)
+    await evaluate(`new Promise((r) => setTimeout(r, 500))`);
+    assert(await evaluate(`!document.querySelector('.chmarks .chmark')`), 'change marks in the scratchpad');
 
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 740, deviceScaleFactor: 2, mobile: true });
     await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
@@ -1861,6 +1864,133 @@ async function main() {
     log(`    ${seq.join(' → ')}`);
   }, ['repository']);
 
+  // 5' ---------------------------------------------------------------
+  await check('change marks (#131): lines changed, added and removed against the commit are marked, on their rows (wrapped, proportional, numbers off); a click shows the old text; revert, and undo it; by the palette', async () => {
+    const src = `document.getElementById('src')`;
+    await evaluate(`location.hash = '#repo=${OWNER}/${REPO}&ref=main&path=README.md'`);
+    await waitFor('README.md in front', `document.getElementById('docPath').textContent.includes('README.md') && ${src}.value.startsWith('# Notes')`);
+    const base = await evaluate(`${src}.value`);
+    const lines = base.split('\n');
+    assert(lines.length >= 6 && lines[4] === '- [ ] read the guide', `README.md is ${JSON.stringify(base)}`);
+    assert(await evaluate(`!document.querySelector('#srcWrap .chmark')`), 'marks on a file just committed');
+    const at = (i) => lines.slice(0, i).join('\n').length + (i ? 1 : 0); // (where line i begins, in the base)
+    const long = ', changed, and long enough to wrap onto rows of its own: ' + 'more words, '.repeat(16) + 'its end';
+    // line 1 changed (and wrapped), two lines added after line 2, line 5 removed
+    await evaluate(`(() => { const t = ${src}; t.focus(); t.setSelectionRange(${at(4)}, ${at(5)}); document.execCommand('delete'); })()`);
+    await evaluate(`(() => { const t = ${src}; t.setSelectionRange(${at(2)}, ${at(2)}); })()`);
+    await cdp.send('Input.insertText', { text: 'added one\nadded two\n' });
+    await evaluate(`(() => { const t = ${src}; t.setSelectionRange(${lines[0].length}, ${lines[0].length}); })()`);
+    await cdp.send('Input.insertText', { text: long });
+    const want = 'changed:0-1,added:2-4,removed:6';
+    // the marks against the highlighted copy's lines (laid out as the textarea's): a bar from its
+    // first line's top to its last line's bottom, a removal's triangle on the line's top edge
+    const marks = (what) => waitFor(`the marks ${what}`, `(() => {
+      const rows = [...document.querySelectorAll('#srcHlText > div > div')].map((d) => d.getBoundingClientRect());
+      const ta = ${src}.getBoundingClientRect();
+      const text = ta.left + parseFloat(getComputedStyle(${src}).paddingLeft);
+      const g = document.querySelector('#srcWrap .lngutter').getBoundingClientRect();
+      const ms = [...document.querySelectorAll('#srcWrap .chmarks .chmark')].map((m) => {
+        const r = m.getBoundingClientRect();
+        const h = m.hunk;
+        const kind = m.className.replace('chmark ', '');
+        const off = kind === 'removed' ? Math.abs(r.top + r.height / 2 - rows[h.from].top)
+          : Math.max(Math.abs(r.top - rows[h.from].top), Math.abs(r.bottom - rows[h.to - 1].bottom));
+        return { k: kind + ':' + h.from + (kind === 'removed' ? '' : '-' + h.to), off, rows: kind === 'removed' ? 0 : Math.round(r.height / parseFloat(getComputedStyle(${src}).lineHeight)),
+          inGap: r.left >= (g.width ? g.right - 1 : ta.left) && r.right <= text + 1, title: m.title };
+      });
+      const got = ms.map((m) => m.k).join();
+      if (got !== ${JSON.stringify(want)}) return false;
+      return ms;
+    })()`);
+    let ms = await marks('after the edits');
+    await screenshot('change-marks-mono');
+    const aligned = (ms, what) => {
+      for (const m of ms) assert(m.off <= 1.5 && m.inGap, `${what}: ${m.k} is ${m.off} px off its lines${m.inGap ? '' : ', not in the gap'}`);
+      assert(ms[0].rows >= 3, `${what}: the wrapped line's bar spans ${ms[0].rows} rows`);
+    };
+    aligned(ms, 'monospaced');
+    assert(/^changed: line 1, was 1 line/.test(ms[0].title) && /^added: lines 3–4/.test(ms[1].title) && /^removed: 1 line, after line 6/.test(ms[2].title), `their titles: ${ms.map((m) => m.title).join('; ')}`);
+    // in the proportional font, and with the line numbers off: still on their lines
+    const gear = async (label) => {
+      await evaluate(`document.getElementById('srcSettings').click()`);
+      await waitFor('the gear’s menu', `!document.getElementById('menu').hidden`);
+      await evaluate(`[...document.querySelectorAll('#menu button')].find((b) => b.getAttribute('aria-label') === ${JSON.stringify(label)} || b.textContent.trim().startsWith(${JSON.stringify(label)})).click()`);
+      await key('Escape');
+    };
+    const mono = await evaluate(`getComputedStyle(${src}).fontFamily`);
+    await gear('proportional font');
+    await waitFor('the proportional font', `getComputedStyle(${src}).fontFamily !== ${JSON.stringify(mono)}`);
+    await evaluate(`new Promise((r) => setTimeout(r, 400))`);
+    aligned(await marks('in the proportional font'), 'proportional');
+    await screenshot('change-marks-proportional');
+    await gear('proportional font');
+    await evaluate(`document.getElementById('lineNumbers').click()`);
+    await evaluate(`new Promise((r) => setTimeout(r, 400))`);
+    aligned(await marks('with the line numbers off'), 'numbers off');
+    await screenshot('change-marks-nonumbers');
+    await evaluate(`document.getElementById('lineNumbers').click()`);
+    await evaluate(`new Promise((r) => setTimeout(r, 400))`);
+    ms = await marks('with the numbers back');
+    aligned(ms, 'numbers back');
+
+    // a click on the changed line's mark: its old text, and revert puts it back
+    const clickAt = async (sel, i = 0) => {
+      const b = await evaluate(`(() => { const r = document.querySelectorAll(${JSON.stringify(sel)})[${i}].getBoundingClientRect(); return { x: r.left + Math.min(3, r.width / 2), y: r.top + Math.min(r.height / 2, 8) }; })()`);
+      for (const type of ['mousePressed', 'mouseReleased']) await cdp.send('Input.dispatchMouseEvent', { type, x: b.x, y: b.y, button: 'left', clickCount: 1 });
+    };
+    const popover = () => evaluate(`(() => { const p = document.querySelector('.chpop'); return p && { label: p.getAttribute('aria-label'), role: p.getAttribute('role'), old: p.querySelector('.chpold')?.textContent ?? null, none: p.querySelector('.chpnone')?.textContent ?? null, focus: p.contains(document.activeElement) }; })()`);
+    await clickAt('#srcWrap .chmark.changed');
+    await waitFor('the popover', `document.querySelector('.chpop')`);
+    let p = await popover();
+    assert(p.role === 'dialog' && p.label === 'changed: line 1, was 1 line' && p.old === lines[0], `the changed line's popover: ${JSON.stringify(p)}`);
+    await screenshot('change-marks-popover');
+    const theme = await evaluate(`document.documentElement.dataset.theme ?? null`);
+    await evaluate(`document.documentElement.dataset.theme = 'dark'`);
+    await screenshot('change-marks-popover-dark');
+    await evaluate(theme ? `document.documentElement.dataset.theme = ${JSON.stringify(theme)}` : `delete document.documentElement.dataset.theme`);
+    const edited = await evaluate(`${src}.value`);
+    await clickAt('.chpop .chprevert');
+    await waitFor('line 1 put back', `${src}.value.split('\\n')[0] === ${JSON.stringify(lines[0])} && !document.querySelector('.chpop')`);
+    await waitFor('its mark gone', `[...document.querySelectorAll('#srcWrap .chmark')].map((m) => m.className).join() === 'chmark added,chmark removed'`);
+    // Ctrl+Z undoes the revert
+    await evaluate(`${src}.focus()`);
+    await key('z', { ctrl: true });
+    await waitFor('the revert undone', `${src}.value === ${JSON.stringify(edited)}`);
+    await waitFor('its mark back', `document.querySelectorAll('#srcWrap .chmark').length === 3`);
+
+    // the added lines: nothing was there
+    await clickAt('#srcWrap .chmark.added');
+    await waitFor('the added lines’ popover', `document.querySelector('.chpop .chpnone')`);
+    p = await popover();
+    assert(p.label === 'added: lines 3–4' && p.old === null, `the added lines' popover: ${JSON.stringify(p)}`);
+    await key('Escape');
+    await waitFor('it closed by Esc', `!document.querySelector('.chpop')`);
+
+    // by keyboard: the palette's "next change", from line 1, goes to the added lines (and the
+    // caret with it), the popover taking the focus; ↓ in it to the removal; Esc gives the text
+    // the focus back
+    await evaluate(`(() => { const t = ${src}; t.focus(); t.setSelectionRange(0, 0); })()`);
+    await key('p', { ctrl: true });
+    await waitFor('go to…', `document.getElementById('quickDlg').open && document.activeElement === document.getElementById('quickInput')`);
+    await cdp.send('Input.insertText', { text: '>next change' });
+    await waitFor('"next change" chosen', `document.querySelector('#quickList li[aria-selected="true"] .nm')?.textContent === 'next change'`);
+    await key('Enter');
+    await waitFor('the next change shown', `document.querySelector('.chpop')?.contains(document.activeElement)`);
+    p = await popover();
+    const caret = await evaluate(`${src}.selectionStart`);
+    assert(p.label === 'added: lines 3–4' && caret === edited.split('\n').slice(0, 2).join('\n').length + 1, `"next change": ${JSON.stringify(p)}, the caret at ${caret}`);
+    await evaluate(`document.querySelector('.chpop button[aria-label="next change"]').click()`);
+    await waitFor('the removal', `document.querySelector('.chpop')?.getAttribute('aria-label') === 'removed: 1 line, after line 6'`);
+    p = await popover();
+    assert(p.old === lines[4], `the removed line's popover: ${JSON.stringify(p)}`);
+    await key('Escape');
+    await waitFor('the focus back in the text', `!document.querySelector('.chpop') && document.activeElement === ${src}`);
+
+    // the text as committed again: no marks, not dirty
+    await typeInEditor(base, { replace: true });
+    await waitFor('no marks', `${src}.value === ${JSON.stringify(base)} && !document.querySelector('#srcWrap .chmark') && document.getElementById('dirty').hidden`);
+  }, ['commit']);
+
   // 5a ---------------------------------------------------------------
   await check('share: a link with a line opens the file there; the menu copies its links', async () => {
     await evaluate(`location.hash = '#repo=${OWNER}/${REPO}&ref=main&path=README.md&line=3'`);
@@ -2031,8 +2161,8 @@ async function main() {
       await key('Enter');
       let m = await menu();
       assert(m.open && m.expanded === 'true' && m.focus === 'colours', `the source's settings, opened by Enter: ${JSON.stringify(m)}`);
-      assert(m.items.join() === `menuitemcheckbox:colours=true,menuitemcheckbox:autocorrect=true,menuitemcheckbox:line numbers=true,menuitemcheckbox:vim keys=false,${TYPO_ITEMS}`, `its items: ${m.items.join()}`);
-      assert(m.hints === 5, `each setting with its hint: ${m.hints}`);
+      assert(m.items.join() === `menuitemcheckbox:colours=true,menuitemcheckbox:autocorrect=true,menuitemcheckbox:line numbers=true,menuitemcheckbox:change marks=true,menuitemcheckbox:vim keys=false,${TYPO_ITEMS}`, `its items: ${m.items.join()}`);
+      assert(m.hints === 6, `each setting with its hint: ${m.hints}`);
       await key('End');
       m = await menu();
       assert(m.focus === 'line width: 72 characters', `End: ${m.focus}`);
@@ -2758,11 +2888,11 @@ async function main() {
     })()`);
     let m = await menu();
     assert(m.open && m.expanded === 'true' && m.focus === 'find and replace', `the menu, opened by Enter: ${JSON.stringify(m)}`);
-    assert(m.items.join() === `menuitem:find and replace,menuitem:draft history,menuitemcheckbox:colours=true,menuitemcheckbox:autocorrect=true,menuitemcheckbox:line numbers=true,menuitemcheckbox:vim keys=false,${TYPO_ITEMS}`, `its items: ${m.items.join()}`);
+    assert(m.items.join() === `menuitem:find and replace,menuitem:draft history,menuitemcheckbox:colours=true,menuitemcheckbox:autocorrect=true,menuitemcheckbox:line numbers=true,menuitemcheckbox:change marks=true,menuitemcheckbox:vim keys=false,${TYPO_ITEMS}`, `its items: ${m.items.join()}`);
     await key('End');
     m = await menu();
     assert(m.focus === 'line width: 72 characters', `End goes to ${m.focus}`);
-    for (let i = 0; i < 11; i++) await key('ArrowUp');
+    for (let i = 0; i < 12; i++) await key('ArrowUp');
     m = await menu();
     assert(m.focus === 'line numbers', `ArrowUp from the last, to line numbers, goes to ${m.focus}`);
     // line numbers off through it: the gutter goes, the pref is kept, the menu stays, unticked

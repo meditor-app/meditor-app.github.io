@@ -5,9 +5,11 @@
 // the numbers near the visible part are drawn (linetops.js visibleLines), moved with the
 // textarea's scroll like the highlighted copy, and drawn again once per frame at most, after
 // the text, the size or the font changed. The caret's line (the status bar's "Ln") is
-// emphasised. A click on a number selects its line; a drag, the lines it goes over.
+// emphasised. A click on a number selects its line; a drag, the lines it goes over. The marks
+// of the lines changed are changes.js's, drawn as the numbers are (and with them off).
 
 import { visibleLines, lineAtY, gutterDigits, lineOf } from '../linetops.js';
+import { marksSoon, scrollMarks, marksResized } from './changes.js';
 import { $ } from './context.js';
 import { active, eachSource } from './document.js';
 import { sync, measureLines, linesFit } from './scrollsync.js';
@@ -34,6 +36,7 @@ export function setLineNumbers(on) {
 
 /** Draws the numbers again before the next frame (the text, the layout or the document in front changed). */
 export function drawGutterSoon() {
+  marksSoon(); // (the change marks, with the numbers or without: changes.js)
   if (!gutter.on || frame) return;
   frame = requestAnimationFrame(() => {
     frame = 0;
@@ -52,6 +55,7 @@ export function setCaretLine(line) {
 
 /** Moves the numbers with the textarea's scroll; draws those coming into sight. */
 export function scrollGutter() {
+  scrollMarks();
   const d = active;
   if (!gutter.on || !d.gutter || drawn.d !== d || settleTimer) return;
   const ta = d.ta;
@@ -183,6 +187,7 @@ let settleTimer = 0;
 /** The textarea `ta` changed size (a ResizeObserver's word). */
 export function gutterResized(ta) {
   if (ta !== active.ta) return; // (it is measured as it comes to the front)
+  marksResized(ta);
   if (!gutter.on) {
     if (!linesFit()) sync.lineTops = null; // (scroll sync measures them again as it needs them)
     return;

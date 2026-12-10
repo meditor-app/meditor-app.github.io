@@ -4,6 +4,7 @@
 import { $, K, store, state, narrow, phone } from './context.js';
 import { isMdDoc } from './document.js';
 import { subst } from './editor.js';
+import { marks } from './changes.js';
 import { gutter } from './gutter.js';
 import { hl } from './highlighting.js';
 import { sync, keepCaretInView, linesFit } from './scrollsync.js';
@@ -71,6 +72,7 @@ export function savePrefs() {
     highlight: hl.on,
     substitute: subst.on,
     lineNumbers: gutter.on,
+    changeMarks: marks.on,
     vim: state.vim,
     overlays: steps.on ? 'step' : 'all',
     mdOnly: state.mdOnly,
