@@ -597,10 +597,18 @@ async function main() {
   // every toast the page shows, in window.smokeToasts: a check can look for one that a later
   // toast has already replaced
   await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
-    source: `window.smokeToasts = []; addEventListener('DOMContentLoaded', () => {
-      const t = document.getElementById('toast');
-      if (t) new MutationObserver(() => { if (!t.hidden && t.textContent) window.smokeToasts.push(t.textContent); }).observe(t, { childList: true, characterData: true, subtree: true, attributes: true });
-    });`,
+    // (watched from the moment the parser adds #toast: the page's modules can show one before
+    // DOMContentLoaded, when the service worker serves them at once)
+    source: `window.smokeToasts = []; (() => {
+      const watch = (t) => new MutationObserver(() => { if (!t.hidden && t.textContent) window.smokeToasts.push(t.textContent); }).observe(t, { childList: true, characterData: true, subtree: true, attributes: true });
+      const parsing = new MutationObserver(() => {
+        const t = document.getElementById('toast');
+        if (!t) return;
+        parsing.disconnect();
+        watch(t);
+      });
+      parsing.observe(document, { childList: true, subtree: true });
+    })();`,
   });
   // ?noworker: a browser that cannot start the render worker (src/ui/preview.js)
   await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
