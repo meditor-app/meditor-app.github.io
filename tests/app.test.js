@@ -4,8 +4,8 @@ import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 
 const root = new URL('../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, root), 'utf8');
-/** The page's styles, its three sheets in the cascade's order (app.css, deck.css, print.css), as one. */
-const readCss = () => ['src/app.css', 'src/deck.css', 'src/print.css'].map(read).join('\n');
+/** The page's styles, its sheets in the cascade's order (app.css, deck.css, latex.css, print.css), as one. */
+const readCss = () => ['src/app.css', 'src/deck.css', 'src/latex.css', 'src/print.css'].map(read).join('\n');
 /** The page's code: src/ui.js and the modules in src/ui/. */
 const readUi = () => ['src/ui.js', ...readdirSync(new URL('src/ui/', root)).filter((f) => f.endsWith('.js')).sort().map((f) => `src/ui/${f}`)]
   .map(read).join('\n');
@@ -114,21 +114,26 @@ test('HTML and script URLs reach the DOM only through src/ui/html.js (Trusted Ty
   for (const m of ui.matchAll(/\.register\(([^\n]*)/g)) assert.match(m[1], /^scriptUrl\(/, `register(${m[1]}`);
 });
 
-test('the styles: the page\'s in app.css, a deck\'s in deck.css (linked when one is rendered), printing\'s in print.css', () => {
+test('the styles: the page\'s in app.css, a deck\'s in deck.css and a LaTeX file\'s in latex.css (linked when one is rendered), printing\'s in print.css', () => {
   const html = read('index.html');
-  // app.css waited for; print.css not (media="print"), after it; deck.css not linked by the page
+  // app.css waited for; print.css not (media="print"), after it; deck.css and latex.css not linked by the page
   const app = html.indexOf('<link rel="stylesheet" href="src/app.css">');
   const print = html.indexOf('<link rel="stylesheet" href="src/print.css" media="print" id="printCss">');
   assert.ok(app > 0 && print > app, 'index.html links app.css, then print.css for print');
-  assert.doesNotMatch(html, /<link[^>]*deck\.css/);
-  // deck.css goes in before print.css, so that the cascade's order is app, deck, print
+  assert.doesNotMatch(html, /<link[^>]*(?:deck|latex)\.css/);
+  // deck.css and latex.css go in before print.css, so that print.css comes last in the cascade
   const preview = read('src/ui/preview.js');
-  assert.match(preview, /link\.href = 'src\/deck\.css';/);
+  assert.match(preview, /href: 'src\/deck\.css'/);
+  assert.match(preview, /href: 'src\/latex\.css'/);
+  assert.match(preview, /link\.href = sheet\.href;/);
   assert.match(preview, /document\.head\.insertBefore\(link, \$\('printCss'\)\);/);
   // what is in which: every rule of deck.css is a jimbeamer one (or its fonts), none of app.css's
   const uncomment = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '');
   const selectorsOf = (css) => [...uncomment(css).matchAll(/([^{};]+)\{[^{}]*\}/g)].map((m) => m[1].trim());
   for (const sel of selectorsOf(read('src/deck.css'))) assert.ok(/jb-|^@font-face$/.test(sel) || /^(from|to|\d+%)$/.test(sel), `in deck.css: ${sel}`);
+  // latex.css: only the rendered LaTeX page's (.ltx-doc), and no colour but the page's own
+  for (const sel of selectorsOf(read('src/latex.css'))) assert.ok(/^@container/.test(sel) || sel.split(/,(?![^(]*\))/).every((x) => /\.ltx-doc\b/.test(x)), `in latex.css: ${sel}`);
+  assert.doesNotMatch(uncomment(read('src/latex.css')), /#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i, 'latex.css uses the page\'s colours (var(--…)) only');
   for (const sel of selectorsOf(read('src/app.css'))) {
     assert.ok(!/\.jb-/.test(sel) || sel.split(',').some((x) => !/\.jb-/.test(x)), `a deck's rule in app.css: ${sel}`);
   }

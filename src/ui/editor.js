@@ -16,7 +16,7 @@ import { scheduleLinkCheck } from './brokenlinks.js';
 import { marksSoon } from './changes.js';
 import { updateCommitButton } from './commit.js';
 import { $, IS_MAC, keyInfo, drafts, state, phone } from './context.js';
-import { active, blank, tabs, eachSource, isMdDoc, typedPath, src, sel, isDirty, local, localDirty } from './document.js';
+import { active, blank, tabs, eachSource, isMdDoc, hasPreview, typedPath, src, sel, isDirty, local, localDirty } from './document.js';
 import { find, closeFind, searchText } from './findbar.js';
 import { drawGutterSoon, setCaretLine } from './gutter.js';
 import { drawSource } from './highlighting.js';
@@ -258,7 +258,7 @@ export function onTextChanged() {
   clearTimeout(draftTimer);
   draftTimer = setTimeout(saveDraftNow, 400);
   clearTimeout(renderTimer);
-  if (!isMdDoc()) return;
+  if (!hasPreview()) return;
   renderTimer = setTimeout(() => renderPreview(), renderDelay());
 }
 

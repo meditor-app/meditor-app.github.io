@@ -338,8 +338,8 @@ test('raw LaTeX: macros, maths in four spellings, environments; what is not know
   assert.match(html, /<ul data-line="18" class="jb-list"><li>one<\/li><li class="jb-labelled"><span class="jb-itemlabel"><span class="jb-math"[^>]*><math><semantics><mrow><mo [^>]*>⋆<\/mo><\/mrow><annotation encoding="application\/x-tex">[^<]*<\/annotation><\/semantics><\/math><\/span><\/span> two<\/li><\/ul>/);
   assert.match(html, /<pre data-line="23" class="jb-verbatim"><code># not a heading<\/code><\/pre>/);
   assert.match(html, /<pre data-line="27" class="jb-latex"[^>]*><code><span class="pl-k">\\begin<\/span>\{tikzpicture\}/);
-  // in a fence it is code
-  assert.match(html, /<pre data-line="31" lang="latex"><code class="language-latex">\\begin\{align\} \$x\$ \\end\{align\}\n<\/code><\/pre>/);
+  // in a fence it is code (coloured as LaTeX, highlight.js)
+  assert.match(html, /<pre data-line="31" lang="latex"><code class="language-latex"><span class="pl-k">\\begin<\/span>\{<span class="pl-en">align<\/span>\}<span class="pl-c1"> \$x\$ <\/span><span class="pl-k">\\end<\/span>\{<span class="pl-en">align<\/span>\}\n<\/code><\/pre>/);
   assert.equal(slides(html).length, 1, 'a # in a verbatim environment is no heading');
 });
 

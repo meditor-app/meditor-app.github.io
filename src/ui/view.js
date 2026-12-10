@@ -2,7 +2,7 @@
 // and the theme.
 
 import { $, K, store, state, narrow, phone } from './context.js';
-import { isMdDoc } from './document.js';
+import { hasPreview } from './document.js';
 import { subst } from './editor.js';
 import { marks } from './changes.js';
 import { gutter } from './gutter.js';
@@ -29,10 +29,10 @@ export function setView(v) {
   applyView();
 }
 
-/** Shows the view chosen (or, for a file that is not Markdown, the source alone). */
+/** Shows the view chosen (or, for a file that has no rendered page, the source alone). */
 export function applyView() {
   let v = phone.matches ? state.phoneView : state.wideView;
-  if (!isMdDoc()) v = 'edit';
+  if (!hasPreview()) v = 'edit';
   state.view = v;
   $('workspace').dataset.view = v;
   for (const b of document.querySelectorAll('[data-view]')) {

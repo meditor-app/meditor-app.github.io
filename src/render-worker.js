@@ -1,7 +1,7 @@
 // The render worker: renders the preview off the page's thread, so that typing in a long
 // document does not wait for its page (src/ui/preview.js starts it, as a module worker).
 //
-//   page → worker   {seq, kind: 'local'|'jimbeamer', text, doc, words}
+//   page → worker   {seq, kind: 'local'|'jimbeamer'|'latex', text, doc, words}
 //   worker → page   {seq, html, blocks} (renderjob.js), or {seq, error}
 //                   {of: seq, words}: the word count of job `seq`'s text (if it asked)
 //
@@ -14,10 +14,12 @@
 // on its own (#132).
 
 import * as jimbeamer from './jimbeamer.js';
-import { renderJob, useJimbeamer } from './renderjob.js';
+import * as latex from './latex.js';
+import { renderJob, useJimbeamer, useLatex } from './renderjob.js';
 import { countWords } from './edit.js';
 
 useJimbeamer(jimbeamer); // (the page loads it only for a deck; here it is wanted at once)
+useLatex(latex); // (and latex.js only for a .tex file)
 
 const WORDS_DELAY = 250; // ms
 

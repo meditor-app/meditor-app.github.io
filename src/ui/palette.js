@@ -6,7 +6,7 @@
 import { formatTable, addRow, addColumn, removeRow, removeColumn, inTable } from '../table.js';
 import { SIZES } from '../typography.js';
 import { $, state, phone } from './context.js';
-import { renderer, isMdDoc, sel, tabs, active, blank } from './document.js';
+import { renderer, isMdDoc, isTexDoc, sel, tabs, active, blank } from './document.js';
 import { goChange, showChange, hasChanges, atChange } from './changes.js';
 import { download, exportPage, printPage } from './download.js';
 import { fileHistory } from './drafthistory.js';
@@ -32,6 +32,8 @@ const shown = (id) => () => {
   return !!b && !b.disabled && !b.hidden && !b.closest('[hidden]');
 };
 const md = () => isMdDoc();
+// (a file with a rendered page: Markdown, or LaTeX)
+const page = () => isMdDoc() || isTexDoc();
 const editable = () => active !== blank;
 
 /** A setting: its checkbox `id`, clicked. */
@@ -57,7 +59,7 @@ const fmt = (name) => ({ run: () => command(name), available: () => md() && edit
 
 const ACTIONS = {
   'quick.file': { quick: 'file' },
-  'quick.heading': { quick: 'heading', available: md },
+  'quick.heading': { quick: 'heading', available: page },
   'repo.open': { run: openRepoDialog },
   'file.local': { run: click('localFile') },
   'file.new': { run: click('newFile'), available: () => !!state.repo && !$('fileTools').hidden },
@@ -70,8 +72,8 @@ const ACTIONS = {
   'change.show': { run: showChange, available: atChange },
   save: { run: () => hooks.save() },
   download: { run: download },
-  'export.html': { run: exportPage, available: md },
-  'export.print': { run: printPage, available: md },
+  'export.html': { run: exportPage, available: page },
+  'export.print': { run: printPage, available: page },
   share: { run: click('share'), available: shown('share') },
   history: { run: click('historyBtn') },
   'file.history': { run: fileHistory, available: () => !!state.loc && !state.doc?.isNew },
@@ -102,11 +104,11 @@ const ACTIONS = {
   'table.addColumn': tableAction(addColumn),
   'table.removeRow': tableAction(removeRow),
   'table.removeColumn': tableAction(removeColumn),
-  'view.edit': { run: () => setView('edit'), checked: () => state.view === 'edit', available: md },
-  'view.split': { run: () => setView('split'), checked: () => state.view === 'split', available: () => md() && !phone.matches },
-  'view.preview': { run: () => setView('preview'), checked: () => state.view === 'preview', available: md },
+  'view.edit': { run: () => setView('edit'), checked: () => state.view === 'edit', available: page },
+  'view.split': { run: () => setView('split'), checked: () => state.view === 'split', available: () => page() && !phone.matches },
+  'view.preview': { run: () => setView('preview'), checked: () => state.view === 'preview', available: page },
   present: { run: present, available: shown('present') },
-  'view.equal': { run: equalWidths, available: () => md() && unequalWidths() },
+  'view.equal': { run: equalWidths, available: () => page() && unequalWidths() },
   files: { run: click('toggleFiles'), checked: () => !$('workspace').classList.contains('nofiles') },
   theme: { run: click('theme') },
   'render.local': renderWith('local'),

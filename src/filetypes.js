@@ -17,6 +17,12 @@ const baseName = (path) => String(path).slice(String(path).lastIndexOf('/') + 1)
 /** A Markdown file: shown rendered beside its source, with the Markdown toolbar. */
 export const isMarkdown = (path) => MARKDOWN_EXT.test(baseName(path));
 
+// LaTeX sources: shown rendered beside their source too (latex.js), as code otherwise
+export const LATEX_EXT = /\.(tex|ltx|latex)$/i;
+
+/** A LaTeX file (.tex, .ltx): rendered beside its source, without the Markdown toolbar. */
+export const isLatex = (path) => LATEX_EXT.test(baseName(path));
+
 // ---------------------------------------------------------------- jimbeamer decks
 //
 // A jimbeamer deck (https://github.com/ondrik/jimbeamer) is Markdown with a few constructs of

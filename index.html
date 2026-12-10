@@ -22,7 +22,7 @@
 <meta name="theme-color" content="#14202a">
 <link rel="stylesheet" href="src/app.css">
 <!-- (jimbeamer's slides have a sheet of their own, deck.css, linked before this one when a
-     deck is first rendered: src/ui/preview.js) -->
+     deck is first rendered, and so has a LaTeX file, latex.css: src/ui/preview.js) -->
 <link rel="stylesheet" href="src/print.css" media="print" id="printCss">
 <!-- In <head> so that it is fetched at once (a module script still runs only once the page
      is parsed): ui.js sets the chosen theme the moment it runs, so as a rule before the page is
@@ -205,6 +205,7 @@
             <option value="local">meditor (live)</option>
             <option value="github">GitHub (exact)</option>
             <option value="jimbeamer">jimbeamer</option>
+            <option value="latex" hidden>LaTeX</option>
           </select>
         </label>
         <label id="overlaysBox" class="minor toggle" title="step through a deck's overlays (\pause, \only&lt;2&gt;, \item&lt;+-&gt; …): a frame's slides one at a time, as in the PDF (‹ › on the frame, or ← → with the rendered panel focused); off, all at once, marked where they are" hidden><input type="checkbox" id="overlays"> step overlays</label>

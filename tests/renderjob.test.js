@@ -5,6 +5,7 @@ import { renderJob, splitBlocks, diffBlocks, loadJimbeamer, jimbeamerLoaded } fr
 import { RenderQueue } from '../src/renderqueue.js';
 import { renderMarkdown } from '../src/markdown.js';
 import { renderDeck } from '../src/jimbeamer.js';
+import { renderLatex } from '../src/latex.js';
 import { countWords } from '../src/edit.js';
 import { bigReadme, bigDeck, bigMaths } from './bigdocs.js';
 import { VECTORS } from './xss-vectors.js';
@@ -57,6 +58,12 @@ test('the worker renders jobs and answers with their sequence number', async () 
   onMessage({ data: { seq: 8, kind: 'local', text: '<div>\n\nunclosed\n' } });
   assert.equal(replies[1].html, renderMarkdown('<div>\n\nunclosed\n'));
   assert.equal(replies[1].blocks, undefined);
+  // a LaTeX file (latex.js, which the worker imports at once)
+  const tex = '\\documentclass{article}\n\\begin{document}\n\\section{A}\\label{a}\nSee~\\ref{a}.\n\n$x^2$\n\\end{document}\n';
+  onMessage({ data: { seq: 12, kind: 'latex', text: tex, doc: 'y' } });
+  assert.equal(replies[2].seq, 12);
+  assert.equal(join(replies[2].blocks), renderLatex(tex));
+  assert.match(join(replies[2].blocks), /<h2 class="ltx-h ltx-section"[^>]*><span class="ltx-secnum">1<\/span>A<\/h2>/);
   // the word count, if asked for (#132), as the page counts them: after the page, once no
   // newer job has come for a moment (only the last one's)
   const long = bigReadme(600);
@@ -72,7 +79,7 @@ test('the worker renders jobs and answers with their sequence number', async () 
   delete globalThis.self;
   // what the worker may import: the renderers, nothing of the page's
   const imports = [...read('src/render-worker.js').matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1]);
-  assert.deepEqual(imports, ['./jimbeamer.js', './renderjob.js', './edit.js']);
+  assert.deepEqual(imports, ['./jimbeamer.js', './latex.js', './renderjob.js', './edit.js']);
 });
 
 test('the page puts HTML into the document only sanitised, or as a job of the renderers', () => {

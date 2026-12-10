@@ -74,6 +74,15 @@
   .markdown-body .jb-doc { page: article; }
   .markdown-body .jb-paper .jb-h { break-after: avoid; break-inside: avoid; }
   .markdown-body .jb-paper :is(.jb-figure, .jb-block, .jb-theorem, .jb-math-display, .jb-columns:not(.jb-paracol), .jb-maketitle, .jb-abstract, .jb-fn) { break-inside: avoid; }
+  /* a LaTeX file (latex.css): on the same article pages, its headings with what follows them,
+     a float, theorem, formula or the title block whole where it fits on a page, a part or a
+     chapter on a page of its own */
+  .markdown-body .ltx-doc { page: article; }
+  .markdown-body .ltx-doc .ltx-h { break-after: avoid; break-inside: avoid; }
+  .markdown-body .ltx-doc :is(h1.ltx-part, h1.ltx-chapter) { break-before: page; }
+  .markdown-body .ltx-doc > h1:first-child { break-before: auto; }
+  .markdown-body .ltx-doc :is(.ltx-figure, .ltx-thm, .ltx-proof, .math-display, .ltx-titleblock, .ltx-abstract, .ltx-fn, .ltx-tabular) { break-inside: avoid; }
+  .markdown-body .ltx-doc .ltx-input { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }
 @page deck { size: landscape; margin: 10mm; }
 @page article { size: portrait; margin: 25mm 22mm; }
