@@ -86,20 +86,24 @@ function cacheOf(doc) {
  * kept for the next job of the same `doc`, and taken from where the text has not changed.
  * The HTML is the same either way.
  * A LaTeX file ('latex') is rendered whole each time (its numbers and references run through
- * all of it); only its blocks that changed are replaced on the page, as for the others.
- * @param {{kind: 'local'|'jimbeamer'|'latex', text: string, doc?: string}} job
- * @returns {{html: string, blocks: Blocks|null}}
+ * all of it); only its blocks that changed are replaced on the page, as for the others. Its
+ * job may carry the texts of the files it includes (`files`, path → text, and its own `path`:
+ * latex.js renderLatex), and its result then says which it read and which it still needs
+ * (`includes`: {used, needs}), for the page to fetch.
+ * @param {{kind: 'local'|'jimbeamer'|'latex', text: string, doc?: string, files?: object, path?: string}} job
+ * @returns {{html: string, blocks: Blocks|null, includes?: {used: string[], needs: string[]}}}
  */
-export function renderJob({ kind, text, doc = null }) {
+export function renderJob({ kind, text, doc = null, files = null, path = '' }) {
   if (kind === 'jimbeamer' && !jimbeamer) throw new Error('jimbeamer.js is not loaded (loadJimbeamer)');
   if (kind === 'latex' && !latex) throw new Error('latex.js is not loaded (loadLatex)');
   const cache = cacheOf(doc);
-  const html = kind === 'latex' ? latex.renderLatex(text)
+  const includes = kind === 'latex' && files ? {} : null;
+  const html = kind === 'latex' ? latex.renderLatex(text, includes ? { files, path, report: includes } : {})
     : kind === 'jimbeamer' ? jimbeamer.renderDeck(text, {}, cache) : renderMarkdown(text, cache ? { cache } : {});
   // (cut, as far as it is the same, where the last HTML was cut)
   const blocks = splitBlocks(html, cache?.blocks);
   if (cache) cache.blocks = blocks;
-  return { html, blocks };
+  return includes ? { html, blocks, includes } : { html, blocks };
 }
 
 // ---------------------------------------------------------------- blocks

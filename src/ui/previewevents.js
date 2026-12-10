@@ -4,6 +4,7 @@
 import { ID_PREFIX } from '../markdown.js';
 import { toggleTask } from '../edit.js';
 import { mathMarkdown } from '../mathmd.js';
+import { formatFragment } from '../links.js';
 import { findWordInLines, findWordInText, wordOrdinal } from '../find.js';
 import { $, state, phone } from './context.js';
 import { renderer, src } from './document.js';
@@ -90,7 +91,8 @@ export function onPreviewCopy(e) {
 // found there (find.js, findWordInLines), else at the block's start; with GitHub's rendering,
 // which has no data-line, the word is looked for in the whole document. The word is selected
 // there instead of on the page. A single click still follows links and ticks task boxes, and
-// a double-click on a link, a box or a button is theirs.
+// a double-click on a link, a box or a button is theirs. In a LaTeX file's page, a block from a
+// file it includes (data-file) opens that file, at its line (data-file-line).
 export function onPreviewDblClick(e) {
   if (!(e.target instanceof Element) || e.target.closest('a[href], button, input, select, textarea, summary, label')) return;
   const root = $('preview');
@@ -99,6 +101,13 @@ export function onPreviewDblClick(e) {
   const whole = renderer() === 'github';
   const block = whole ? root : e.target.closest('[data-line]:not(input)');
   if (!block || !root.contains(block)) return;
+  // a LaTeX file's block from a file it includes (data-file): that file, at its line
+  const file = !whole && block.closest('[data-file]');
+  if (file && root.contains(file) && state.loc && /^\d+$/.test(file.dataset.fileLine ?? '')) {
+    getSelection().removeAllRanges();
+    location.hash = formatFragment({ ...state.loc, path: file.dataset.file, line: +file.dataset.fileLine + 1 });
+    return;
+  }
   const a = whole ? 0 : +block.dataset.line;
   // the lines up to the next block that is not inside this one (a list item holds its sub-items)
   let b = Infinity;

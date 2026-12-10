@@ -1,8 +1,8 @@
 // The render worker: renders the preview off the page's thread, so that typing in a long
 // document does not wait for its page (src/ui/preview.js starts it, as a module worker).
 //
-//   page → worker   {seq, kind: 'local'|'jimbeamer'|'latex', text, doc, words}
-//   worker → page   {seq, html, blocks} (renderjob.js), or {seq, error}
+//   page → worker   {seq, kind: 'local'|'jimbeamer'|'latex', text, doc, words, files?, path?}
+//   worker → page   {seq, html, blocks, includes?} (renderjob.js), or {seq, error}
 //                   {of: seq, words}: the word count of job `seq`'s text (if it asked)
 //
 // No DOM here (a worker has none): only the pure renderers. What the HTML's links and images
@@ -30,9 +30,9 @@ self.addEventListener('message', ({ data }) => {
   clearTimeout(counting);
   counting = null;
   try {
-    const { html, blocks } = renderJob(data);
+    const { html, blocks, includes } = renderJob(data);
     // the blocks are the HTML, cut up: no need to send it twice
-    self.postMessage(blocks ? { seq, blocks } : { seq, html });
+    self.postMessage({ seq, ...(blocks ? { blocks } : { html }), ...(includes ? { includes } : {}) });
   } catch (e) {
     self.postMessage({ seq, error: String(e?.message || e) });
   }

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { renderMarkdown, sanitizeHtml, sanitizeGithubHtml } from '../src/markdown.js';
-import { VECTORS, LATEX_VECTORS, withoutOwnMath } from './xss-vectors.js';
+import { VECTORS, LATEX_VECTORS, LATEX_INCLUDE_VECTORS, withoutOwnMath } from './xss-vectors.js';
 import { renderLatex } from '../src/latex.js';
 
 // What the renderer may emit. Its output is canonical: every tag is rebuilt by the
@@ -14,8 +14,8 @@ const ATTRS = new Set(('abbr align alt border cite class colspan datetime dir he
   + 'name open rowspan scope span src srcset start summary title type valign width checked disabled reversed '
   + 'viewbox d fill aria-hidden aria-label role data-line data-path rel target').split(' '));
 // what a LaTeX file's page has as well (src/latex.js): sizes (preview.js checks them again) and
-// the paths an image may be at
-const LATEX_ATTRS = new Set(['data-jb-width', 'data-jb-height', 'data-ltx-try']);
+// the paths an image may be at; an included file's block, its file and line
+const LATEX_ATTRS = new Set(['data-jb-width', 'data-jb-height', 'data-ltx-try', 'data-file', 'data-file-line']);
 const TAG = /^<\/?([a-z][a-z0-9]*)((?:\s+[a-z-]+(?:="[^"<>]*")?)*)\s*\/?>/;
 const ATTR = /\s+([a-z-]+)(?:="([^"]*)")?/g;
 
@@ -65,10 +65,14 @@ for (const v of VECTORS) {
   });
 }
 
-for (const v of LATEX_VECTORS) {
+const latexCases = [
+  ...LATEX_VECTORS.map((v) => [v, () => renderLatex(v)]),
+  ...LATEX_INCLUDE_VECTORS.map((v) => [v, () => renderLatex(v.text, { files: v.files, path: v.path ?? 'docs/main.tex' })]),
+];
+for (const [v, render] of latexCases) {
   test(`neutralised in LaTeX: ${JSON.stringify(v).slice(0, 70)}`, () => {
     // (built from escaped text by src/latex.js: never markup of the document's)
-    const html = renderLatex(v);
+    const html = render();
     const { rest, wrong } = withoutOwnMath(html);
     assert.deepEqual([...problems(rest, LATEX_ATTRS), ...wrong], [], html);
     assert.doesNotMatch(rest, /<(?:script|img src="x")|\bon[a-z]+="/i, html);

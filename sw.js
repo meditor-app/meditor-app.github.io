@@ -103,6 +103,7 @@ const SHELL = [
   'src/ui/steps.js',
   'src/ui/suggest.js',
   'src/ui/tabs.js',
+  'src/ui/texincludes.js',
   'src/ui/tree.js',
   'src/ui/typography.js',
   'src/ui/view.js',

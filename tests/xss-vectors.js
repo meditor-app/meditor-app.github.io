@@ -175,6 +175,25 @@ export const LATEX_VECTORS = [
   String.raw`\selectlanguage{czech"><script>__xss()</script>}`,
 ];
 
+// And a main file with the files it includes (src/latex.js renderLatex's `files`, `path`):
+// names and paths of files, and their texts, in every state an include can be in (read,
+// loading, missing, not readable, a cycle, left out).
+const EVIL = '"><img src=x onerror=__xss()>';
+export const LATEX_INCLUDE_VECTORS = [
+  { text: String.raw`\input{"><img src=x onerror=__xss()>}`, files: {} },
+  { text: String.raw`\input{"><img src=x onerror=__xss()>}`, files: { [`${EVIL}.tex`]: null } },
+  { text: String.raw`\input{"><img src=x onerror=__xss()>}`, files: { [`${EVIL}.tex`]: false } },
+  { text: String.raw`\input{"><img src=x onerror=__xss()>}`, files: { [`${EVIL}.tex`]: '<script>__xss()</script> \\section{<b onclick=__xss()>}' } },
+  { text: String.raw`\input{a}`, files: { 'a.tex': String.raw`\input{"><script>__xss()</script>}` }, path: `${EVIL}/main.tex` },
+  { text: String.raw`\input{a}`, files: { 'a.tex': String.raw`\input{a}` } },
+  { text: String.raw`\input{x" onclick="__xss()}`, files: { 'x" onclick="__xss().tex': String.raw`\input{x" onclick="__xss()}` } },
+  { text: String.raw`\includeonly{x}\include{javascript:__xss()}\include{data:text/html,<script>__xss()</script>}`, files: {} },
+  { text: String.raw`\include{javascript:__xss()}`, files: { 'javascript:__xss().tex': String.raw`\include{javascript:__xss()}` } },
+  { text: String.raw`\subimport{"><script>__xss()</script>/}{x}\import{javascript:}{x}`, files: {} },
+  { text: String.raw`\subfile{s}`, files: { 's.tex': String.raw`\begin{document}<img src=x onerror=__xss()>\end{document}` } },
+  { text: String.raw`\input <img/src=x/onerror=__xss()> \input ../../"><b>`, files: {} },
+];
+
 // The MathML the page writes itself (texmath.js): its tags and attributes.
 export const MATHML_TAGS = new Set(('math mi mn mo mtext mspace mrow msub msup msubsup munder mover munderover mfrac msqrt '
   + 'mroot mtable mtr mtd mphantom mpadded semantics annotation').split(' '));

@@ -285,8 +285,30 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   the bibliography (`thebibliography` and `\cite`; with `\bibliography{refs}` alone, BibTeX
   not being run, the citations show their keys), and maths through the same typesetter as
   Markdown's (`$…$`, `\[…\]`, equation, align, gather, multline, eqnarray, numbered, with
-  `\tag` and `\nonumber`). `\input{chapter}` and `\include` are not read: they are links that
-  open that file here. What it does not know degrades: an unknown command shows its
+  `\tag` and `\nonumber`).
+
+  A main file's chapters are read in its page: `\input{chapter}` (and TeX's `\input chapter`),
+  `\include` (a page break; `\includeonly{a,b}` in the preamble leaves the others out, as a faint
+  box), `\subfile` (the subfiles package: the body of the subfile's document, its preamble
+  not), and the import package's `\import{dir}{file}`, `\subimport` and their `-from` kin, nested
+  (a chapter may include others). Everything runs through them as through one file: numbers,
+  labels and references, the contents, footnotes, the bibliography, and macros (the main
+  preamble's apply in the chapters, a chapter's from where it is defined on). Paths are TeX's:
+  from the main file's directory whatever file the command is in (within an `\import`, from the
+  import's directory first; `\subimport`'s from the current one), `.tex` added to a name
+  without an extension, never above the repository's root. Each file comes from the same
+  repository and branch, as you see it: its tab's text if it is open in one (switch back to the
+  main file and its page follows), else your draft of it, else the branch's, read from GitHub
+  once (by its blob, kept in this browser like the files you open: opening the document again
+  reads nothing) and only if the file list has it — nothing is read that no include reaches.
+  While a chapter is being read its place says so; a file the repository does not have is a
+  box marked *not found*, a file that includes itself (or files nested more than 16 deep) a
+  marked error. A chapter's blocks scroll with the line of its `\input` in the source, and a
+  double-click on one opens that chapter at its line. A file on this computer, or a shared
+  text, has no repository: there `\input` and `\include` are links that open the file. A
+  chapter file opened on its own is rendered alone, without its main file's macros and numbers.
+
+  What it does not know degrades: an unknown command shows its
   arguments' text (dotted, its name in the tooltip), an unknown environment its content, TikZ
   a placeholder; a missing `\end` runs to the end as in LaTeX, a stray one is marked. The
   source is coloured as LaTeX (commands, environments, maths, comments), and the Markdown
@@ -608,7 +630,7 @@ same files are what GitHub Pages serves.
 | `src/jimbeamer.js` | a jimbeamer deck as slides, or a jimbeamer document as a page: frames or numbered sections, directives, footnotes, raw LaTeX and maths, approximated in HTML |
 | `src/texmath.js` | TeX maths → MathML (for Markdown's math and jimbeamer's): symbols, alphabets, scripts and limits, fractions, fences, environments, with TeX's spacing |
 | `src/texmacros.js` | a document's own TeX macros (`\newcommand`, `\def`, `\DeclareMathOperator` …): defined and expanded as TeX does, within bounds |
-| `src/latex.js` | a LaTeX file as a page: its macros expanded, headings, lists, floats, theorems, tables, maths, footnotes, numbered, its references filled in at the end; best effort, loaded when a .tex file is first rendered |
+| `src/latex.js` | a LaTeX file as a page: its macros expanded, headings, lists, floats, theorems, tables, maths, footnotes, numbered, its references filled in at the end, the files it includes read in place; best effort, loaded when a .tex file is first rendered |
 | `src/latexwords.js` | LaTeX's text symbols and accents, and babel's words in a few languages, shared by jimbeamer.js and latex.js |
 | `src/fonts/` | Latin Modern Math, the maths font, and Latin Modern Sans and Mono, a deck's (see *Credits*) |
 | `tests/fidelity/` | decks to compare the preview with jimbeamer's PDF, and the script that does (see its README) |
@@ -661,6 +683,7 @@ same files are what GitHub Pages serves.
 | `src/overlays.js`, `src/ui/steps.js` | a deck's overlays stepped through, a frame's slides one at a time: beamer's specifications read, and the preview's stepper |
 | `src/present.js`, `src/ui/present.js` | presenting a deck: full screen, a slide at a time, its overlays stepped through; the keys, swipes and the strip of notes (loaded on first use) |
 | `src/ui/preview.js`, `src/ui/previewevents.js` | rendering the preview (a long document in the render worker), replacing only the blocks that changed; clicks, copies and double-clicks in it |
+| `src/ui/texincludes.js` | the files a LaTeX file includes: from their tabs, drafts or the repository (read once, by blob), as its rendering needs them |
 | `src/ui/scrollsync.js` | where the source's lines are drawn: scroll sync, line numbers, the caret kept in sight |
 | `src/ui/keepdrafts.js` | storing drafts as they are typed, persistent storage, other tabs' drafts |
 | `src/ui/drafthistory.js`, `src/ui/draftexport.js` | the drafts' earlier versions and the bin; their export and import |

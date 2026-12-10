@@ -15,6 +15,7 @@ import { notTextKey, notTextReason } from './navigation.js';
 import { sync } from './scrollsync.js';
 import { noteSteps, restoreSteps } from './steps.js';
 import { scriptUrl, setHtml } from './html.js';
+import { texFiles, sameFiles, noteIncludes } from './texincludes.js';
 
 // ---------------------------------------------------------------- the preview
 
@@ -115,7 +116,7 @@ function fromWorker(msg) {
       report(new Error(msg.error), 'rendering (in the worker)');
       status(`meditor could not render this: ${msg.error}`, 'warn');
     }
-    else show(job, msg.blocks ? { blocks: msg.blocks } : { html: msg.html }, 'worker');
+    else show(job, { ...(msg.blocks ? { blocks: msg.blocks } : { html: msg.html }), includes: msg.includes }, 'worker');
   }
   queue?.settle(msg.seq);
 }
@@ -156,6 +157,7 @@ export async function renderPreview(now = false) {
     $('renderNote').textContent = '';
     sync.previewBlocks = null;
     shown = null;
+    shownFiles = null;
     shownAt = seq;
     noteSteps(out, [], null);
     return;
@@ -175,6 +177,7 @@ export async function renderPreview(now = false) {
       out.dataset.rendered = text;
       out.dataset.renderedBy = 'github';
       shown = null;
+      shownFiles = null;
       shownAt = seq;
       sync.previewBlocks = null;
       const rate = state.gh.rate;
@@ -190,7 +193,9 @@ export async function renderPreview(now = false) {
     }
     return;
   }
-  if (!now && text === out.dataset.rendered && shown?.kind === by && sameContext(shown.ctx)) return;
+  // (a LaTeX file of a repository: the texts of the files it includes, see texincludes.js)
+  const files = by === 'latex' ? texFiles(active) : null;
+  if (!now && text === out.dataset.rendered && shown?.kind === by && sameContext(shown.ctx) && sameFiles(shownFiles, files)) return;
   if (by === 'jimbeamer' && (!jimbeamerLoaded() || !deckSheet.loaded)) {
     // (its first deck: jimbeamer.js is loaded first, see renderjob.js, and its styles, which
     // must apply before a slide is measured)
@@ -224,8 +229,9 @@ export async function renderPreview(now = false) {
     if (seq !== renderSeq) return;
     $('renderNote').textContent = '';
   }
-  const job = { kind: by, text, doc: pageId(by), at: seq };
-  if (text.length > SMALL && startWorker()) {
+  const job = { kind: by, text, doc: pageId(by), at: seq, ...(files ? { files, path: state.loc.path } : {}) };
+  const size = text.length + (files ? Object.values(files).reduce((n, t) => n + (typeof t === 'string' ? t.length : 0), 0) : 0);
+  if (size > SMALL && startWorker()) {
     const r = queue.request({ ...job, words: by !== 'latex' });
     sentTexts.set(r.seq, text);
     for (const k of sentTexts.keys()) if (sentTexts.size > 3) sentTexts.delete(k);
@@ -301,7 +307,7 @@ export function stashPreview() {
   if (out.dataset.rendered) {
     d.preview = {
       el: out, shown, by: out.dataset.renderedBy, kind: renderer(), note: $('renderNote').textContent,
-      page: pageId(renderer()), ctx: context(),
+      page: pageId(renderer()), ctx: context(), files: shownFiles,
     };
     kept.push(d);
     while (kept.length > KEEP_PAGES) forgetPreview(kept[0]);
@@ -315,6 +321,7 @@ export function stashPreview() {
     out.replaceChildren();
   }
   shown = null;
+  shownFiles = null;
   $('renderNote').textContent = '';
   sync.previewBlocks = null;
 }
@@ -327,7 +334,10 @@ export function showPreview() {
   const d = active;
   const p = d.preview;
   const now = context();
-  if (!p || !hasPreview() || p.el.dataset.rendered !== src().value || p.kind !== renderer() || !Object.keys(now).every((k) => now[k] === p.ctx[k])) {
+  // (a LaTeX file's included files may have changed meanwhile: edited in their own tabs)
+  const files = renderer() === 'latex' ? texFiles(d) : null;
+  if (!p || !hasPreview() || p.el.dataset.rendered !== src().value || p.kind !== renderer() || !Object.keys(now).every((k) => now[k] === p.ctx[k])
+    || !sameFiles(p.files, files)) {
     forgetPreview(d);
     return renderPreview(true);
   }
@@ -340,6 +350,7 @@ export function showPreview() {
   out.remove(); // (the kept page stays where it is: moved, it would be laid out anew)
   p.el.id = 'preview';
   shown = p.shown;
+  shownFiles = p.files;
   shownAt = ++renderSeq;
   $('renderNote').textContent = p.note;
   sync.previewBlocks = null;
@@ -361,6 +372,7 @@ export function forgetPreview(d) {
 // What the preview shows: the blocks it was made of, the element they are in, the first node
 // of each, and what its links were resolved against; null when it was not made of blocks.
 let shown = null; // {kind, blocks, container, starts, ctx}
+let shownFiles = null; // the texts of the files a LaTeX file includes that the page was rendered with (texincludes.js)
 
 /** What the links and images of the HTML resolve against (resolveLink, resolveImage). */
 function context() {
@@ -395,9 +407,12 @@ function parse(html) {
  * resolve against (another file, a pasted image, the file list), or when the browser reads
  * the HTML otherwise than splitBlocks did.
  */
-function show(job, { blocks = null, html = null }, where) {
+function show(job, { blocks = null, html = null, includes = null }, where) {
   const out = $('preview');
   shownAt = job.at;
+  shownFiles = job.files ?? null;
+  // (the files it includes that are not read yet: read, and then it is rendered again)
+  if (includes) noteIncludes(active, includes, () => renderPreview());
   const keep = shown && blocks && shown.kind === job.kind && shown.container.isConnected
     && shown.blocks.open === blocks.open && shown.blocks.close === blocks.close && sameContext(shown.ctx);
   let fresh = keep ? patch(blocks) : null;
