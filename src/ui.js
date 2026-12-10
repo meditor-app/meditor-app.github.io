@@ -23,7 +23,7 @@ import { onDownloadClick } from './ui/download.js';
 import { initFmtbar } from './ui/fmtbar.js';
 import { report, started, setDocumentInfo } from './ui/errors.js';
 import { onShareClick } from './ui/share.js';
-import { pruneKept, openHistory } from './ui/drafthistory.js';
+import { pruneKept, openHistory, fileHistory } from './ui/drafthistory.js';
 import {
   subst, applySubstitution, initSubstitution, command, onInput, updateStats, onKeyDown,
 } from './ui/editor.js';
@@ -298,6 +298,7 @@ export async function boot() {
   $('keepAsk').addEventListener('click', askKeep);
   $('historyOpen').addEventListener('click', openHistory);
   $('historyBtn').addEventListener('click', openHistory);
+  $('fileHistOpen').addEventListener('click', fileHistory);
   // (draftexport.js, with what it needs, is loaded when drafts are first exported or imported)
   const draftExport = () => import('./ui/draftexport.js');
   $('exportDrafts').addEventListener('click', () => draftExport().then((m) => m.exportDrafts()).catch((e) => toast(escapeHtml(report(e, 'exporting the drafts').message), 8000, { error: true })));

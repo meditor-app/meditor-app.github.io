@@ -9,6 +9,7 @@ import { $, state, phone } from './context.js';
 import { renderer, isMdDoc, sel, tabs, active, blank } from './document.js';
 import { goChange, showChange, hasChanges, atChange } from './changes.js';
 import { download, exportPage, printPage } from './download.js';
+import { fileHistory } from './drafthistory.js';
 import { command, applyEdit, undoRedo } from './editor.js';
 import { openDiagnostics } from './errors.js';
 import { openFind } from './findbar.js';
@@ -72,6 +73,7 @@ const ACTIONS = {
   'export.print': { run: printPage, available: md },
   share: { run: click('share'), available: shown('share') },
   history: { run: click('historyBtn') },
+  'file.history': { run: fileHistory, available: () => !!state.loc && !state.doc?.isNew },
   'drafts.export': { run: click('exportDrafts') },
   'drafts.import': { run: click('importOpen') },
   find: { run: () => openFind(false) },
