@@ -337,6 +337,24 @@ test('macros: \\renewcommand wins over a known command; \\providecommand only de
   assert.equal(body('\\a\\b', { macros: n }), body('21'));
 });
 
+test('macros: xparse\'s \\NewDocumentCommand and its kin (m o O s t d g), \\IfNoValueTF, \\IfValueTF, \\IfBooleanTF', () => {
+  const m = macros('\\NewDocumentCommand{\\nrm}{s O{2} m}{\\IfBooleanTF{#1}{\\left\\lVert #3 \\right\\rVert}{\\lVert #3 \\rVert}_{#2}}'
+    + '\\NewDocumentCommand\\ev{o m}{\\mathbb{E}\\IfValueT{#1}{_{#1}}[#2]}'
+    + '\\NewDocumentCommand\\pr{t\' d() g}{P\\IfBooleanT{#1}{\'}\\IfNoValueF{#2}{(#2)}\\IfNoValueTF{#3}{}{\\{#3\\}}}'
+    + '\\RenewDocumentCommand\\vec{m}{\\mathbf{#1}}\\ProvideDocumentCommand\\ev{}{NO}\\DeclareDocumentCommand\\one{}{1}');
+  assert.deepEqual(m.get('ev').spec, [{ t: 'o' }, { t: 'm' }]);
+  const same = (a, b) => assert.equal(body(a, { macros: m }), body(b), a);
+  same('\\nrm{x}', '\\lVert x \\rVert_{2}');
+  same('\\nrm*[1]{x}', '\\left\\lVert x \\right\\rVert_{1}');
+  same('\\ev{X}', '\\mathbb{E}[X]');
+  same('\\ev[\\mu]{X}', '\\mathbb{E}_{\\mu}[X]');
+  same('\\pr', 'P');
+  same('\\pr\'(a,b){c}', 'P\'(a,b)\\{c\\}');
+  same('\\vec v + \\one', '\\mathbf{v} + 1');
+  // a specification it does not read is an error, in its place
+  assert.match(texToMathML('\\NewDocumentCommand\\e{e{^_}}{x}\\e', { macros: new Map() }), /tex-error|merror/);
+});
+
 test('macros: in reading order; one used before its definition is unknown, as LaTeX has it', () => {
   const m = new Map();
   assert.match(texToMathML('\\later', { macros: m }), /<mtext class="tex-unknown">\\later<\/mtext>/);

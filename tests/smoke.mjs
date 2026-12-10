@@ -549,9 +549,12 @@ As in~\eqref{eq:one}.
 `;
 
 // a LaTeX main file and the chapters it includes (added to the repository by its check):
-// \input'd, \include'd, and one \input'd by a chapter (from the main file's directory, as TeX)
+// \input'd, \include'd, and one \input'd by a chapter (from the main file's directory, as TeX);
+// a package of its own (\usepackage'd: xparse, @ in names) and a standard one (no file)
 const THESIS = {
   'docs/thesis.tex': String.raw`\documentclass{article}
+\usepackage{amsmath}
+\usepackage{thesismacros}
 \newcommand{\project}{meditor}
 \begin{document}
 \section{Overview}\label{sec:overview}
@@ -566,11 +569,23 @@ Back to Section~\ref{sec:intro}.
 Intro text about \project.
 `,
   'docs/chapters/method.tex': String.raw`\section{Method}\label{sec:method}
-Method text.
+Method text, \Tool* and \Tool[v2] at \Uni, in $\Prob(\set{x})$.
 \input{chapters/nested/detail}
 `,
   'docs/chapters/nested/detail.tex': String.raw`\subsection{Detail}
 Detail text.
+`,
+  'docs/thesismacros.sty': String.raw`\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{thesismacros}[2026/12/10]
+\RequirePackage{xparse}
+\NewDocumentCommand{\Tool}{s o}{\IfBooleanTF{#1}{TOOL}{Tool}\IfValueT{#2}{ #2}}
+\NewDocumentCommand{\set}{m}{\{#1\}}
+\def\th@uni{Brno}
+\def\th@prob{\mathbb{P}}
+\newcommand{\Uni}{\th@uni}
+\newcommand{\Prob}{\th@prob}
+Text of the package, never shown.
+\endinput
 `,
 };
 
@@ -3074,22 +3089,29 @@ async function main() {
         refs: [...p.querySelectorAll('a.ltx-ref')].map((a) => a.textContent),
         files: [...p.querySelectorAll('.ltx-doc > [data-file]')].map((e) => e.dataset.line + ' ' + e.dataset.file + ':' + e.dataset.fileLine),
         boxes: p.querySelectorAll('.ltx-input').length,
+        math: [...p.querySelectorAll('math')].map((m) => [...m.querySelectorAll('mi, mo, mn')].map((x) => x.textContent).join('')).join(' | '),
+        undef: p.querySelectorAll('.ltx-undef, .tex-unknown').length,
       };
     })()`;
-    const r = await waitFor('docs/thesis.tex with its chapters', page);
+    const r = await waitFor('docs/thesis.tex with its chapters (and its package)', `(() => { const r = ${page}; return r && r.text.includes('TOOL') && r; })()`);
     assert(JSON.stringify(r.h) === JSON.stringify(['1Overview', '2Introduction', '3Method', '3.1Detail', '4Conclusion']), `the headings: ${JSON.stringify(r.h)}`);
-    assert(/See Section.3 on meditor\. 2Introduction Intro text about meditor\. 3Method Method text\. 3\.1Detail Detail text\. 4Conclusion Back to Section.2\./.test(r.text), `the text: ${r.text}`);
+    assert(/See Section.3 on meditor\. 2Introduction Intro text about meditor\. 3Method Method text, TOOL and Tool v2 at Brno, in .+\. 3\.1Detail Detail text\. 4Conclusion Back to Section.2\./.test(r.text), `the text: ${r.text}`);
+    // the package's macros in the maths too (an @-name's, an xparse command's), its own text nowhere
+    assert(r.math === 'ℙ({x})', `the maths: ${r.math}`);
+    assert(!/never shown|ProvidesPackage|NoValue|Boolean|th@/.test(r.text) && r.undef === 0, `the package's text, or a macro not expanded: ${r.text} (${r.undef})`);
     assert(JSON.stringify(r.refs) === JSON.stringify(['3', '2']), `the references: ${JSON.stringify(r.refs)}`);
     assert(r.boxes === 0, `${r.boxes} \\input's not read`);
     // the chapters' blocks name the line of their \input in thesis.tex, and their own
-    for (const want of ['5 docs/chapters/intro.tex:0', '5 docs/chapters/intro.tex:1', '6 docs/chapters/method.tex:0', '6 docs/chapters/method.tex:1', '6 docs/chapters/nested/detail.tex:0']) {
+    for (const want of ['7 docs/chapters/intro.tex:0', '7 docs/chapters/intro.tex:1', '8 docs/chapters/method.tex:0', '8 docs/chapters/method.tex:1', '8 docs/chapters/nested/detail.tex:0']) {
       assert(r.files.includes(want), `no block ${want}: ${r.files.join(', ')}`);
     }
     await settle();
     const blobsRead = () => api.calls.slice(before).filter((c) => c.path.includes('/git/blobs/')).map((c) => c.path.split('/').pop()).sort();
-    const want = chapters.map((p) => FILES[p].sha).sort();
-    assert(JSON.stringify(blobsRead()) === JSON.stringify(want), `the chapters read: ${blobsRead().join(', ')}`);
-    assert(!api.calls.slice(before).some((c) => c.path.includes('/contents/docs/chapters/')), 'a chapter was read by its path');
+    const want = [...chapters, 'docs/thesismacros.sty'].map((p) => FILES[p].sha).sort();
+    assert(JSON.stringify(blobsRead()) === JSON.stringify(want), `the chapters and the package read: ${blobsRead().join(', ')}`);
+    assert(!api.calls.slice(before).some((c) => c.path.includes('/contents/docs/chapters/') || c.path.includes('.sty')), 'a chapter or the package was read by its path');
+    // a standard package (amsmath) is no file of the repository's: never asked for
+    assert(!api.calls.slice(before).some((c) => /amsmath/.test(c.path)), `amsmath asked for: ${api.calls.slice(before).filter((c) => /amsmath/.test(c.path)).map((c) => c.path).join(', ')}`);
     // a double-click on a chapter's paragraph: that chapter, its caret on that line
     await evaluate(`[...document.querySelectorAll('#preview .ltx-doc > p[data-file]')].find((p) => p.textContent.includes('Method text')).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
     await waitFor('method.tex open at line 2', `${front} === 'method.tex' && ${src}.value.startsWith('\\\\section{Method}') && ${src}.value.slice(0, ${src}.selectionStart).split('\\n').length === 2`);
@@ -3109,6 +3131,20 @@ async function main() {
       await waitFor(`${name}'s tab closed`, `!${tabOf(name)}`);
     }
     await evaluate(`localStorage.removeItem(${JSON.stringify(draftKey('docs/chapters/intro.tex'))})`);
+    // a long main file, rendered by the worker: the package's text goes with the job, its macros apply
+    const filler = Array.from({ length: 300 }, (_, k) => `Paragraph ${k} of filler text, long enough to make this document one for the worker.\n`).join('\n');
+    FILES['docs/longthesis.tex'] = { sha: sha('aa7f0'), text: `\\documentclass{article}\n\\usepackage{amsmath,thesismacros}\n\\begin{document}\nLong: \\Tool*, \\Uni, $\\Prob$.\n\n${filler}\\end{document}\n` };
+    await navigate(`${origin}/?longthesis#repo=${OWNER}/${REPO}&ref=main&path=docs/longthesis.tex`);
+    const long = await waitFor('docs/longthesis.tex rendered by the worker, with its package', `(() => {
+      const p = document.getElementById('preview');
+      const first = p.querySelector('.ltx-doc > p');
+      if (!first || !first.textContent.includes('TOOL') || p.dataset.renderedBy !== 'worker') return null;
+      return { text: first.textContent.replace(/\\s+/g, ' ').trim(), math: first.querySelector('math mi')?.textContent, undef: p.querySelectorAll('.ltx-undef, .tex-unknown').length };
+    })()`, 20_000);
+    assert(/^Long: TOOL, Brno, .+\.$/.test(long.text) && long.math === 'ℙ' && long.undef === 0, `the long file's first paragraph: ${JSON.stringify(long)}`);
+    await evaluate(`${tabOf('longthesis.tex')}?.querySelector('.tabx').click()`);
+    await waitFor('longthesis.tex\'s tab closed', `!${tabOf('longthesis.tex')}`);
+    delete FILES['docs/longthesis.tex'];
   }, ['repository']);
 
   // 5c ---------------------------------------------------------------

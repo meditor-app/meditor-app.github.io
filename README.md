@@ -270,7 +270,10 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   report or a thesis chapter readable, not to match the PDF). It reads the preamble (the
   class: chapters or not; babel's or polyglossia's language — English, Czech and Slovak words
   such as *Obsah*, *Obrázek*, *Důkaz*; `\title`, `\author`, `\date`; `\newtheorem`;
-  `\newcommand`, `\def`, `\DeclareMathOperator`, `\newenvironment`, used in text and maths),
+  `\newcommand`, `\def`, `\let`, `\DeclareMathOperator`, `\newenvironment`, xparse's
+  `\NewDocumentCommand` and `\NewDocumentEnvironment` (arguments `m o O{…} s t d D g G r R`, with
+  `\IfNoValueTF`, `\IfValueTF`, `\IfBooleanTF`), `@` in names between `\makeatletter` and
+  `\makeatother`, used in text and maths; `\xspace` adds its space),
   and in the body: paragraphs, accents (`\v{c}`, `\'e`, `\r{u}` …), quotes, dashes, ties,
   `\textbf` and the other fonts and `{\bf …}` switches, sizes, `\verb`, footnotes (at the end, a
   report's at each chapter's), `\url` and `\href` (safe links only), headings numbered as LaTeX
@@ -307,6 +310,18 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   double-click on one opens that chapter at its line. A file on this computer, or a shared
   text, has no repository: there `\input` and `\include` are links that open the file. A
   chapter file opened on its own is rendered alone, without its main file's macros and numbers.
+
+  A package or class of the repository's own is read for its definitions:
+  `\usepackage{mymacros}` (with options, several at once, `\RequirePackage` in a package) reads
+  `mymacros.sty` if the repository has it next to the main file (as TeX finds it) or at its
+  root, once; `\documentclass{mythesis}` reads `mythesis.cls`, and its `\LoadClass{report}`
+  gives the document report's chapters. As TeX reads a package, `@` is a letter in it; its
+  macros, environments, `\newtheorem`s and `\newif`s apply to the document, its text shows
+  nothing, and its redefinitions of what the reader does itself (a class's `\section`,
+  `\maketitle`, `\thesection`, the abstract) are not taken. A standard package (`amsmath`,
+  `hyperref`, …: not in the file list) is no file of the repository's: nothing is read for it and
+  nothing shown. Conditionals (`\ifdefined`, `\if@draft` … `\fi`) are not evaluated: the
+  definitions in both branches are made, the last one standing.
 
   What it does not know degrades: an unknown command shows its
   arguments' text (dotted, its name in the tooltip), an unknown environment its content, TikZ
@@ -629,8 +644,8 @@ same files are what GitHub Pages serves.
 | `src/mdsyntax.js` | the colours of the source panel: Markdown (and jimbeamer's), and code through `highlight.js` |
 | `src/jimbeamer.js` | a jimbeamer deck as slides, or a jimbeamer document as a page: frames or numbered sections, directives, footnotes, raw LaTeX and maths, approximated in HTML |
 | `src/texmath.js` | TeX maths → MathML (for Markdown's math and jimbeamer's): symbols, alphabets, scripts and limits, fractions, fences, environments, with TeX's spacing |
-| `src/texmacros.js` | a document's own TeX macros (`\newcommand`, `\def`, `\DeclareMathOperator` …): defined and expanded as TeX does, within bounds |
-| `src/latex.js` | a LaTeX file as a page: its macros expanded, headings, lists, floats, theorems, tables, maths, footnotes, numbered, its references filled in at the end, the files it includes read in place; best effort, loaded when a .tex file is first rendered |
+| `src/texmacros.js` | a document's own TeX macros (`\newcommand`, `\def`, `\DeclareMathOperator`, xparse's `\NewDocumentCommand` …): defined and expanded as TeX does, within bounds |
+| `src/latex.js` | a LaTeX file as a page: its macros expanded, headings, lists, floats, theorems, tables, maths, footnotes, numbered, its references filled in at the end, the files and the packages of its own it includes read in place; best effort, loaded when a .tex file is first rendered |
 | `src/latexwords.js` | LaTeX's text symbols and accents, and babel's words in a few languages, shared by jimbeamer.js and latex.js |
 | `src/fonts/` | Latin Modern Math, the maths font, and Latin Modern Sans and Mono, a deck's (see *Credits*) |
 | `tests/fidelity/` | decks to compare the preview with jimbeamer's PDF, and the script that does (see its README) |
@@ -683,7 +698,7 @@ same files are what GitHub Pages serves.
 | `src/overlays.js`, `src/ui/steps.js` | a deck's overlays stepped through, a frame's slides one at a time: beamer's specifications read, and the preview's stepper |
 | `src/present.js`, `src/ui/present.js` | presenting a deck: full screen, a slide at a time, its overlays stepped through; the keys, swipes and the strip of notes (loaded on first use) |
 | `src/ui/preview.js`, `src/ui/previewevents.js` | rendering the preview (a long document in the render worker), replacing only the blocks that changed; clicks, copies and double-clicks in it |
-| `src/ui/texincludes.js` | the files a LaTeX file includes: from their tabs, drafts or the repository (read once, by blob), as its rendering needs them |
+| `src/ui/texincludes.js` | the files a LaTeX file includes: from their tabs, drafts or the repository (read once, by blob), as its rendering needs them (a package only if the repository has it) |
 | `src/ui/scrollsync.js` | where the source's lines are drawn: scroll sync, line numbers, the caret kept in sight |
 | `src/ui/keepdrafts.js` | storing drafts as they are typed, persistent storage, other tabs' drafts |
 | `src/ui/drafthistory.js`, `src/ui/draftexport.js` | the drafts' earlier versions and the bin; their export and import |

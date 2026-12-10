@@ -4,8 +4,11 @@
 // Pure (no DOM). Definitions: \newcommand, \renewcommand, \providecommand (starred too), with
 // `[n]` arguments and an optional `[default]` for #1; \DeclareMathOperator (and *), as
 // \operatorname; \def, \gdef, \edef, \xdef with plain `#1#2` parameters (\edef does not expand
-// its body first); \let\a\b (or \let\a=\b). A macro is a Map entry, name (no backslash) →
-// {nargs, default, body}: `default` a string, or null/undefined for none, `body` TeX with #1….
+// its body first); \let\a\b (or \let\a=\b); xparse's \NewDocumentCommand and its kin (see
+// parseSpec), with \IfNoValueTF, \IfValueTF, \IfBooleanTF and their T and F forms. A macro is a
+// Map entry, name (no backslash) → {nargs, default, body, spec?}: `default` a string, or
+// null/undefined for none, `body` TeX with #1…, `spec` an xparse command's arguments (parseSpec).
+// A name may hold U+E013: latex.js's `@` where @ is a letter (\makeatletter, a package).
 //
 // Expansion is TeX's: a macro's replacement goes back in front of what is left to read, so it
 // may take its arguments from what follows it, and is read again (a macro in a macro). An
@@ -26,15 +29,82 @@ const OUTPUT_PER_TOKEN = 20;
 export const ERR_OPEN = '';
 export const ERR_CLOSE = '';
 
-const DEFINERS = new Set(['newcommand', 'renewcommand', 'providecommand', 'DeclareMathOperator', 'def', 'gdef', 'edef', 'xdef', 'let']);
+// xparse's (LaTeX's own since 2020): \NewDocumentCommand{\foo}{s o m O{x}}{body}
+const DOCUMENT_COMMANDS = ['NewDocumentCommand', 'RenewDocumentCommand', 'ProvideDocumentCommand', 'DeclareDocumentCommand',
+  'NewExpandableDocumentCommand', 'RenewExpandableDocumentCommand', 'ProvideExpandableDocumentCommand', 'DeclareExpandableDocumentCommand'];
+const DEFINERS = new Set(['newcommand', 'renewcommand', 'providecommand', 'DeclareMathOperator', 'def', 'gdef', 'edef', 'xdef', 'let', ...DOCUMENT_COMMANDS]);
 /** A definition's command, somewhere in the text. */
-export const DEFINER = /\\(?:newcommand|renewcommand|providecommand|DeclareMathOperator|[gex]?def|let)(?![A-Za-z])/;
-const NAMES = /\\([A-Za-z]+)/g;
+export const DEFINER = /\\(?:newcommand|renewcommand|providecommand|DeclareMathOperator|[gex]?def|let|(?:New|Renew|Provide|Declare)(?:Expandable)?DocumentCommand)(?![A-Za-z])/;
+
+// an argument an xparse command was not given (o, g, d), and a star's (s, t) answer
+export const NO_VALUE = '-NoValue-';
+const TRUE = '\\BooleanTrue';
+const FALSE = '\\BooleanFalse';
+// the tests on them, unless the document has its own: [arguments, which is true]
+const TESTS = {
+  IfNoValueTF: 3, IfNoValueT: 2, IfNoValueF: 2, IfValueTF: 3, IfValueT: 2, IfValueF: 2, IfBooleanTF: 3, IfBooleanT: 2, IfBooleanF: 2,
+};
+
+/**
+ * An xparse argument specification (`s o m O{x} t+ d() G{x}`) as a list of {t, d?, open?,
+ * close?}: `t` the type (m, o, O, s, t, g, G, d, D, r, R, v as m; b, the environment's body,
+ * left out), `d` the default, `open`/`close` the delimiters (t's token is `open`). Null if it
+ * cannot be read (e, E, or a broken one).
+ */
+export function parseSpec(spec) {
+  const s = String(spec);
+  const out = [];
+  let k = 0;
+  const group = () => {
+    while (/\s/.test(s[k] ?? '')) k++;
+    if (s[k] !== '{') return null;
+    let level = 0;
+    for (let j = k; j < s.length; j++) {
+      if (s[j] === '\\') { j++; continue; }
+      if (s[j] === '{') level++;
+      else if (s[j] === '}' && --level === 0) { const g = s.slice(k + 1, j); k = j + 1; return g; }
+    }
+    return null;
+  };
+  const char = () => {
+    while (/\s/.test(s[k] ?? '')) k++;
+    if (k >= s.length) return null;
+    const c = /^\\(?:[A-Za-z]+|[\s\S])|^[\s\S]/.exec(s.slice(k))[0];
+    k += c.length;
+    return c;
+  };
+  while (k < s.length) {
+    const c = s[k++];
+    if (/\s/.test(c) || c === '+' || c === '!') continue;
+    if (c === '>' || c === '=') { if (group() === null) return null; continue; }
+    if (c === 'm' || c === 'o' || c === 's' || c === 'g' || c === 'v') out.push({ t: c === 'v' ? 'm' : c });
+    else if (c === 'b') continue;
+    else if (c === 'O' || c === 'G') {
+      const d = group();
+      if (d === null) return null;
+      out.push({ t: c, d });
+    } else if (c === 't') {
+      const open = char();
+      if (!open) return null;
+      out.push({ t: 't', open });
+    } else if (c === 'd' || c === 'D' || c === 'r' || c === 'R') {
+      const open = char();
+      const close = char();
+      if (!open || !close) return null;
+      const d = c === 'D' || c === 'R' ? group() : undefined;
+      if (d === null) return null;
+      out.push({ t: c, open, close, ...(d !== undefined ? { d } : {}) });
+    } else return null;
+    if (out.length > 9) return null;
+  }
+  return out;
+}
+const NAMES = /\\([A-Za-z\uE013]+)/g;
 
 // a control word or symbol, an error marker, a character that means something here, a
 // comment, white space, or a run of anything else
-const TOKEN = /\\(?:[A-Za-z]+|[\s\S]?)|[^]*?|[{}[\]*=#]|%[^\n]*|\s+|[^\\{}[\]*=#%\s]+/g;
-const isWord = (t) => t.length > 1 && t[0] === '\\' && /[A-Za-z]/.test(t[1]);
+const TOKEN = /\\(?:[A-Za-z\uE013]+|[\s\S]?)|[^]*?|[{}[\]*=#]|%[^\n]*|\s+|[^\\{}[\]*=#%\s]+/g;
+const isWord = (t) => t.length > 1 && t[0] === '\\' && /[A-Za-z\uE013]/.test(t[1]);
 const isSpace = (t) => t.length > 0 && /^\s/.test(t);
 const isRun = (t) => !(t[0] === '\\' || t[0] === '' || t[0] === '%' || /^\s/.test(t) || (t.length === 1 && '{}[]*=#'.includes(t)));
 
@@ -48,7 +118,7 @@ function untokenize(tokens) {
   const out = [];
   let word = false;
   for (const t of tokens) {
-    if (word && /^[A-Za-z]/.test(t)) out.push(' ');
+    if (word && /^[A-Za-z\uE013]/.test(t)) out.push(' ');
     out.push(t);
     word = isWord(t);
   }
@@ -181,6 +251,82 @@ export function expandMacros(src, macros, opts = {}) {
     return toks && toks.length === 1 && toks[0][0] === '\\' && toks[0].length > 1 ? toks[0].slice(1) : null;
   };
 
+  // the token `c` (a character, or a control sequence), if it is next: taken
+  const take = (c, skip = true) => {
+    if (skip) skipSpace();
+    const t = peek();
+    if (t === undefined) return false;
+    if (t === c) { pop(); return true; }
+    if (c.length === 1 && isRun(t) && t.startsWith(c)) {
+      pop();
+      unread(t.slice(1), depth);
+      return true;
+    }
+    return false;
+  };
+  // an argument delimited by `open` … `close` (xparse's d, r): its tokens, or null if not there
+  const delimited = (open, close, skip) => {
+    if (open === '[' && close === ']') { if (!skip && peek() !== '[') return null; return opt(); }
+    if (!take(open, skip)) return null;
+    const out = [];
+    let level = 0;
+    while (st.length) {
+      const t = pop();
+      if (t === '{') level++;
+      else if (t === '}') level--;
+      else if (level <= 0 && t === close) return out;
+      else if (level <= 0 && close.length === 1 && isRun(t) && t.includes(close)) {
+        const at = t.indexOf(close);
+        if (at > 0) out.push(t.slice(0, at));
+        if (at + 1 < t.length) unread(t.slice(at + 1), depth);
+        return out;
+      }
+      out.push(t);
+    }
+    return out;
+  };
+  // an xparse command's arguments, as its specification says (spaces skipped before each but
+  // a trailing optional one, as LaTeX does)
+  const specArgs = (spec) => {
+    const args = [];
+    let last = spec.length;
+    while (last > 0 && !'mrRv'.includes(spec[last - 1].t)) last--;
+    spec.forEach((p, k) => {
+      const skip = k < last;
+      switch (p.t) {
+        case 'm': args.push(arg() ?? []); break;
+        case 's': case 't': args.push([take(p.t === 's' ? '*' : p.open, skip) ? TRUE : FALSE]); break;
+        case 'g': case 'G': {
+          if (skip) skipSpace();
+          if (peek() === '{') { pop(); args.push(group()); } else args.push(p.t === 'G' ? tokenize(p.d) : [NO_VALUE]);
+          break;
+        }
+        default: {
+          // o O d D r R
+          const a = p.t === 'o' || p.t === 'O' ? (skip ? opt() : (peek() === '[' ? opt() : null)) : delimited(p.open, p.close, skip);
+          args.push(a ?? (p.d !== undefined ? tokenize(p.d) : [NO_VALUE]));
+        }
+      }
+    });
+    return args;
+  };
+  // \IfNoValueTF{#1}{…}{…} and its kin: what they leave
+  const test = (name) => {
+    const n = TESTS[name];
+    const v = (arg() ?? []).filter((t) => !isSpace(t));
+    const branches = [];
+    for (let k = 1; k < n; k++) branches.push(arg() ?? []);
+    let yes;
+    if (name.startsWith('IfBoolean')) yes = v.length === 1 && v[0] === TRUE;
+    else {
+      yes = v.length === 1 && v[0] === NO_VALUE;
+      if (name.startsWith('IfValue')) yes = !yes;
+    }
+    const kind = name.replace(/^If(?:NoValue|Value|Boolean)/, '');
+    const chosen = kind === 'TF' ? branches[yes ? 0 : 1] : (kind === 'T') === yes ? branches[0] : [];
+    for (let k = chosen.length - 1; k >= 0; k--) unread(chosen[k], depth);
+  };
+
   const out = [];
   let count = 0;
   const limit = OUTPUT_BASE + OUTPUT_PER_TOKEN * st.length;
@@ -230,6 +376,18 @@ export function expandMacros(src, macros, opts = {}) {
     if (peek() === '*') { pop(); star = true; }
     const name = nameArg();
     if (!name) return fail(`\\${cmd}: no name`);
+    if (cmd.endsWith('DocumentCommand')) {
+      const sp = arg();
+      const body = sp && arg();
+      if (!body) return fail(`\\${cmd}{\\${name}}: no body`);
+      const spec = parseSpec(untokenize(sp));
+      if (!spec) return fail(`\\${cmd}{\\${name}}: an argument specification not read here: ${untokenize(sp)}`);
+      const exists = !!lookup(name);
+      if (cmd.startsWith('Provide') && exists) return undefined;
+      if (cmd.startsWith('New') && strict && exists) return fail(`\\${cmd}{\\${name}}: \\${name} is already defined`);
+      store(name, { nargs: spec.length, default: null, body: untokenize(body), spec }, false);
+      return undefined;
+    }
     if (cmd === 'DeclareMathOperator') {
       const body = arg();
       if (!body) return fail(`\\${cmd}{\\${name}}: no body`);
@@ -264,7 +422,7 @@ export function expandMacros(src, macros, opts = {}) {
   let topName = '';
   while (st.length) {
     const t = pop();
-    if (t.length < 2 || t[0] !== '\\' || !/[A-Za-z]/.test(t[1])) {
+    if (t.length < 2 || t[0] !== '\\' || !/[A-Za-z\uE013]/.test(t[1])) {
       if (!collect) emit(t);
       continue;
     }
@@ -275,14 +433,19 @@ export function expandMacros(src, macros, opts = {}) {
     }
     if (collect) continue;
     const e = lookup(name);
+    if (!e && Object.hasOwn(TESTS, name)) { test(name); continue; }
     if (!e) { emit(t); continue; }
     const atTop = depth === 0;
     if (atTop) { top = e; topName = t; work = 0; mark = out.length; }
     const d = depth + 1;
     // its arguments
     const nargs = Math.max(0, Math.min(9, e.nargs | 0));
-    const args = [];
-    if (e.default != null && nargs > 0) {
+    let args = [];
+    if (e.spec) {
+      // (the spaces after its name are TeX's, whatever its arguments)
+      if (st.length && isSpace(peek()) && !/\n[^\n]*\n/.test(peek())) pop();
+      args = specArgs(e.spec);
+    } else if (e.default != null && nargs > 0) {
       args.push(opt() ?? tokenize(e.default));
       for (let k = 1; k < nargs; k++) args.push(arg() ?? []);
     } else for (let k = 0; k < nargs; k++) args.push(arg() ?? []);
@@ -327,13 +490,13 @@ export function expandMacros(src, macros, opts = {}) {
  * if it does not end (an unclosed brace) within a few thousand characters.
  */
 export function definitionEnd(s, i) {
-  const m = /^\\(newcommand|renewcommand|providecommand|DeclareMathOperator|[gex]?def|let)(?![A-Za-z])/.exec(s.slice(i, i + 32));
+  const m = /^\\(newcommand|renewcommand|providecommand|DeclareMathOperator|[gex]?def|let|(?:New|Renew|Provide|Declare)(?:Expandable)?DocumentCommand)(?![A-Za-z])/.exec(s.slice(i, i + 40));
   if (!m) return -1;
   const cap = Math.min(s.length, i + 4000);
   let j = i + m[0].length;
   const ws = () => { while (j < cap && /[ \t\n]/.test(s[j])) j++; };
   const cs = () => {
-    const c = /^\\(?:[A-Za-z]+|[\s\S])/.exec(s.slice(j, j + 64));
+    const c = /^\\(?:[A-Za-z\uE013]+|[\s\S])/.exec(s.slice(j, j + 64));
     if (!c) return false;
     j += c[0].length;
     return true;
@@ -375,6 +538,13 @@ export function definitionEnd(s, i) {
   }
   if (s[j] === '*') { j++; ws(); }
   if (s[j] === '{') { if (!braced()) return -1; } else if (!cs()) return -1;
+  if (cmd.endsWith('DocumentCommand')) {
+    // {spec}{body}
+    ws();
+    if (!braced()) return -1;
+    ws();
+    return braced() ? j : -1;
+  }
   if (cmd !== 'DeclareMathOperator') {
     bracket();
     bracket();

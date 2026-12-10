@@ -95,7 +95,7 @@ test('TeX\'s own \\input file, without braces', () => {
 test('recursive: an included file includes others, in order', () => {
   const files = { 'a.tex': 'one \\input{b} four\n', 'b.tex': 'two \\input{c}\n', 'c.tex': 'three\n' };
   assert.equal(text(R(doc('\\input{a} five'), files)), 'one two three four five');
-  assert.deepEqual(latexIncludes(doc('\\input{a} five'), { files, path: 'main.tex' }), { needs: [], used: ['a.tex', 'b.tex', 'c.tex'] });
+  assert.deepEqual(latexIncludes(doc('\\input{a} five'), { files, path: 'main.tex' }), { needs: [], used: ['a.tex', 'b.tex', 'c.tex'], packages: [] });
   // the same file twice is read twice
   assert.equal(text(R(doc('\\input{c} and \\input{c}'), files)), 'three and three');
 });
@@ -135,7 +135,7 @@ test('loading, missing, not readable: a box each in the command\'s place, with i
   assert.match(html, /<div class="ltx-input ltx-missing" data-line="4" title="b\.tex: no such file in the repository">\\include\{b\}/);
   assert.match(html, /<div class="ltx-input ltx-missing" data-line="5"[^>]*><a href="c\.tex">\\input\{c\}<\/a>/);
   // what it needs: the one not known (not those known to be missing)
-  assert.deepEqual(latexIncludes(doc('\\input{a}\n\\include{b}\n\\input{c}'), { files: { 'b.tex': null, 'c.tex': false }, path: 'main.tex' }), { needs: ['a.tex'], used: [] });
+  assert.deepEqual(latexIncludes(doc('\\input{a}\n\\include{b}\n\\input{c}'), { files: { 'b.tex': null, 'c.tex': false }, path: 'main.tex' }), { needs: ['a.tex'], used: [], packages: [] });
   // without files at all (a file on this computer): links, as before
   assert.match(renderLatex(doc('\\input{a}')), /<div class="ltx-input" data-line="3" title="a\.tex: not read here; open it to see it"><a href="a\.tex">/);
 });
@@ -268,15 +268,126 @@ test('a file name with HTML in it stays text', () => {
   assert.match(js, /href="\.\/javascript:alert\(1\)\.tex"/);
 });
 
+// ---------------------------------------------------------------- packages and classes of the repository's
+
+test('a standard package or class (amsmath, hyperref, graphicx; article) causes no needs, no packages and no output', () => {
+  const main = doc('Plain text.', '\\usepackage{amsmath}\n\\usepackage[colorlinks]{hyperref}\n\\usepackage{graphicx,amssymb}\n\\RequirePackage{xspace}');
+  assert.deepEqual(latexIncludes(main, { files: {}, path: 'docs/main.tex' }), { needs: [], used: [], packages: [] });
+  const html = R(main, {}, 'docs/main.tex');
+  assert.equal(text(html), 'Plain text.');
+  assert.doesNotMatch(html, /ltx-input|amsmath|hyperref|graphicx|loading/);
+  // one not known to be standard: where it may be (for the page to look in its file list), and nothing shown either way
+  const other = doc('Plain text.', '\\usepackage{fancything}');
+  assert.deepEqual(latexIncludes(other, { files: {}, path: 'docs/main.tex' }), { needs: [], used: [], packages: ['docs/fancything.sty', 'fancything.sty'] });
+  for (const files of [{}, { 'docs/fancything.sty': null, 'fancything.sty': null }, { 'docs/fancything.sty': false }]) {
+    assert.equal(text(R(other, files, 'docs/main.tex')), 'Plain text.');
+  }
+});
+
+test('a local .sty: looked for next to the main file, then at the root; read once; its macros apply in text and maths; its text shows nothing', () => {
+  const sty = '\\NeedsTeXFormat{LaTeX2e}\n\\ProvidesPackage{mymacros}[2024/01/01]\n\\DeclareOption{draft}{}\n\\ProcessOptions\\relax\n'
+    + '\\RequirePackage{amsmath}\n\\newcommand{\\R}{\\mathbb{R}}\n\\newcommand*{\\name}[1][World]{Hello #1}\n\\DeclareMathOperator{\\rank}{rank}\n'
+    + '\\providecommand{\\pc}{PC}\n\\let\\oldname\\name\n\\def\\twice#1{#1#1}\nStray text <b>and</b> & a $ sign.\n\\endinput\n';
+  const main = doc('Say \\name{} and \\name[You], \\twice{ab}, \\pc. $x \\in \\R, \\rank A$', '\\usepackage[draft]{amsmath,mymacros}\n\\usepackage{mymacros}');
+  assert.deepEqual(latexIncludes(main, { files: {}, path: 'docs/main.tex' }).packages, ['docs/mymacros.sty', 'mymacros.sty']);
+  for (const files of [{ 'docs/mymacros.sty': sty }, { 'docs/mymacros.sty': null, 'mymacros.sty': sty }]) {
+    const inc = latexIncludes(main, { files, path: 'docs/main.tex' });
+    assert.deepEqual(inc.needs, []);
+    assert.equal(inc.used.length, 1);
+    const html = R(main, files, 'docs/main.tex');
+    assert.match(text(html), /^Say Hello World and Hello You, abab, PC\./);
+    assert.match(html, /<mi>ℝ<\/mi>/);
+    assert.match(html, /<mi>rank<\/mi>/);
+    assert.doesNotMatch(html, /Stray|ltx-undef|draft/);
+  }
+  // the one next to the main file first
+  const both = R(main, { 'docs/mymacros.sty': '\\newcommand\\pc{NEAR}', 'mymacros.sty': '\\newcommand\\pc{ROOT}' }, 'docs/main.tex');
+  assert.match(text(both), /NEAR/);
+  // an explicit \input of a .sty is read as before (and with @ a letter)
+  const input = R(doc('\\x.', '\\input{defs.sty}'), { 'defs.sty.tex': null, 'defs.sty': '\\def\\my@x{AT}\\newcommand\\x{\\my@x}' });
+  assert.equal(text(input), 'AT.');
+});
+
+test('a package\'s @-names, \\makeatletter in the main preamble, and a nested \\RequirePackage of a local package (loaded once)', () => {
+  const files = {
+    'a.sty': '\\RequirePackage{b}\n\\def\\a@inner{A-INNER}\n\\newcommand\\A{\\a@inner/\\b@inner}\n\\RequirePackage{a}\n',
+    'b.sty': '\\RequirePackage{a}\n\\newcommand\\b@inner{B-INNER}\n\\newcommand\\B{\\ensuremath{\\b@op}}\n\\DeclareMathOperator{\\b@op}{bop}\n',
+  };
+  const main = doc('\\A, \\B, \\M; but \\a@inner here is \\a.', '\\usepackage{a}\n\\makeatletter\n\\newcommand\\m@x{MX}\n\\newcommand\\M{\\m@x}\n\\makeatother');
+  const inc = latexIncludes(main, { files, path: 'main.tex' });
+  assert.deepEqual(inc, { needs: [], used: ['a.sty', 'b.sty'], packages: [] });
+  const html = R(main, files, 'main.tex');
+  assert.match(text(html), /^A-INNER\/B-INNER, \[?.*bop.*, MX; but/);
+  assert.match(html, /<mi>bop<\/mi>/);
+  // outside \makeatletter, @ is no letter: \a then "@inner", as TeX reads it
+  assert.match(text(html), /but .*@inner here/);
+  // a package loaded again (and one requiring the other back) is read once, never a loop
+  assert.equal((R(main.replace('\\usepackage{a}', '\\usepackage{a}\\usepackage{b,a}'), files, 'main.tex').match(/A-INNER/g) || []).length, 1);
+});
+
+test('a local .cls: its definitions, its \\LoadClass\'s headings; its layout (\\section, \\maketitle, the abstract, \\thesection) not taken', () => {
+  const cls = '\\NeedsTeXFormat{LaTeX2e}\n\\ProvidesClass{mythesis}\n\\DeclareOption*{\\PassOptionsToClass{\\CurrentOption}{report}}\n\\ProcessOptions\\relax\n'
+    + '\\LoadClass[12pt]{report}\n\\RequirePackage{amsthm}\n\\RequirePackage{thesismacros}\n'
+    + '\\renewcommand\\section{\\@startsection{section}{1}{\\z@}{1ex}{1ex}{\\Large}}\n\\def\\maketitle{BROKEN}\n\\renewcommand\\thesection{\\arabic{section}X}\n'
+    + '\\renewenvironment{abstract}{ABSTRACT-HEAD}{}\n\\newif\\if@draft\n\\if@draft\\relax\\else\\relax\\fi\n\\newcommand\\Univ{Brno University}\n'
+    + '\\newtheorem{thm}{Theorem}[chapter]\nLayout text.\n';
+  const files = { 'docs/mythesis.cls': cls, 'docs/thesismacros.sty': '\\newcommand\\Me{ME}' };
+  const main = '\\documentclass[a4paper]{mythesis}\n\\title{T}\n\\begin{document}\n\\maketitle\n\\begin{abstract}Abs.\\end{abstract}\n'
+    + '\\chapter{One}\n\\section{Sec}\nAt \\Univ{} by \\Me.\n\\begin{thm}True.\\end{thm}\n\\end{document}\n';
+  assert.deepEqual(latexIncludes(main, { files: {}, path: 'docs/main.tex' }).packages, ['docs/mythesis.cls', 'mythesis.cls']);
+  assert.deepEqual(latexIncludes(main, { files, path: 'docs/main.tex' }).used, ['docs/mythesis.cls', 'docs/thesismacros.sty']);
+  const html = R(main, files, 'docs/main.tex');
+  assert.deepEqual(headings(html), ['Chapter 1 One', '1.1 Sec']);
+  assert.match(text(html), /At Brno University by ME\./);
+  assert.match(text(html), /Theorem 1\.1\. True\./);
+  assert.match(html, /ltx-abstract/);
+  assert.doesNotMatch(html, /BROKEN|ABSTRACT-HEAD|Layout text|startsection|draft|ltx-undef/);
+});
+
+test('xparse commands from a package: s, o, O{}, t, d, g arguments, \\IfBooleanTF, \\IfNoValueTF, \\IfValueT; and \\NewDocumentEnvironment', () => {
+  const sty = '\\RequirePackage{xparse}\n'
+    + '\\NewDocumentCommand{\\opt}{s o m}{\\IfBooleanTF{#1}{S}{N}:\\IfNoValueTF{#2}{#3}{#2/#3}}\n'
+    + '\\NewDocumentCommand\\dflt{O{zero} m}{<#1,#2>}\n'
+    + '\\DeclareDocumentCommand\\pm{t+ d() m}{\\IfBooleanT{#1}{plus }\\IfValueT{#2}{(#2) }#3}\n'
+    + '\\NewDocumentCommand\\norm{m}{\\lVert #1 \\rVert}\n'
+    + '\\ProvideDocumentCommand\\opt{}{NOT}\n'
+    + '\\NewDocumentEnvironment{boxed}{O{Note} m}{\\textbf{#1 (#2):}}{\\emph{end of #2}}\n';
+  const main = doc('\\opt{a} \\opt*[b]{c}; \\dflt{x} \\dflt[y]{z}; \\pm+(q){r} \\pm{s}; $\\norm{v}$\n\n\\begin{boxed}{one}Inside.\\end{boxed}',
+    '\\usepackage{xp}');
+  const html = R(main, { 'xp.sty': sty }, 'main.tex');
+  const t = text(html);
+  assert.match(t, /^N:a S:b\/c; <zero,x> <y,z>; plus \(q\) r s;/);
+  assert.match(html, /<mo[^>]*>‖<\/mo><mi>v<\/mi><mo[^>]*>‖<\/mo>/);
+  assert.match(t, /Note \(one\):Inside\.end of one/);
+  assert.doesNotMatch(html, /ltx-undef|NoValue|Boolean|NOT/);
+});
+
+test('macros across files: an include\'s in another\'s maths, \\renewcommand of an earlier include\'s, \\xspace', () => {
+  const files = {
+    'defs.tex': '\\newcommand{\\vect}[1]{\\mathbf{#1}}\n\\newcommand{\\tool}{\\textsc{Tool}\\xspace}\n\\newcommand{\\who}{first}\n',
+    'more.tex': '\\renewcommand{\\who}{second}\n',
+    'ch.tex': 'The \\tool is fast, \\tool. ($\\vect{x}$) by \\who.\n',
+  };
+  const html = R(doc('\\input{ch}', '\\usepackage{xspace}\n\\input{defs}\n\\input{more}'), files);
+  assert.match(text(html), /^The Tool is fast, Tool\. \(\[.*\]\) by second\.$/);
+  assert.match(html, /<mi mathvariant="bold">x<\/mi>|<mi>𝐱<\/mi>/);
+});
+
+test('a package\'s lines are not the document\'s: the blocks after a multi-line \\usepackage keep their lines', () => {
+  const main = '\\documentclass{article}\n\\usepackage{%\n  amsmath, % maths\n  mymacros}\n\\begin{document}\nFirst \\X.\n\nSecond.\n\\end{document}\n';
+  const bl = blocks(R(main, { 'mymacros.sty': '\\newcommand\\X{EX}\n\n\nLines\n\n\n' }, 'main.tex'));
+  assert.deepEqual(bl, [['5', null, null, 'First EX.'], ['7', null, null, 'Second.']]);
+});
+
 // ---------------------------------------------------------------- the job
 
 test('the render job carries the files, and says what it read and needs; a change in one is a change of blocks', () => {
   useLatex(latex);
   const main = doc('Main.\n\n\\input{a}\n\nEnd.');
   const one = renderJob({ kind: 'latex', text: main, doc: 'latex x', files: {}, path: 'main.tex' });
-  assert.deepEqual(one.includes, { needs: ['a.tex'], used: [] });
+  assert.deepEqual(one.includes, { needs: ['a.tex'], used: [], packages: [] });
   const two = renderJob({ kind: 'latex', text: main, doc: 'latex x', files: { 'a.tex': 'Chapter A.' }, path: 'main.tex' });
-  assert.deepEqual(two.includes, { needs: [], used: ['a.tex'] });
+  assert.deepEqual(two.includes, { needs: [], used: ['a.tex'], packages: [] });
   assert.match(two.html, /Chapter A\./);
   const three = renderJob({ kind: 'latex', text: main, doc: 'latex x', files: { 'a.tex': 'Chapter A, edited.' }, path: 'main.tex' });
   const d = diffBlocks(two.blocks.keys, three.blocks.keys);
