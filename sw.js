@@ -144,6 +144,7 @@ const SHELL = [
   'src/jimbeamer.js',
   'src/latex.js',
   'src/latexwords.js',
+  'src/bibtex.js',
   'src/quickopen.js',
   'src/listkeys.js',
   'src/commands.js',

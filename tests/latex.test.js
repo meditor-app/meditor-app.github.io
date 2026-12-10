@@ -245,7 +245,8 @@ test('tabular: columns l c r p{…}, rules (\\hline, booktabs), vertical bars, \
 test('the bibliography: \\bibitem numbered, \\cite linked (several keys, a note); \\bibliography alone shows the keys', () => {
   const html = doc('\\cite{b}, \\cite[p.~3]{a,b}, \\citep{zz}.\n\\begin{thebibliography}{9}\n\\bibitem{a} A. Author. \\newblock Title.\n\\bibitem[Knu84]{b} D. Knuth.\n\\end{thebibliography}');
   assert.equal(all(html, /<p[^>]*>([\s\S]*?)<\/p>/g)[0], '[Knu84], [1, Knu84, p.\u00a03], [?].');
-  assert.match(html, /<a class="ltx-cite" href="#ltx-bib-a">1<\/a>/);
+  // (its tooltip: the entry's text)
+  assert.match(html, /<a class="ltx-cite" href="#ltx-bib-a" title="A\. Author\. Title\.">1<\/a>/);
   assert.match(html, /<section class="ltx-bibliography"[^>]*><h2 class="ltx-h ltx-section"[^>]*>References<\/h2><div class="ltx-bibitem" id="user-content-ltx-bib-a" data-line="\d+"><span class="ltx-biblabel">\[1\]<\/span>/);
   assert.match(doc('\\begin{thebibliography}{9}\\bibitem{a}x\\end{thebibliography}', '', 'book'), /<h1 class="ltx-h ltx-chapter"[^>]*>Bibliography<\/h1>/);
   const bib = doc('As \\cite{knuth84, lamport}.\n\\bibliographystyle{plain}\\bibliography{refs,more.bib}');

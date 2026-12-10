@@ -36,6 +36,7 @@ import { texToMathML, mathRows } from './texmath.js';
 import { expandMacros, definitionEnd, parseSpec, NO_VALUE, ERR_OPEN, ERR_CLOSE } from './texmacros.js';
 import { highlight } from './highlight.js';
 import { BABEL, WORDS, TEXT_SYMBOLS, TEXT_ACCENTS } from './latexwords.js';
+import { bibliographyTex, bibStyle, texToText } from './bibtex.js';
 
 const GAP = '\uE012'; // a line's end that TeX eats (after a comment, a definition, a macro)
 const MARK_OPEN = '\uE010'; // a reference to fill in at the end: MARK_OPEN index MARK_CLOSE
@@ -123,7 +124,7 @@ const IGNORED = {
   hrule: '', vrule: '', hline: '', cline: 'm', toprule: 'o', midrule: 'o', bottomrule: 'o', cmidrule: 'om', addlinespace: 'o', specialrule: 'mmm',
   noalign: 'm', rowcolor: 'om', cellcolor: 'om', columncolor: 'om', arrayrulecolor: 'om', qedhere: '', nolinenumbers: '', linenumbers: 'o',
   listoftodos: 'o', todo: 'om', missingfigure: 'om', marginnote: 'om', footnotesep: '', abovecaptionskip: '', belowcaptionskip: '',
-  centerfloat: '', hfill: '', dotfill: '', hrulefill: '', stretch: 'm', fill: '', topskip: '', textheight: '', textwidth: '', linewidth: '',
+  newblock: '', centerfloat: '', hfill: '', dotfill: '', hrulefill: '', stretch: 'm', fill: '', topskip: '', textheight: '', textwidth: '', linewidth: '',
 };
 const IGNORED_SPACES = { hfill: ' ', dotfill: ' … ', hrulefill: ' — ', quad: ' ', qquad: '  ' };
 const SYMBOLS = {
@@ -170,6 +171,8 @@ const idOf = (kind, key) => `${ID_PREFIX}ltx-${kind}-${String(key).trim().replac
 /** A link to an id of idOf(). */
 const hrefOf = (id) => `#${encodeURIComponent(id.slice(ID_PREFIX.length))}`;
 const stripTags = (html) => html.replace(/<[^>]*>/g, '');
+/** escapeHtml's text back (for a tooltip, which is escaped again). */
+const unescapeHtml = (s) => s.replace(/&(lt|gt|quot|#39|amp);/g, (m, e) => ({ lt: '<', gt: '>', quot: '"', '#39': "'", amp: '&' }[e]));
 
 // LaTeX's counters: each a value, the counter it is reset by (and numbered within, when
 // `prefix`), and how it is written.
@@ -384,6 +387,10 @@ function prepare(source, macros, envs, inc = null) {
         i = e;
         continue;
       }
+      if (st && !mute && Object.hasOwn(BIB_COMMANDS, name) && !macros.has(name)) {
+        const e = bibFiles(src, j, name);
+        if (e > 0) { emit(src.slice(i, e)); i = e; continue; }
+      }
       if (st && Object.hasOwn(INCLUDES, name) && !macros.has(name)) {
         const e = include(src, i, j, name, frame);
         if (e > 0) { i = e; continue; }
@@ -494,6 +501,60 @@ function prepare(source, macros, envs, inc = null) {
   }
 
   /**
+   * \bibliography{a,b} (\addbibresource[…]{a.bib}) whose name ends at src[j]: the .bib files it
+   * names, as the main file's directory has them (BibTeX's), noted in st.bib with what became of
+   * each (read, loading, missing …), and for \bibliography, the main file's .bbl (BibTeX's
+   * output, if the repository has it: asked for as a package is). Returns where it ends; 0 if it
+   * cannot be read.
+   */
+  function bibFiles(src, j, name) {
+    const n = src.length;
+    let k = j;
+    const ws = () => { while (k < n && /[ \t\n\uE012]/.test(src[k])) k++; };
+    ws();
+    if (name !== 'bibliography' && src[k] === '[') {
+      const e = src.indexOf(']', k);
+      if (e < 0 || e - k > OPT_SCAN) return 0;
+      k = e + 1;
+      ws();
+    }
+    if (src[k] !== '{') return 0;
+    const e = rawGroupEnd(src, k);
+    if (e < 0) return 0;
+    const bib = (st.bib ??= { files: [], texts: [], bbl: null, bblPath: null });
+    for (const raw of src.slice(k + 1, e - 1).split(',')) {
+      const f = raw.replace(/\uE012/g, '').trim();
+      if (!f || /[\\{}%\n]/.test(f) || f.length > 300 || bib.files.length >= 64) continue;
+      const file = name === 'bibliography' && !/\.bib$/i.test(f) ? `${f}.bib` : f;
+      // (a web address, biblatex's location=remote: not the repository's)
+      const path = /^[a-z][a-z0-9+.-]*:/i.test(f) ? null : joinTex(st.mainDir, file);
+      if (path !== null && bib.files.some((x) => x.path === path)) continue;
+      const entry = { name: file, path, state: 'outside' };
+      bib.files.push(entry);
+      if (path === null) continue;
+      const v = st.get(path);
+      if (v === undefined) { st.needs.add(path); entry.state = 'loading'; } else if (v === null) entry.state = 'missing';
+      else if (v === false) entry.state = 'failed';
+      else {
+        entry.state = 'ok';
+        st.used.add(path);
+        bib.texts.push(cleanSource(v));
+      }
+    }
+    if (name === 'bibliography' && st.mainPath && bib.bblPath === null) {
+      const bbl = `${st.mainPath.replace(/\.tex$/i, '')}.bbl`;
+      bib.bblPath = bbl;
+      const v = st.get(bbl);
+      if (v === undefined) st.packages.add(bbl);
+      else if (typeof v === 'string') {
+        bib.bbl = cleanSource(v);
+        st.used.add(bbl);
+      }
+    }
+    return e;
+  }
+
+  /**
    * \usepackage and its kin at src[i] (its name ends at j), in `frame`'s file (see "packages"):
    * the command put out as it is (for the reader: babel's language …), and each package of the
    * repository's that it names read in its place, put out muted. Returns where it ends; 0 if it
@@ -582,6 +643,8 @@ const INCLUDES = {
   import: { dir: 'main' }, inputfrom: { dir: 'main' }, includefrom: { dir: 'main', page: true },
   subimport: { dir: 'sub' }, subinputfrom: { dir: 'sub' }, subincludefrom: { dir: 'sub', page: true },
 };
+// the commands that name a bibliography's .bib files (see bibFiles in prepare())
+const BIB_COMMANDS = { bibliography: true, addbibresource: true, addglobalbib: true, addsectionbib: true };
 const MAX_INCLUDE_DEPTH = 16; // files within files (TeX allows some 15)
 // \usepackage and its kin: a package (or class) of the repository's own is read for its
 // definitions (see "packages")
@@ -729,7 +792,7 @@ function includeState({ files, path = '' }) {
   const get = files instanceof Map ? (p) => files.get(p) : (p) => (Object.hasOwn(files, p) ? files[p] : undefined);
   return {
     get, mainPath: path, mainDir: dirOf(path), includeOnly: null, status: new Map(), segments: [],
-    needs: new Set(), used: new Set(), count: 0, chars: 0, packages: new Set(), loaded: new Set(), baseClass: null,
+    needs: new Set(), used: new Set(), count: 0, chars: 0, packages: new Set(), loaded: new Set(), baseClass: null, bib: null,
   };
 }
 
@@ -1749,7 +1812,8 @@ class Reader {
         return;
       }
       case 'cite': case 'citep': case 'citet': case 'parencite': case 'textcite': case 'autocite': case 'Cite': case 'Citep': case 'Citet':
-      case 'footcite': case 'cites': case 'citealp': case 'citealt': case 'citeauthor': case 'citeyear': case 'supercite': case 'smartcite': {
+      case 'footcite': case 'cites': case 'citealp': case 'citealt': case 'citeauthor': case 'citeyear': case 'supercite': case 'smartcite':
+      case 'Citeauthor': case 'citeyearpar': case 'citenum': case 'Textcite': case 'Parencite': case 'Autocite': case 'Citealp': case 'Citealt': {
         this.star();
         const pre = this.optText();
         const post = this.optText();
@@ -1757,10 +1821,17 @@ class Reader {
         // one optional argument is the note after (natbib, biblatex); two, the note before and after
         const note = post !== null ? post : pre;
         const before = post !== null ? pre : null;
-        out.html(this.pending({ kind: 'cite', keys, note, before, link: !ctx.inLink }));
+        for (const k of keys) if (ctx.cited.size < 100000) ctx.cited.add(k);
+        out.html(this.pending({ kind: 'cite', cmd: name, keys, note, before, link: !ctx.inLink }));
         return;
       }
-      case 'nocite': this.arg(); return;
+      case 'nocite': {
+        for (const k of this.argText().split(',').map((x) => x.trim()).filter(Boolean)) {
+          if (k === '*') ctx.citeAll = true;
+          else if (ctx.cited.size < 100000) ctx.cited.add(k);
+        }
+        return;
+      }
       case 'footnote': case 'thanks': case 'footnotetext': case 'footnotemark': return this.footnote(name, out);
       case 'url': case 'path': {
         const u = this.argText().replace(/\\([#%&_~$^{}])/g, '$1');
@@ -1844,7 +1915,9 @@ class Reader {
       case 'and': out.html('<span class="ltx-and"></span>'); return;
       case 'bibliography': case 'printbibliography': case 'putbib': {
         const files = name === 'bibliography' ? this.argText() : (this.opt(), '');
-        out.block(this.bibliographyNote(files, at));
+        // (its .bib files read: BibTeX's bibliography, made at the end, once all is cited)
+        if (ctx.inc?.bib) out.block(this.pending({ kind: 'bibliography', attr: this.attr(at) }));
+        else out.block(this.bibliographyNote(files, at));
         return;
       }
       case 'addcontentsline': {
@@ -2812,21 +2885,34 @@ class Reader {
     while (this.i < b) {
       const itemAt = this.i;
       this.i += 8; // \bibitem
-      const lab = this.optText();
+      let lab = this.optText();
       const key = this.argText().trim();
       const n = ++ctx.bibCount;
+      // what an author–year citation needs: BibTeX's (bibtex.js), or natbib's label in a .bbl,
+      // "Author(Year)Full authors"
+      let meta = ctx.bibMeta?.get(key) ?? null;
+      const nat = !meta && ctx.inBbl && lab !== null && /^\{?([^()]*)\(([^()]*)\)([\s\S]*?)\}?$/.exec(lab.trim());
+      if (nat) {
+        meta = { author: texToText(nat[1]), year: texToText(nat[2]) };
+        lab = ctx.citeMode === 'authoryear' ? '' : null;
+      }
       const label = lab ?? String(n);
       const id = idOf('bib', key || n);
-      if (key && !ctx.bib.has(key)) ctx.bib.set(key, { label, id });
       const end = this.nextItem(b, 'bibitem');
       const blocks = this.blocks(this.i, end);
       this.i = end;
-      items.push(`<div class="ltx-bibitem" id="${escapeHtml(id)}"${this.attr(itemAt)}><span class="ltx-biblabel">[${escapeHtml(label)}]</span><div class="ltx-bibbody">${blocks.join('')}</div></div>`);
+      if (key && !ctx.bib.has(key)) {
+        const tip = unescapeHtml(stripTags(blocks.join(' ').replace(/\uE010\d+\uE011/g, ''))).replace(PRIVATE, '').replace(/\s+/g, ' ').trim();
+        ctx.bib.set(key, { label, id, tip, author: meta?.author ?? '', year: meta?.year ?? '' });
+      }
+      const shown = label ? `<span class="ltx-biblabel">[${escapeHtml(label)}]</span>` : '';
+      items.push(`<div class="ltx-bibitem${label ? '' : ' ltx-nolabel'}" id="${escapeHtml(id)}"${this.attr(itemAt)}>${shown}<div class="ltx-bibbody">${blocks.join('')}</div></div>`);
     }
     const title = escapeHtml(ctx.chapters ? ctx.words.bibliography : ctx.words.references);
     const tag = ctx.chapters ? 'h1' : 'h2';
     const id = `${ID_PREFIX}ltx-sec-${slugify(title)}`;
-    out.block(`<section class="ltx-bibliography"${this.attr(at)}><${tag} class="ltx-h ltx-${ctx.chapters ? 'chapter' : 'section'}" id="${id}">${title}</${tag}>${items.join('')}</section>`);
+    out.block(`<section class="ltx-bibliography"${this.attr(at)}><${tag} class="ltx-h ltx-${ctx.chapters ? 'chapter' : 'section'}" id="${id}">${title}</${tag}>${ctx.bibNote ?? ''}${items.join('')}</section>`);
+    ctx.bibNote = null;
   }
 
   bibliographyNote(files, at) {
@@ -2939,6 +3025,7 @@ export function renderLatex(source, opts = {}) {
     macros, counters: new Counters(), lastRef: { num: '', id: null, kind: 'text' }, labels: new Map(), duplicates: new Set(),
     pending: [], headings: [], captions: [], notes: [], noteSeq: 0, thanks: 0, slugs: new Map(), displays: 0, floats: 0, tocAnchors: 0,
     theorems: new Map(), thmStyle: 'plain', enumDepth: 0, itemDepth: 0, enumRefs: [], bib: new Map(), bibCount: 0, bibFiles: false,
+    cited: new Set(), citeAll: false, citeMode: 'numeric', bibMeta: null, bibNote: null, inBbl: false, bibHtml: null, bibRead: false,
     meta: {}, words: { ...WORDS.english }, lang: 'en', langFixed: false, chapters: false, secnumdepth: 3, tocdepth: 3,
     graphicspath: [], inAppendix: false, inLink: false, float: null, blockSeq: 0, today: opts.today ?? new Date(),
     inc, segments: inc?.segments,
@@ -2976,6 +3063,8 @@ export function renderLatex(source, opts = {}) {
   if (docBegin) preamble(r, 0, docBegin.index);
 
   const blocks = r.blocks(start, end);
+  // BibTeX's bibliography, now that all is cited
+  if (inc?.bib) buildBibliography(ctx, inc, text, docBegin ? docBegin.index : 0);
   // the footnotes left, at the end
   const tail = new Out(r, true);
   r.at = end;
@@ -2988,10 +3077,90 @@ export function renderLatex(source, opts = {}) {
   return `<div class="ltx-doc"${lang}>\n${html}\n</div>`;
 }
 
+/**
+ * The bibliography BibTeX would make of the .bib files the document names (prepare(): inc.bib),
+ * for its \bibliography's (\printbibliography's) mark: the main file's .bbl, if the repository
+ * has one (what LaTeX prints, exactly); else the entries cited (bibtex.js), as the style
+ * (\bibliographystyle, natbib's or biblatex's options) orders and labels them. Either is LaTeX,
+ * read here as a document's thebibliography is (each \bibitem defines its key, with its full
+ * text for the citations' tooltips), every block on the line of the \bibliography. Under its
+ * heading, the files it is made from, each a link (or what became of it: loading, not found).
+ */
+function buildBibliography(ctx, inc, text, preambleEnd) {
+  const bib = inc.bib;
+  const pre = text.slice(0, preambleEnd);
+  const style = /\\bibliographystyle\s*\{([^{}]*)\}/.exec(text);
+  const options = (pkg) => {
+    const m = new RegExp(`\\\\(?:usepackage|RequirePackage)\\s*(?:\\[([^\\]]*)\\])?\\s*\\{[^{}]*\\b${pkg}\\b[^{}]*\\}`).exec(pre);
+    return m ? m[1] ?? '' : undefined;
+  };
+  const how = bibStyle(style ? style[1] : '', { biblatex: options('biblatex'), natbib: options('natbib') });
+  ctx.citeMode = how.labels === 'authoryear' ? 'authoryear' : 'numeric';
+  ctx.bibRead = !!(bib.bbl || bib.texts.length);
+  let tex = '';
+  let missing = [];
+  if (bib.bbl) {
+    const b = /\\begin\s*\{thebibliography\}/.exec(bib.bbl);
+    const e = bib.bbl.lastIndexOf('\\end{thebibliography}');
+    if (b) {
+      tex = bib.bbl.slice(b.index, e > b.index ? e + 21 : undefined)
+        // (natbib's and other styles' markup, which a .bbl defines in its \providecommand's)
+        .replace(/\\(?:bibinfo|bibfield)\s*\{[^{}]*\}/g, '').replace(/\\BibitemShut\s*\{[^{}]*\}|\\BibitemOpen|\\urlprefix/g, '')
+        .replace(/\\natexlab\s*\{([^{}]*)\}/g, '$1').replace(/\\doi\s*\{([^{}]*)\}/g, '\\url{https://doi.org/$1}');
+    }
+  } else if (bib.texts.length) {
+    const r = bibliographyTex(bib.texts, { cited: [...ctx.cited], all: ctx.citeAll, style: how });
+    tex = r.tex;
+    missing = r.missing;
+    ctx.bibMeta = r.meta;
+  }
+  // the files it is made from
+  const link = (path, name) => {
+    const rel = relPath(inc.mainDir, path);
+    const href = /^[^/]*:/.test(rel) ? `./${rel}` : rel;
+    return safeUrl(href) ? `<a class="ltx-bibfile" href="${escapeHtml(href)}" title="${escapeHtml(`open ${path}`)}">${escapeHtml(name)}</a>` : escapeHtml(name);
+  };
+  const files = bib.files.map((f) => {
+    if (f.state === 'ok') return link(f.path, f.name);
+    const why = { loading: 'loading…', missing: 'not found', failed: 'could not be read' }[f.state] ?? 'not in the repository';
+    return `<span class="ltx-bibmissing">${escapeHtml(f.name)} <span class="ltx-inputwhy">${escapeHtml(why)}</span></span>`;
+  });
+  let note = files.length ? `From ${files.join(', ')}` : '';
+  if (bib.bbl) note = `From ${link(bib.bblPath, bib.bblPath.slice(bib.bblPath.lastIndexOf('/') + 1))} (BibTeX's output)${files.length ? `, made from ${files.join(', ')}` : ''}`;
+  if (missing.length) {
+    note += `${note ? '. ' : ''}<span class="ltx-bibmissing">Not found: ${missing.slice(0, 20).map((k) => `<span class="ltx-tt">${escapeHtml(k)}</span>`).join(', ')}${missing.length > 20 ? ' …' : ''}</span>`;
+  }
+  ctx.bibNote = note ? `<p class="ltx-bibsrc">${note}</p>` : '';
+  const mark = ctx.pending.find((x) => x.kind === 'bibliography');
+  let html = '';
+  if (tex) {
+    const p = prepare(cleanSource(tex), ctx.macros, new Map());
+    const { brace, envs } = pairs(p.text, p.verb);
+    const r = new Reader(p.text, brace, envs, ctx);
+    r.segs = [];
+    const attr = mark ? mark.attr : '';
+    r.attr = () => attr;
+    ctx.inBbl = !!bib.bbl;
+    try {
+      html = r.blocks(0, p.text.length).join('');
+    } finally {
+      ctx.inBbl = false;
+    }
+  }
+  if (!/class="ltx-bibliography"/.test(html)) {
+    // (nothing cited, or the files not read yet: the heading and where it comes from)
+    const title = escapeHtml(ctx.chapters ? ctx.words.bibliography : ctx.words.references);
+    const tag = ctx.chapters ? 'h1' : 'h2';
+    html = `<section class="ltx-bibliography"${mark ? mark.attr : ''}><${tag} class="ltx-h ltx-${ctx.chapters ? 'chapter' : 'section'}" id="${ID_PREFIX}ltx-sec-${slugify(title)}">${title}</${tag}>${ctx.bibNote}</section>${html}`;
+  }
+  ctx.bibNote = null;
+  ctx.bibHtml = html;
+}
+
 /** The preamble [a, b): the commands that set something (the rest is not shown). */
 function preamble(r, a, b) {
   const s = r.s;
-  const WANT = /\\(documentclass|usepackage|RequirePackage|title|author|date|subtitle|newtheorem|theoremstyle|numberwithin|counterwithin|setcounter|graphicspath|setdefaultlanguage|setmainlanguage|selectlanguage)(?![A-Za-z])/g;
+  const WANT = /\\(documentclass|usepackage|RequirePackage|title|author|date|subtitle|newtheorem|theoremstyle|numberwithin|counterwithin|setcounter|graphicspath|setdefaultlanguage|setmainlanguage|selectlanguage|nocite)(?![A-Za-z])/g;
   const sink = new Out(r, false);
   WANT.lastIndex = a;
   for (let m; (m = WANT.exec(s)) && m.index < b;) {
@@ -3069,16 +3238,11 @@ function resolve(ctx, p, links = true, depth = 0) {
   switch (p.kind) {
     case 'toc': return fill(ctx, tocHtml(ctx), false, depth + 1);
     case 'lof': case 'lot': return fill(ctx, captionList(ctx, p.kind === 'lof' ? 'figure' : 'table'), false, depth + 1);
-    case 'cite': {
-      if (!p.keys.length) return '';
-      const parts = p.keys.map((k) => {
-        const b = ctx.bib.get(k);
-        if (b) return a(b.id, escapeHtml(b.label), 'ltx-cite');
-        return ctx.bib.size ? `<span class="ltx-undef" title="${escapeHtml(`undefined citation: ${k}`)}">?</span>` : `<span class="ltx-citekey">${escapeHtml(k)}</span>`;
-      });
-      const before = p.before ? `${escapeHtml(p.before)} ` : '';
-      const note = p.note ? `, ${escapeHtml(p.note.replace(/~/g, ' '))}` : '';
-      return `<span class="ltx-citation">[${before}${parts.join(', ')}${note}]</span>`;
+    case 'cite': return citation(ctx, p);
+    case 'bibliography': {
+      if (ctx.bibDone) return '';
+      ctx.bibDone = true;
+      return fill(ctx, ctx.bibHtml ?? '', links, depth + 1);
     }
     case 'hyperref': {
       const l = ctx.labels.get(p.keys[0]);
@@ -3107,6 +3271,66 @@ function resolve(ctx, p, links = true, depth = 0) {
       return out.join(', ');
     }
   }
+}
+
+/**
+ * A citation (\cite and its natbib and biblatex kin), now that the bibliography is known: each
+ * key its entry's label (or author and year), a link to the entry whose tooltip is the entry's
+ * full text; a key of no entry, LaTeX's [?] (its tooltip says which). Numeric: [1, 2],
+ * \citet "Lengál et al. [1]"; author–year: \citep "(Lengál et al., 2021; Doe, 2020)", \citet
+ * "Lengál et al. (2021)"; \citeauthor, \citeyear the one or the other.
+ */
+function citation(ctx, p) {
+  if (!p.keys.length) return '';
+  const cmd = p.cmd ?? 'cite';
+  const before = p.before ? `${escapeHtml(p.before.replace(/~/g, '\u00a0'))} ` : '';
+  const note = p.note ? `, ${escapeHtml(p.note.replace(/~/g, '\u00a0'))}` : '';
+  if (!(ctx.bib.size > 0 || ctx.bibRead)) {
+    // (no bibliography read: the keys, as written)
+    const parts = p.keys.map((k) => `<span class="ltx-citekey">${escapeHtml(k)}</span>`);
+    return `<span class="ltx-citation">[${before}${parts.join(', ')}${note}]</span>`;
+  }
+  const lower = (ctx.bibLower ??= new Map([...ctx.bib].map(([k, v]) => [k.toLowerCase(), v])));
+  const look = (k) => ctx.bib.get(k) ?? lower.get(k.toLowerCase());
+  const tip = (b) => (b.tip ? ` title="${escapeHtml(b.tip)}"` : '');
+  const ln = (b, html) => (p.link ? `<a class="ltx-cite" href="${hrefOf(b.id)}"${tip(b)}>${html}</a>` : `<span class="ltx-cite"${tip(b)}>${html}</span>`);
+  const unknown = (k) => `<span class="ltx-undef" title="${escapeHtml(`citation “${k}” not found in the bibliography`)}">?</span>`;
+  const ay = ctx.citeMode === 'authoryear';
+  const cap = /^[A-Z]/.test(cmd);
+  const author = (b) => {
+    const a = b.author || '';
+    return cap ? a.charAt(0).toUpperCase() + a.slice(1) : a;
+  };
+  const items = p.keys.map((k) => ({ k, b: look(k) }));
+  let html;
+  if (/^(?:citeauthor|Citeauthor)$/.test(cmd)) {
+    html = items.map(({ k, b }) => (b ? ln(b, escapeHtml(author(b) || b.label)) : unknown(k))).join(', ');
+  } else if (/^(?:citeyear|citeyearpar|citedate)$/.test(cmd)) {
+    html = items.map(({ k, b }) => (b ? ln(b, escapeHtml(b.year || b.label)) : unknown(k))).join(', ');
+    if (cmd === 'citeyearpar') html = `(${before}${html}${note})`;
+  } else if (/^(?:citet|Citet|textcite|Textcite)$/.test(cmd) || (ay && /^(?:cite|Cite)$/.test(cmd))) {
+    html = items.map(({ k, b }, n) => {
+      const pre = n === 0 ? before : '';
+      const post = n === items.length - 1 ? note : '';
+      if (!b) return `[${pre}${unknown(k)}${post}]`;
+      const who = author(b);
+      if (ay && who) return `${escapeHtml(who)} (${pre}${ln(b, escapeHtml(b.year))}${post})`;
+      if (!ay && who) return `${escapeHtml(who)} [${pre}${ln(b, escapeHtml(b.label))}${post}]`;
+      return `[${pre}${ln(b, escapeHtml(b.label || b.year))}${post}]`;
+    }).join(', ');
+  } else if (ay) {
+    const parts = items.map(({ k, b }) => {
+      if (!b) return unknown(k);
+      return b.author ? `${escapeHtml(author(b))}, ${ln(b, escapeHtml(b.year))}` : ln(b, escapeHtml(b.label || b.year));
+    });
+    const inner = `${before}${parts.join('; ')}${note}`;
+    html = /^(?:citealp|citealt|Citealp|Citealt)$/.test(cmd) ? inner : `(${inner})`;
+  } else {
+    const parts = items.map(({ k, b }) => (b ? ln(b, escapeHtml(b.label)) : unknown(k)));
+    const inner = `${before}${parts.join(', ')}${note}`;
+    html = /^(?:citealp|citealt|Citealp|Citealt|citenum)$/.test(cmd) ? inner : `[${inner}]`;
+  }
+  return `<span class="ltx-citation">${html}</span>`;
 }
 
 /** A heading's HTML for a list (the contents): no links, ids or footnote marks of its own. */

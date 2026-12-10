@@ -285,8 +285,7 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   numbered captions and subfigures, `\includegraphics` (from the repository, next to the .tex
   file; with no extension, the one the repository has; a PDF or EPS image, which a browser
   cannot show, as a box with its name), tabular and its kin (rules, `\multicolumn`, booktabs),
-  the bibliography (`thebibliography` and `\cite`; with `\bibliography{refs}` alone, BibTeX
-  not being run, the citations show their keys), and maths through the same typesetter as
+  the bibliography (`thebibliography` and `\cite`; BibTeX's `\bibliography{refs}`, below), and maths through the same typesetter as
   Markdown's (`$…$`, `\[…\]`, equation, align, gather, multline, eqnarray, numbered, with
   `\tag` and `\nonumber`).
 
@@ -322,6 +321,27 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   `hyperref`, …: not in the file list) is no file of the repository's: nothing is read for it and
   nothing shown. Conditionals (`\ifdefined`, `\if@draft` … `\fi`) are not evaluated: the
   definitions in both branches are made, the last one standing.
+
+  BibTeX's bibliography is made in the page: `\bibliography{refs,more}` (and biblatex's
+  `\addbibresource{refs.bib}` with `\printbibliography`) reads its `.bib` files as a chapter is
+  read (from the main file's directory, `.bib` added; your tab's text, your draft, or the
+  branch's, once), and lists in its place the entries the document cites (`\nocite{key}` adds
+  one, `\nocite{*}` all) in one plain style: authors, title, journal or proceedings in italics,
+  volume(number), pages, publisher, year, the DOI and URL as links. `\bibliographystyle` sets the
+  order and the labels: sorted by author, year and title (plain, abbrv, alpha, splncs04 …) or as
+  cited (unsrt, ieeetr, IEEEtran …); numbers, alpha's `[Len21]`, or none in an author–year list
+  (plainnat, apalike …, and biblatex's `style=authoryear`); first names in full (plain),
+  as initials (abbrv, ieeetr) or "Lengál, O." (splncs04). The reader is BibTeX's: `@string`s and
+  `#`, `{…}` and `"…"` values, months, "Last, First" and "First von Last" names, accents and
+  other TeX in the fields, `{Protected}` capitals (plain lower-cases the rest of a title),
+  `crossref`; a broken entry is skipped. Each citation is a link to its entry, and its tooltip
+  is the entry in full; `\citet` (Author [1], or Author (2021)), `\citep`, `\citeauthor`,
+  `\citeyear`, `\textcite`, `\parencite`, `\autocite`, several keys, notes before and after; a
+  key no entry has is LaTeX's **[?]** (its tooltip names it). Under the heading (References, or
+  Bibliography in a book; Reference and Literatura in Czech) the `.bib` files it comes from are
+  links that open them here, and a file that is missing says so. If the repository has the
+  `.bbl` BibTeX made of the main file (`thesis.bbl`, committed), that is what is listed: what
+  LaTeX prints, exactly, natbib's author–year labels included.
 
   What it does not know degrades: an unknown command shows its
   arguments' text (dotted, its name in the tooltip), an unknown environment its content, TikZ
@@ -646,6 +666,7 @@ same files are what GitHub Pages serves.
 | `src/texmath.js` | TeX maths → MathML (for Markdown's math and jimbeamer's): symbols, alphabets, scripts and limits, fractions, fences, environments, with TeX's spacing |
 | `src/texmacros.js` | a document's own TeX macros (`\newcommand`, `\def`, `\DeclareMathOperator`, xparse's `\NewDocumentCommand` …): defined and expanded as TeX does, within bounds |
 | `src/latex.js` | a LaTeX file as a page: its macros expanded, headings, lists, floats, theorems, tables, maths, footnotes, numbered, its references filled in at the end, the files and the packages of its own it includes read in place; best effort, loaded when a .tex file is first rendered |
+| `src/bibtex.js` | BibTeX's `.bib` files read (forgiving, linear), and the bibliography BibTeX would make of the entries a LaTeX document cites, ordered and labelled by its style, as LaTeX for latex.js |
 | `src/latexwords.js` | LaTeX's text symbols and accents, and babel's words in a few languages, shared by jimbeamer.js and latex.js |
 | `src/fonts/` | Latin Modern Math, the maths font, and Latin Modern Sans and Mono, a deck's (see *Credits*) |
 | `tests/fidelity/` | decks to compare the preview with jimbeamer's PDF, and the script that does (see its README) |
