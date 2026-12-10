@@ -65,6 +65,9 @@ export const COMMANDS = [
   { id: 'tree.keys', group: 'go', label: 'in the file list: move, close or open a directory, open a file', keys: ['↑ ↓', '← →', 'Home End', 'Enter'], hint: 'with the list focused; ↓ from its filter goes into it', info: true },
   { id: 'tree.edit', group: 'go', label: 'in the file list: rename, delete the file', keys: ['F2', 'Delete'], hint: 'with a file focused', info: true },
   { id: 'link.next', group: 'go', label: 'next broken link' },
+  { id: 'change.next', group: 'go', label: 'next change', hint: 'the next lines changed since the file was opened, saved or committed, with their old text' },
+  { id: 'change.prev', group: 'go', label: 'previous change' },
+  { id: 'change.show', group: 'edit', label: 'show the change at the caret', hint: 'the old text of the lines changed there, to revert them' },
   // the file
   { id: 'save', group: 'file', label: 'commit…, or save', keys: ['Mod+S'], hint: 'a repository’s file: the commit dialog; the scratchpad or a file on this computer: saved' },
   { id: 'download', group: 'file', label: 'download the file' },
@@ -118,6 +121,7 @@ export const COMMANDS = [
   { id: 'set.highlight', group: 'settings', label: 'colours', hint: 'syntax colours in the source', setting: true },
   { id: 'set.substitute', group: 'settings', label: 'autocorrect', hint: 'let the system replace quotes, dashes and words', setting: true },
   { id: 'set.lineNumbers', group: 'settings', label: 'line numbers', setting: true },
+  { id: 'set.changeMarks', group: 'settings', label: 'change marks', hint: 'beside the lines changed since the file was opened, saved or committed', setting: true },
   { id: 'set.vim', group: 'settings', label: 'vim keys', hint: 'vim’s normal, insert and visual modes', setting: true },
   { id: 'set.syncScroll', group: 'settings', label: 'sync scroll', hint: 'keep the two panels at the same place', setting: true },
   { id: 'set.overlays', group: 'settings', label: 'step overlays', hint: 'a deck’s frames one slide at a time', setting: true },

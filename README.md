@@ -123,6 +123,16 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   - *line numbers*: each line of the source
     numbered where it begins, however it wraps, the caret's line (the status bar's *Ln*)
     picked out; a click on a number selects its line, a drag the lines it passes over
+  - *change marks*: beside the source's lines (between the numbers and the text, or at the
+    text's edge with the numbers off), what changed since the file was opened, saved or
+    committed, as VS Code and GitHub's editor mark it: a solid green bar for lines added, a
+    dashed blue one for lines changed (over all the rows a line wraps onto), a red triangle
+    between two lines where lines were removed. A repository's file is compared with its text
+    on GitHub, a file on this computer with the file as last opened or saved; the scratchpad
+    alone, and a new file, have no marks. A click on a mark shows the old lines, with *revert*,
+    which puts them back (`Ctrl+Z` undoes it), and ↑ ↓ to the previous and next change; from
+    the keyboard, the palette's *next change*, *previous change* and *show the change at the
+    caret*. The marks are worked out once typing pauses, so they follow an edit a moment later
   - *vim keys*: Vim's keys in the source (off unless ticked; with a
     keyboard). The source starts in normal mode, with a block cursor; `i`, `a`, `o`… type as
     usual (link completion, autocorrect and input methods too) until `Esc` or `Ctrl+[`. The
@@ -553,7 +563,8 @@ same files are what GitHub Pages serves.
 | `src/find.js` | find and replace, the keyboard shortcuts, and finding a word of the page in the source |
 | `src/quickopen.js` | the quick switcher (`Ctrl+P`): fuzzy matching of file names, and the outline |
 | `src/backup.js` | backing up drafts to GitHub (optional): the manifest, checking other devices' manifests, when to back up, what to offer |
-| `src/diff.js` | the line diff shown before committing, and the three-way merge |
+| `src/diff.js` | line diffs (Myers', quick on a long file with a few changes): the one shown before committing, the change marks', and the three-way merge |
+| `src/changemarks.js`, `src/ui/changes.js` | the change marks: the hunks of the text against its base, those in sight, the next and previous, the edit that reverts one; drawn beside the lines, the popover with the old text |
 | `src/drafts.js` | drafts in local storage, shared by the tabs; which drafts a commit takes |
 | `src/history.js` | when a draft's earlier version is kept, how long versions and the bin last; draft keys |
 | `src/transfer.js` | exporting the drafts to a file, and reading one back strictly |

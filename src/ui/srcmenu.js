@@ -22,6 +22,7 @@ const sourceSettings = () => [
   setting('highlight', 'colours', 'syntax colours in the source'),
   setting('substitute', 'autocorrect', 'let the system replace quotes, dashes and words'),
   setting('lineNumbers', 'line numbers', 'a number beside each line; a click selects it'),
+  setting('changeMarks', 'change marks', 'the lines changed since the file was opened, saved or committed; a click shows the old text'),
   setting('vim', 'vim keys', 'vim’s normal, insert and visual modes'),
   { separator: true },
   ...typographySettings(),

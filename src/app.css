@@ -483,6 +483,48 @@ a.minor:hover { color: var(--accent); }
 .lnnums { position: relative; }
 .lnnums > div { position: absolute; left: 0; right: 8px; white-space: nowrap; }
 .lnnums > .cur { color: var(--ink); font-weight: 600; }
+/* The change marks (src/ui/changes.js): in the gap between the numbers and the text (the
+   numbers off, at the text's left edge), over the textarea so that a click finds them. Each
+   spans the rows of its lines, as the hidden copy measured them; told apart by shape as well
+   as colour: added a solid bar, changed a dashed one, removed a triangle between two lines. */
+.chmarks {
+  position: absolute; z-index: 1; top: 0; bottom: 0; left: var(--ln-w);
+  width: max(6px, calc(var(--ln-gap) - 2px));
+  overflow: hidden; pointer-events: none; contain: strict;
+}
+.chmarks.settling .chbox { visibility: hidden; } /* (the panel being resized) */
+.chbox { position: relative; }
+.chmark { position: absolute; left: 0; right: 0; pointer-events: auto; cursor: pointer; }
+.chmark::before { content: ""; position: absolute; left: 1px; width: 3px; top: 1px; bottom: 1px; border-radius: 1px; }
+.chmark.added::before { background: var(--good); }
+.chmark.changed::before { background: repeating-linear-gradient(to bottom, var(--note) 0 4px, transparent 4px 6px); }
+.chmark:hover::before { width: 5px; }
+.chmark.removed { height: 12px; margin-top: -6px; }
+.chmark.removed::before {
+  left: 0; top: 1px; bottom: auto; width: 0; height: 0; border-radius: 0;
+  border-left: 6px solid var(--bad); border-top: 5px solid transparent; border-bottom: 5px solid transparent;
+}
+.chmark.removed:hover::before { width: 0; border-left-width: 8px; }
+/* a change's old text, by its mark */
+.chpop {
+  position: absolute; z-index: 6; min-width: 16em; width: max-content; max-width: 40em;
+  background: var(--plate); color: var(--ink);
+  border: 1px solid var(--rule); border-radius: 6px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+  font-size: 12.5px; outline: none;
+}
+.chphead { display: flex; align-items: center; gap: 4px; padding: 4px 4px 4px 10px; border-bottom: 1px solid var(--rule-soft); }
+.chpwhat { flex: 1 1 auto; margin-right: 8px; color: var(--ink-soft); white-space: nowrap; }
+.chpwhat::before { content: ""; display: inline-block; width: 3px; height: 0.9em; margin-right: 7px; vertical-align: -1px; }
+.chpwhat.added::before { background: var(--good); }
+.chpwhat.changed::before { background: repeating-linear-gradient(to bottom, var(--note) 0 3px, transparent 3px 5px); }
+.chpwhat.removed::before { width: 0; height: 0; border-left: 6px solid var(--bad); border-top: 5px solid transparent; border-bottom: 5px solid transparent; vertical-align: 0; }
+.chphead button { padding: 1px 7px; min-height: 0; }
+.chpold {
+  margin: 0; padding: 6px 10px; max-height: 14em; overflow: auto;
+  font: 12.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere;
+  background: color-mix(in srgb, var(--bad) 9%, var(--plate));
+}
+.chpnone { margin: 0; padding: 6px 10px; color: var(--ink-faint); }
 /* A line width chosen (src/ui/typography.js, --src-measure characters): the source's column no
    wider than that, in the middle of the panel, its scrollbar at the column's edge. (In the
    source's font, so that 1ch is its; the 36 px: the right padding and the scrollbar.) */

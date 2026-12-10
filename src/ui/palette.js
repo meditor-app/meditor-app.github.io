@@ -7,6 +7,7 @@ import { formatTable, addRow, addColumn, removeRow, removeColumn, inTable } from
 import { SIZES } from '../typography.js';
 import { $, state, phone } from './context.js';
 import { renderer, isMdDoc, sel, tabs, active, blank } from './document.js';
+import { goChange, showChange, hasChanges, atChange } from './changes.js';
 import { download, exportPage, printPage } from './download.js';
 import { command, applyEdit, undoRedo } from './editor.js';
 import { openDiagnostics } from './errors.js';
@@ -62,6 +63,9 @@ const ACTIONS = {
   'tab.prev': { run: () => { const d = tabs.step(-1); if (d) showTab(d); }, available: () => tabs.items.length > 1 },
   'tab.close': { run: () => closeDoc(tabs.active), available: () => !!tabs.active },
   'link.next': { run: click('brokenLinks'), available: shown('brokenLinks') },
+  'change.next': { run: () => goChange(1), available: hasChanges },
+  'change.prev': { run: () => goChange(-1), available: hasChanges },
+  'change.show': { run: showChange, available: atChange },
   save: { run: () => hooks.save() },
   download: { run: download },
   'export.html': { run: exportPage, available: md },
@@ -106,6 +110,7 @@ const ACTIONS = {
   'set.highlight': setting('highlight'),
   'set.substitute': setting('substitute'),
   'set.lineNumbers': setting('lineNumbers'),
+  'set.changeMarks': setting('changeMarks'),
   'set.vim': setting('vim'),
   'set.syncScroll': setting('syncScroll', md),
   'set.overlays': setting('overlays', () => !$('overlaysBox').hidden),

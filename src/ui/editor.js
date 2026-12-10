@@ -13,6 +13,7 @@ import { undoShortcut, diffSpan } from '../undo.js';
 import { fileLanguage } from '../filetypes.js';
 import { lineOf, caretAt } from '../linetops.js';
 import { scheduleLinkCheck } from './brokenlinks.js';
+import { marksSoon } from './changes.js';
 import { updateCommitButton } from './commit.js';
 import { $, IS_MAC, keyInfo, drafts, state, phone } from './context.js';
 import { active, blank, tabs, eachSource, isMdDoc, typedPath, src, sel, isDirty, local, localDirty } from './document.js';
@@ -267,6 +268,7 @@ export function updateDirty() {
   markTab(active);
   // the save button's tooltip says whether there is anything to save
   if (local && was !== $('dirty').hidden) updateCommitButton();
+  marksSoon(); // (committed, saved, merged: the base the change marks are against may be another)
 }
 
 
