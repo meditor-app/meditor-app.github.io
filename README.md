@@ -87,6 +87,13 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
     click) takes one, `Esc` closes the list, `Ctrl+Space` opens it. The status bar counts
     the links and images that lead to no file of the branch, or to no heading: click the
     count to go to the next one.
+  - **More completes itself**, in the same list with the same keys: `:` and two letters list
+    emoji shortcodes, each with its emoji (`:tada:` goes in, as GitHub writes it; not in
+    code, a URL, `10:30` or `Note: this`); `[^` the document's footnotes (at a line's start,
+    the ones referenced but not yet defined); `[text][` its reference labels, matched as
+    CommonMark matches them. In a jimbeamer deck, `@` at a line's start lists its
+    directives, and `\` with a letter the deck's own macros (`\newcommand`, `\def` …) and
+    jimbeamer's. `Ctrl+Space` asks with less typed (`:` or `\` alone).
   - `Ctrl+B` bold, `Ctrl+I` italic, `Ctrl+E` code, `Ctrl+K` link, `Ctrl+1/2/3` headings
   - `Enter` continues a list or a quote (on an empty item it ends the list; in a fenced code
     block it keeps the line's indentation instead); `Tab` / `Shift+Tab` indent and outdent
@@ -592,6 +599,7 @@ same files are what GitHub Pages serves.
 | `src/linetops.js` | where the source's lines are drawn, as an edit moves them; the lines in sight |
 | `src/find.js` | find and replace, the keyboard shortcuts, and finding a word of the page in the source |
 | `src/quickopen.js` | the quick switcher (`Ctrl+P`): fuzzy matching of file names, and the outline |
+| `src/completions.js` | what the completion list offers besides links: emoji shortcodes, footnote and reference labels, a deck's directives and macros; when (not in code, not in prose's colons) |
 | `src/backup.js` | backing up drafts to GitHub (optional): the manifest, checking other devices' manifests, when to back up, what to offer |
 | `src/diff.js` | line diffs (Myers', quick on a long file with a few changes): the one shown before committing, the change marks', and the three-way merge |
 | `src/changemarks.js`, `src/ui/changes.js` | the change marks: the hunks of the text against its base, those in sight, the next and previous, the edit that reverts one; drawn beside the lines, the popover with the old text |
@@ -618,7 +626,7 @@ same files are what GitHub Pages serves.
 | `src/ui/highlighting.js` | the source's colours and find marks |
 | `src/ui/gutter.js` | the source's line numbers |
 | `src/ui/findbar.js` | find and replace |
-| `src/ui/suggest.js`, `src/ui/brokenlinks.js` | link completion; the broken links' count |
+| `src/ui/suggest.js`, `src/ui/brokenlinks.js` | completion (links, emoji, footnotes, a deck's directives …); the broken links' count |
 | `src/ui/paste.js` | pasting and dropping: images (kept with the draft), links, formatted text |
 | `src/ui/menus.js` | the small menu under a toolbar button |
 | `src/overlays.js`, `src/ui/steps.js` | a deck's overlays stepped through, a frame's slides one at a time: beamer's specifications read, and the preview's stepper |

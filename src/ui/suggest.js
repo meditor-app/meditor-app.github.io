@@ -1,10 +1,12 @@
-// Link completion: the repository's paths and the headings' anchors, listed under the caret
-// while a link is typed.
+// Completion: the repository's paths and the headings' anchors, listed under the caret while a
+// link is typed; and emoji shortcodes, footnote and reference labels, a deck's directives and
+// macros (completions.js).
 
 import { suggest, headingAnchors } from '../linkassist.js';
+import { suggestMore } from '../completions.js';
 import { linkCheck } from './brokenlinks.js';
 import { $, store, state } from './context.js';
-import { eachSource, isMdDoc, draftKey, src, docId } from './document.js';
+import { eachSource, isMdDoc, isDeckDoc, draftKey, src, docId } from './document.js';
 import { applyEdit } from './editor.js';
 import { hl } from './highlighting.js';
 import { mirror, prepareMirror, measureLines } from './scrollsync.js';
@@ -17,8 +19,14 @@ import { mirror, prepareMirror, measureLines } from './scrollsync.js';
 // Enter or Tab take one, Esc closes it, and Ctrl+Space asks for it. Taking a suggestion is an
 // edit like any other (Ctrl+Z undoes it); taking a directory goes on inside it. While it is
 // closed, Enter and Tab do what they always do.
+//
+// The same list, the same keys, for what completions.js finds at the caret: after `:` and two
+// letters, emoji shortcodes (the emoji beside each name); after `[^`, the document's footnotes
+// (at a line's start, those referenced and not yet defined); after `[text][`, its reference
+// labels; in a jimbeamer deck, `@` at a line's start its directives and `\` and a letter its own
+// macros and jimbeamer's. Ctrl+Space asks with less typed (`:` or `\` alone).
 
-const sugg = { open: false, start: 0, end: 0, items: [], cur: 0, busy: false };
+const sugg = { open: false, start: 0, end: 0, items: [], cur: 0, busy: false, explicit: false };
 
 /** The headings of another Markdown file of the branch, if this browser has its text (a draft). */
 function headingsOf(path) {
@@ -28,8 +36,13 @@ function headingsOf(path) {
   return d && typeof d.text === 'string' ? headingAnchors(d.text) : null;
 }
 
-/** Shows (or updates, or closes) the suggestions for the caret, as it is in a link being typed or not. */
-function refreshSuggest() {
+/**
+ * Shows (or updates, or closes) the suggestions for the caret, as it is in a link (or a
+ * shortcode, a label …) being typed or not. `explicit`: asked for (Ctrl+Space), which a list
+ * so opened stays while typing goes on in it.
+ */
+function refreshSuggest(explicit = false) {
+  explicit ||= sugg.open && sugg.explicit;
   const ta = src();
   if (!isMdDoc() || ta.selectionStart !== ta.selectionEnd || document.activeElement !== ta) {
     closeSuggest();
@@ -39,13 +52,14 @@ function refreshSuggest() {
   const tree = loc && state.tree && state.tree.ref === loc.ref ? state.tree.entries : null;
   // the debounced check's headings of this document are fresh enough, and spare a render per keystroke
   const headings = linkCheck.doc === docId() ? linkCheck.headings : null;
-  const s = suggest(ta.value, ta.selectionStart, { docPath: loc?.path ?? null, entries: tree, headingsOf, headings });
+  const s = suggest(ta.value, ta.selectionStart, { docPath: loc?.path ?? null, entries: tree, headingsOf, headings })
+    || suggestMore(ta.value, ta.selectionStart, { deck: isDeckDoc(), explicit });
   if (!s) {
     closeSuggest();
     return;
   }
   const keep = sugg.open && sugg.items[sugg.cur]?.value;
-  Object.assign(sugg, { open: true, start: s.start, end: s.end, items: s.items.slice(0, 60) });
+  Object.assign(sugg, { open: true, explicit, start: s.start, end: s.end, items: s.items.slice(0, 60) });
   sugg.cur = Math.max(0, sugg.items.findIndex((it) => it.value === keep));
   const list = $('suggest');
   list.replaceChildren(...sugg.items.map((it, i) => {
@@ -53,6 +67,13 @@ function refreshSuggest() {
     li.id = `suggest-${i}`;
     li.setAttribute('role', 'option');
     if (it.dir) li.className = 'dir';
+    if (it.icon) {
+      const ic = document.createElement('span');
+      ic.className = 'icon';
+      ic.setAttribute('aria-hidden', 'true');
+      ic.textContent = it.icon;
+      li.append(ic);
+    }
     const nm = document.createElement('span');
     nm.className = 'nm';
     nm.textContent = it.label;
@@ -146,7 +167,7 @@ function acceptSuggest(i = sugg.cur) {
 export function suggestKey(e) {
   if (e.key === ' ' && e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && isMdDoc()) {
     e.preventDefault();
-    refreshSuggest();
+    refreshSuggest(true);
     return true;
   }
   if (!sugg.open || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return false;

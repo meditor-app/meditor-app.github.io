@@ -138,6 +138,7 @@ const SHELL = [
   'src/vim.js',
   'src/vimkey.js',
   'src/linkassist.js',
+  'src/completions.js',
   'src/jimbeamer.js',
   'src/quickopen.js',
   'src/listkeys.js',
