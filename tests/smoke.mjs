@@ -379,6 +379,8 @@ const checks = [];
 const held = new Map(); // a path of the site: a promise its request waits for
 let cdp;
 let site;
+// a 1×1 transparent PNG, base64 (Fetch.fulfillRequest takes the body so)
+const PIXEL_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 const otherSites = new Set(); // origins of their own some checks serve the site at too
 const problems = []; // what went wrong in the page since the last check took them
 
@@ -609,6 +611,17 @@ async function main() {
       if (url.origin === origin || otherSites.has(url.origin)) {
         await held.get(url.pathname);
         await cdp.send('Fetch.continueRequest', { requestId });
+        return;
+      }
+      // a public repository's images are <img>s at raw.githubusercontent.com: the fake
+      // repository's get a pixel (so that one requested late, as the page re-renders, is not
+      // taken for a leak by the next check); anything else there is still one
+      if (url.origin === 'https://raw.githubusercontent.com' && request.method === 'GET'
+        && url.pathname.startsWith(`/${OWNER}/${REPO}/`) && /\.(png|jpe?g|gif|svg|webp)$/i.test(url.pathname)) {
+        await cdp.send('Fetch.fulfillRequest', {
+          requestId, responseCode: 200, body: PIXEL_PNG,
+          responseHeaders: [{ name: 'Content-Type', value: 'image/png' }, { name: 'Cache-Control', value: 'no-store' }],
+        });
         return;
       }
       if (url.origin !== 'https://api.github.com') {
@@ -3000,9 +3013,8 @@ async function main() {
     assert(await evaluate(`!!document.querySelector('#srcHlText .pl-k') && [...document.querySelectorAll('#srcHlText .pl-en')].some((e) => e.textContent === 'equation')`), 'the source is not coloured as LaTeX');
     await settle();
     await evaluate(`localStorage.removeItem(${JSON.stringify(draftKey('docs/paper.tex'))})`);
-    // (the image is not fetched here: raw.githubusercontent.com is no part of the fake)
-    await sleep(200);
-    expectProblems(/raw\.githubusercontent\.com|failed to load \(Image\): net::ERR_BLOCKED_BY_CLIENT/);
+    // (the image comes from the fake: a pixel, see Fetch.requestPaused)
+    await waitFor('the image to load', `document.querySelector('#preview img.ltx-img')?.naturalWidth === 1`);
   }, ['repository']);
 
   // 5c ---------------------------------------------------------------
