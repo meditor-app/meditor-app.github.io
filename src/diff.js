@@ -1,4 +1,5 @@
-// A line diff, for showing what a commit will change before it is made.
+// Line diffs: what a commit will change before it is made (lineDiff), the changes marked in
+// the source's gutter (lineHunks, through changemarks.js), and a three-way merge (merge3).
 
 /**
  * @returns {{op: ' '|'+'|'-'|'…', line: string}[]} the changed lines with `context` lines
@@ -8,49 +9,16 @@ export function lineDiff(before, after, context = 2) {
   // an empty text has no lines (not one empty line), as a new file's base has none
   const a = before === '' ? [] : before.split('\n');
   const b = after === '' ? [] : after.split('\n');
-  let pre = 0;
-  while (pre < a.length && pre < b.length && a[pre] === b[pre]) pre++;
-  let suf = 0;
-  while (suf < a.length - pre && suf < b.length - pre && a[a.length - 1 - suf] === b[b.length - 1 - suf]) suf++;
-  const am = a.slice(pre, a.length - suf);
-  const bm = b.slice(pre, b.length - suf);
-
-  let mid;
-  if (am.length * bm.length > 4e6) {
-    // too big to align line by line: show it as replaced wholesale
-    mid = [...am.map((line) => ({ op: '-', line })), ...bm.map((line) => ({ op: '+', line }))];
-  } else {
-    // longest common subsequence, filled from the end so the walk below goes forwards
-    const n = am.length;
-    const m = bm.length;
-    const L = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
-    for (let i = n - 1; i >= 0; i--) {
-      for (let j = m - 1; j >= 0; j--) {
-        L[i][j] = am[i] === bm[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
-      }
-    }
-    mid = [];
-    let i = 0;
-    let j = 0;
-    while (i < n || j < m) {
-      if (i < n && j < m && am[i] === bm[j]) {
-        mid.push({ op: ' ', line: am[i] });
-        i++;
-        j++;
-      } else if (i < n && (j >= m || L[i + 1][j] >= L[i][j + 1])) {
-        mid.push({ op: '-', line: am[i] });
-        i++;
-      } else {
-        mid.push({ op: '+', line: bm[j] });
-        j++;
-      }
-    }
+  // each change's removed lines, then its added ones, between the lines both have
+  const all = [];
+  let i = 0;
+  for (const h of lineHunks(a, b)) {
+    while (i < h.o1) all.push({ op: ' ', line: a[i++] });
+    for (let k = h.o1; k < h.o2; k++) all.push({ op: '-', line: a[k] });
+    for (let k = h.b1; k < h.b2; k++) all.push({ op: '+', line: b[k] });
+    i = h.o2;
   }
-  const all = [
-    ...a.slice(0, pre).map((line) => ({ op: ' ', line })),
-    ...mid,
-    ...a.slice(a.length - suf).map((line) => ({ op: ' ', line })),
-  ];
+  while (i < a.length) all.push({ op: ' ', line: a[i++] });
   // keep only the neighbourhood of the changes
   const keep = new Uint8Array(all.length);
   all.forEach((d, k) => {
@@ -62,6 +30,30 @@ export function lineDiff(before, after, context = 2) {
     if (keep[k]) { out.push(d); skipped = false; } else if (!skipped) { out.push({ op: '…', line: '' }); skipped = true; }
   });
   return out;
+}
+
+/**
+ * Where the lines `b` differ from the lines `a` (arrays of strings), in order: lines [o1, o2)
+ * of `a` became [b1, b2) of `b` (o1 === o2: lines added; b1 === b2: lines removed). A shortest
+ * edit (Myers' diff, O((N+M)·D): a long text with a few changes is quick) while that takes no
+ * more than `budget` steps; past it, the lines each text has once are matched first (patience
+ * diff, as merge3 does), and a stretch still too long to align is taken as replaced wholesale.
+ */
+export function lineHunks(a, b, budget = DIFF_BUDGET) {
+  const ids = new Map();
+  const num = (ls) => Int32Array.from(ls, (l) => {
+    let n = ids.get(l);
+    if (n === undefined) ids.set(l, (n = ids.size));
+    return n;
+  });
+  return numberedHunks(num(a), num(b), budget);
+}
+
+/** lineHunks of lines given as numbers (non-negative: equal lines, equal numbers). */
+export function numberedHunks(x, y, budget = DIFF_BUDGET) {
+  const left = { left: budget };
+  const out = hunks(x, y, left, false);
+  return left.left >= 0 ? out : hunks(x, y, { left: budget }, true);
 }
 
 // ---------------------------------------------------------------- three-way merge
@@ -109,7 +101,7 @@ const DIFF_BUDGET = 2e7;
  * The lines `a` and `b` (numbers, one per distinct line) have in common, pushed to `pairs`
  * as index pairs in order: Myers' diff, which finds the middle snake from both ends.
  */
-function myers(a, b, pairs, budget) {
+function myers(a, b, pairs, budget, patience = true) {
   const rec = (a0, a1, b0, b1) => {
     // the common start and end are matched outright
     while (a0 < a1 && b0 < b1 && a[a0] === b[b0]) pairs.push(a0++, b0++);
@@ -132,7 +124,7 @@ function myers(a, b, pairs, budget) {
   };
   // First the lines found once in each text, in the same order (patience diff): they cut a
   // large text with many changes into small stretches, which Myers' diff aligns quickly.
-  const anchors = uniqueCommon(a, b);
+  const anchors = patience ? uniqueCommon(a, b) : [];
   let i = 0;
   let j = 0;
   for (let k = 0; k < anchors.length; k += 2) {
@@ -217,9 +209,9 @@ function middleSnake(a, a0, N, b, b0, M, budget) {
 }
 
 /** Where `b` differs from `a`, in order: lines [o1, o2) of `a` became [b1, b2) of `b`. */
-function hunks(a, b, budget) {
+function hunks(a, b, budget, patience = true) {
   const pairs = [];
-  myers(a, b, pairs, budget);
+  myers(a, b, pairs, budget, patience);
   const out = [];
   let i = 0;
   let j = 0;
