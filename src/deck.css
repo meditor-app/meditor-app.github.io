@@ -420,6 +420,38 @@
 .markdown-body .jb-stepper button:hover { color: var(--accent); }
 .markdown-body .jb-stepcount { min-width: 2.6em; text-align: center; font-variant-numeric: tabular-nums; }
 @media print { .markdown-body .jb-stepper { display: none; } }
+/* A deck presented (src/ui/present.js): a slide at a time, as large as the screen (or the
+   window) allows at the deck's shape, centred on black; its notes not on it (N shows them in
+   a strip below), the pointer hidden while it stays still. */
+.markdown-body.jb-present {
+  position: fixed; inset: 0; z-index: 100; max-width: none; margin: 0; padding: 0;
+  display: grid; place-items: center; overflow: hidden; background: #000; touch-action: none;
+  outline: none; user-select: none; -webkit-user-select: none;
+}
+.markdown-body.jb-present.jb-idle { cursor: none; }
+.markdown-body.jb-present > .jb-deck { width: min(100vw, calc(100dvh * var(--jb-w) / var(--jb-h))); gap: 0; }
+.markdown-body.jb-present .jb-frame {
+  aspect-ratio: auto; height: calc(100cqw * var(--jb-h) / var(--jb-w)); overflow: hidden;
+  border: 0; border-radius: 0; box-shadow: none;
+}
+.markdown-body.jb-present :is(.jb-note, .jb-sectionmark) { display: none; }
+.markdown-body.jb-present .jb-presentinfo:not([hidden]) {
+  position: absolute; left: 50%; bottom: 12px; translate: -50% 0; display: flex; flex-direction: column; gap: 4px;
+  width: max-content; max-width: min(46em, calc(100vw - 32px)); max-height: 40vh; overflow: auto;
+  padding: 8px 14px; font: 14px/1.45 var(--sans); color: #e8eef2; background: rgba(16, 24, 32, 0.88);
+  border-radius: 8px; user-select: text; -webkit-user-select: text; cursor: auto;
+}
+.markdown-body.jb-present .jb-presentline { font-variant-numeric: tabular-nums; color: #aab9c3; }
+.markdown-body.jb-present .jb-presentnote, .markdown-body.jb-present .jb-presentnote * { color: inherit; }
+.markdown-body.jb-present .jb-presentnote :is(p, ul, ol) { margin: 0; }
+.markdown-body.jb-present .jb-presentclose {
+  position: absolute; top: 8px; right: 8px; width: 36px; height: 36px; padding: 0;
+  font: 22px/1 var(--sans); color: #fff; background: rgba(16, 24, 32, 0.6); border: 0; border-radius: 50%;
+  cursor: pointer; opacity: 0; transition: opacity 0.2s;
+}
+.markdown-body.jb-present:not(.jb-idle) .jb-presentclose, .markdown-body.jb-present .jb-presentclose:focus-visible { opacity: 0.7; }
+.markdown-body.jb-present .jb-presentclose:hover { opacity: 1; }
+@media (pointer: coarse) { .markdown-body.jb-present .jb-presentclose { opacity: 0.5; } }
 .markdown-body .jb-hl.jb-c-violet { color: var(--important); }
 .markdown-body .jb-colorbox { padding: 0 0.2em; background: color-mix(in srgb, var(--warning) 18%, transparent); }
 .markdown-body .jb-sc { font-variant: small-caps; }

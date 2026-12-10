@@ -41,7 +41,7 @@ import { go, route, switchBranch, showKeptAtBoot } from './ui/navigation.js';
 import { onPaste, onDragOver, onDrop } from './ui/paste.js';
 import { renderPreview } from './ui/preview.js';
 import { onPreviewClick, onPreviewCopy, onPreviewDblClick } from './ui/previewevents.js';
-import { steps, applySteps, initSteps } from './ui/steps.js';
+import { steps, applySteps, initSteps, present } from './ui/steps.js';
 import { openQuick, initQuick } from './ui/quickswitch.js';
 import { onRecentClick } from './ui/recent.js';
 import { initTabs, restoreTabs, saveTabs, onTabKey, anyLocalDirty, forgetRepos, closeDoc } from './ui/tabs.js';
@@ -221,6 +221,7 @@ export async function boot() {
     applySteps();
   });
   initSteps();
+  $('present').addEventListener('click', present);
   $('syncScroll').addEventListener('change', (e) => {
     state.sync = e.target.checked;
     savePrefs();
@@ -370,6 +371,12 @@ export async function boot() {
     if (onTabKey(e)) return;
     if (e.key === 'Escape' && !document.querySelector('dialog[open]')) closeDrawer();
     const mod = e.ctrlKey || e.metaKey;
+    // a deck presented (the browser would reload the page)
+    if (e.key === 'F5' && !mod && !e.altKey && !e.shiftKey && !$('present').hidden && !document.querySelector('dialog[open]')) {
+      e.preventDefault();
+      present();
+      return;
+    }
     if (e.key === 'F3' && find.open && !mod && !e.altKey) {
       e.preventDefault();
       step(e.shiftKey ? -1 : 1);

@@ -8,7 +8,9 @@
 // shown on a slide only takes classes (deck.css), never a style.
 
 import { resolveFrame, overlayClasses, STEP_CLASSES } from '../overlays.js';
-import { $ } from './context.js';
+import { $, toast } from './context.js';
+import { escapeHtml } from '../markdown.js';
+import { report } from './errors.js';
 
 export const steps = { on: false };
 
@@ -26,6 +28,7 @@ const deckFrames = (root) => [...root.querySelectorAll('.jb-deck .jb-frame')];
 export function noteSteps(root, fresh, doc) {
   const deck = root.querySelector('.jb-deck');
   $('overlaysBox').hidden = !deck;
+  $('present').hidden = !deck;
   root.classList.toggle('jb-stepping', steps.on && !!deck);
   if (doc !== shownDoc) { chosen.clear(); shownDoc = doc; }
   if (!steps.on || !deck) return;
@@ -49,6 +52,7 @@ export function noteSteps(root, fresh, doc) {
 export function restoreSteps(root, doc) {
   const deck = root.querySelector('.jb-deck');
   $('overlaysBox').hidden = !deck;
+  $('present').hidden = !deck;
   shownDoc = doc;
   const all = deckFrames(root);
   remember(all);
@@ -80,14 +84,28 @@ function clear(f) {
   frames.delete(f);
 }
 
+/**
+ * A frame's overlays, read (the preview's frame, or a copy of one: ui/present.js): {els, list,
+ * steps, step}, at its last slide.
+ */
+export function readFrame(f) {
+  const els = [...f.querySelectorAll('[data-jb-mode]')];
+  const r = resolveFrame(els.map((el) => ({ mode: el.dataset.jbMode, spec: el.dataset.jbOv || '' })));
+  return { els, list: r.list, steps: r.steps, step: r.steps };
+}
+
+/** Show frame `f` (readFrame's `info`) at slide `step`: a copy's, presenting. */
+export function showSlide(f, info, step) {
+  info.step = Math.min(Math.max(1, step), info.steps);
+  show(f, info);
+}
+
 /** Read a frame's overlays, and show it at slide `want` (absent or 'last': its last). */
 function setUp(f, want) {
   clear(f);
-  const els = [...f.querySelectorAll('[data-jb-mode]')];
-  if (!els.length) return;
-  const r = resolveFrame(els.map((el) => ({ mode: el.dataset.jbMode, spec: el.dataset.jbOv || '' })));
-  const info = { els, list: r.list, steps: r.steps, step: r.steps };
-  if (typeof want === 'number') info.step = Math.min(Math.max(1, want), r.steps);
+  if (!f.querySelector('[data-jb-mode]')) return;
+  const info = readFrame(f);
+  if (typeof want === 'number') info.step = Math.min(Math.max(1, want), info.steps);
   frames.set(f, info);
   if (info.steps > 1) f.append(stepper());
   show(f, info);
@@ -179,6 +197,21 @@ function stepBy(f, d) {
   show(f, info);
   remember(deckFrames($('preview')));
   return true;
+}
+
+/** The preview's frame `f`, stepping, at slide `step` (as a presentation left it). */
+export function stepTo(f, step) {
+  const info = steps.on && frames.get(f);
+  if (!info || info.steps < 2 || info.step === step) return;
+  info.step = Math.min(Math.max(1, step), info.steps);
+  show(f, info);
+  remember(deckFrames($('preview')));
+}
+
+/** Present the deck the preview shows (src/ui/present.js, loaded on first use). */
+export function present() {
+  return import('./present.js').then((m) => m.startPresenting(),
+    (e) => toast(escapeHtml(report(e, 'loading the presentation').message), 8000, { error: true }));
 }
 
 /** The frame the keys step: the one with the focus, else the one across the preview's middle. */
