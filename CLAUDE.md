@@ -21,7 +21,8 @@ after quedit (`~/quedit`), whose palette and panel layout it shares.
   auth, routing, edit commands and diffing are pure modules with headless tests; so is the
   relay (`tests/relay.test.js`).
 - Raw HTML from documents (and from GitHub's renderer) goes through `sanitizeHtml` before it
-  reaches `innerHTML`. It must check URLs *after* decoding entities, prefix ids and names with
+  reaches the DOM, which HTML reaches only through `setHtml`/`insertHtml` in `src/ui/html.js`
+  (the page's one Trusted Types policy; the CSP makes any other sink throw in Chromium). It must check URLs *after* decoding entities, prefix ids and names with
   `user-content-`, and keep only GitHub's classes; `tests/sanitize.test.js` runs a corpus of
   known XSS vectors (`tests/xss-vectors.js`) — add to it rather than weaken it.
 - `index.html` carries a Content Security Policy (a `<meta>`; Pages cannot send headers): no
