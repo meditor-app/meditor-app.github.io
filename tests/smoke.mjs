@@ -498,7 +498,7 @@ async function key(k, { ctrl = false, shift = false } = {}) {
   const map = {
     Enter: [13, 'Enter', '\r'], a: [65, 'KeyA', 'a'], p: [80, 'KeyP', 'p'], r: [82, 'KeyR', 'r'], s: [83, 'KeyS', 's'], z: [90, 'KeyZ', 'z'], ArrowLeft: [37, 'ArrowLeft', ''], ArrowRight: [39, 'ArrowRight', ''],
     PageUp: [33, 'PageUp', ''], PageDown: [34, 'PageDown', ''], ArrowDown: [40, 'ArrowDown', ''], ArrowUp: [38, 'ArrowUp', ''], End: [35, 'End', ''], Home: [36, 'Home', ''], Escape: [27, 'Escape', ''],
-    '/': [191, 'Slash', '/'], '?': [191, 'Slash', '?'],
+    '/': [191, 'Slash', '/'], '?': [191, 'Slash', '?'], ' ': [32, 'Space', ' '], n: [78, 'KeyN', 'n'], F5: [116, 'F5', ''],
   };
   const [code, phys, text] = map[k];
   const modifiers = (ctrl ? 2 : 0) | (shift ? 8 : 0);
@@ -528,7 +528,7 @@ const PASTED = `async (t, before) => {
 }`;
 
 // The modules loaded on first use (a deck, vim, a formatted paste, an export), not at start.
-const LATER = ['jimbeamer.js', 'vim.js', 'htmlmd.js', 'export.js', 'ui/draftexport.js', 'transfer.js', 'ui/filehistory.js', 'filehistory.js'];
+const LATER = ['jimbeamer.js', 'vim.js', 'htmlmd.js', 'export.js', 'ui/draftexport.js', 'transfer.js', 'ui/filehistory.js', 'filehistory.js', 'ui/present.js', 'present.js'];
 const draftKey = (path) => `meditor:draft:${OWNER}/${REPO}@main:${path}`;
 
 async function main() {
@@ -765,15 +765,16 @@ async function main() {
         return innerWidth === 1280 && tops.size ? [...tops] : null;
       })()`);
       assert(rows.length === 1, `the toolbar's buttons are on ${rows.length} rows (tops ${rows.join(', ')})`);
-      // and still with "equal widths" shown (the panels made uneven)
+      // and still with "equal widths" shown (the panels made uneven), and "present" (a deck)
       const also = await evaluate(`(() => {
-        const b = document.getElementById('equalWidths');
-        b.hidden = false;
+        const bs = ['equalWidths', 'present'].map((id) => document.getElementById(id));
+        const was = bs.map((b) => b.hidden);
+        for (const b of bs) b.hidden = false;
         const tops = new Set([...document.querySelectorAll('.toolbar button')].filter((x) => x.offsetWidth).map((x) => Math.round(x.getBoundingClientRect().top)));
-        b.hidden = true;
+        bs.forEach((b, i) => { b.hidden = was[i]; });
         return [...tops];
       })()`);
-      assert(also.length === 1, `with "equal widths" shown, the toolbar's buttons are on ${also.length} rows (tops ${also.join(', ')})`);
+      assert(also.length === 1, `with "equal widths" and "present" shown, the toolbar's buttons are on ${also.length} rows (tops ${also.join(', ')})`);
       // (its icons say what they are)
       const unnamed = await evaluate(`[...document.querySelectorAll('.toolbar button')].filter((b) => !(b.getAttribute('aria-label') || b.textContent.trim())).map((b) => b.outerHTML.slice(0, 60))`);
       assert(!unnamed.length, `toolbar buttons without a name: ${unnamed.join(' ')}`);
@@ -1500,6 +1501,70 @@ async function main() {
     // (not a deck: the choice is not offered)
     await typeInEditor('Plain text.\n', { replace: true });
     await waitFor('the choice hidden', `document.getElementById('overlaysBox').hidden`);
+  }, ['scratchpad']);
+
+  // 3d'' -------------------------------------------------------------
+  await check('presenting a deck: F5 shows the slide at the caret, full screen or over the window; → steps through its overlays, N the strip, Esc leaves at the slide shown', async () => {
+    const deck = '# One\n\nfirst\n\n# Two\n\n- alpha\n  \\pause\n- beta\n\n@note\nSay hello.\n@end\n\n# Three\n\nthe end\n';
+    await typeInEditor(deck, { replace: true });
+    await waitFor('the deck and its button', `document.querySelectorAll('#preview .jb-frame').length === 3 && !document.getElementById('present').hidden`);
+    // the caret in the second frame
+    await evaluate(`(() => { const t = document.getElementById('src'); t.focus(); const i = t.value.indexOf('- alpha'); t.setSelectionRange(i, i); })()`);
+    await key('F5');
+    await waitFor('the presentation', `!!document.querySelector('#presenting .jb-frame')`);
+    const look = `(() => {
+      const p = document.getElementById('presenting');
+      if (!p) return null;
+      const f = p.querySelector('.jb-frame');
+      const r = f.getBoundingClientRect();
+      const vis = (el) => !!el && getComputedStyle(el).visibility !== 'hidden' && el.getClientRects().length > 0;
+      const li = (t) => [...f.querySelectorAll('li')].find((x) => x.textContent.includes(t));
+      const info = p.querySelector('.jb-presentinfo');
+      return {
+        at: p.dataset.frame + '.' + p.dataset.step, frames: p.querySelectorAll('.jb-frame').length,
+        title: f.querySelector('.jb-frametitle')?.textContent ?? '', alpha: vis(li('alpha')), beta: vis(li('beta')),
+        w: r.width, h: r.height, vw: innerWidth, vh: innerHeight, note: vis(f.querySelector('.jb-note')),
+        full: document.fullscreenElement === p, focused: p.contains(document.activeElement),
+        info: info.hidden ? null : info.textContent,
+      };
+    })()`;
+    let s = await evaluate(look);
+    log(`    presenting ${s.full ? 'full screen' : 'over the window (full screen refused)'}: a slide ${Math.round(s.w)}×${Math.round(s.h)} in ${s.vw}×${s.vh}`);
+    assert(s.at === '2.1' && s.frames === 1 && s.title === 'Two' && s.alpha && !s.beta && !s.note && s.focused, `at the caret's frame, its first overlay: ${JSON.stringify(s)}`);
+    // as large as fits, at 4:3
+    assert(Math.abs(s.w / s.h - 4 / 3) < 0.02 && s.w <= s.vw + 1 && s.h <= s.vh + 1 && (s.w >= s.vw - 2 || s.h >= s.vh - 2), `the slide's size: ${JSON.stringify(s)}`);
+    await key('ArrowRight');
+    s = await evaluate(look);
+    assert(s.at === '2.2' && s.alpha && s.beta, `→: the second overlay: ${JSON.stringify(s)}`);
+    await key(' ');
+    s = await evaluate(look);
+    assert(s.at === '3.1' && s.title === 'Three', `Space: the next frame: ${JSON.stringify(s)}`);
+    await key('ArrowLeft');
+    s = await evaluate(look);
+    assert(s.at === '2.2' && s.beta, `←: back to the frame before, at its last overlay: ${JSON.stringify(s)}`);
+    await key('Home');
+    assert((await evaluate(look)).at === '1.1', 'Home: not the first slide');
+    await evaluate(`document.getElementById('presenting').click()`);
+    s = await evaluate(look);
+    assert(s.at === '2.1' && s.title === 'Two', `a click: the next slide: ${JSON.stringify(s)}`);
+    // N: the strip, with where it is, the time and the slide's note
+    await key('n');
+    s = await evaluate(look);
+    assert(s.info && s.info.includes('slide 2 / 3') && s.info.includes('overlay 1 / 2') && /\d:\d\d/.test(s.info) && s.info.includes('Say hello.'), `the strip: ${JSON.stringify(s)}`);
+    await key('n');
+    await key('ArrowRight');
+    // the page's own keys wait: ? does not open the shortcut list under it
+    await key('?');
+    assert(!(await evaluate(`!!document.querySelector('dialog[open]')`)), 'a dialog opened under the presentation');
+    await key('Escape');
+    await waitFor('the presentation left', `!document.getElementById('presenting') && !document.fullscreenElement`);
+    // the preview at the slide shown last (the second frame)
+    await waitFor('the preview at the second slide', `(() => {
+      const pv = document.getElementById('previewScroll').getBoundingClientRect();
+      const f = document.querySelectorAll('#preview .jb-frame')[1].getBoundingClientRect();
+      return Math.abs(f.top - pv.top - 12) < 4;
+    })()`);
+    assert(await evaluate(`document.activeElement === document.getElementById('src')`), 'the focus is not back in the source');
   }, ['scratchpad']);
 
   // 3e ---------------------------------------------------------------

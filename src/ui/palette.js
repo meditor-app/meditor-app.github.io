@@ -16,6 +16,7 @@ import { openFind } from './findbar.js';
 import { openRepoDialog } from './repos.js';
 import { closeDoc, showTab } from './tabs.js';
 import { typo, setTypography, stepTypeSize } from './typography.js';
+import { present } from './steps.js';
 import { setView, equalWidths, unequalWidths } from './view.js';
 
 /** What Ctrl+S does (ui.js gives it: the commit dialog, or the file saved). */
@@ -104,6 +105,7 @@ const ACTIONS = {
   'view.edit': { run: () => setView('edit'), checked: () => state.view === 'edit', available: md },
   'view.split': { run: () => setView('split'), checked: () => state.view === 'split', available: () => md() && !phone.matches },
   'view.preview': { run: () => setView('preview'), checked: () => state.view === 'preview', available: md },
+  present: { run: present, available: shown('present') },
   'view.equal': { run: equalWidths, available: () => md() && unequalWidths() },
   files: { run: click('toggleFiles'), checked: () => !$('workspace').classList.contains('nofiles') },
   theme: { run: click('theme') },

@@ -212,7 +212,13 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   (`2`, `2-`, `-3`, `1,3`, `+-`, `.(1)`, `| alert@+`). A frame with overlays gets a small
   ‹ 2/4 › on its corner (not printed or exported), and ← → or PageUp / PageDown step the frame
   in the middle of the preview when the preview has the focus; a frame starts at its last
-  slide, and keeps the slide chosen while you type. A document is shown as Markdown is (the preview's
+  slide, and keeps the slide chosen while you type. **present** (the toolbar's ▶ button
+  for a deck, F5, or the palette) shows the slides full screen (over the whole window where
+  the browser refuses that), one at a time, as large as the screen allows at the deck's
+  shape, from the slide the caret is in: → Space PageDown Enter or a click step on, overlays
+  included; ← Backspace PageUp step back; Home / End; a swipe on a phone; N shows a strip with
+  the slide's number, the time since the start and its `@note` (not on the slide); Esc, or
+  leaving full screen, ends it with the preview at the slide shown last. A document is shown as Markdown is (the preview's
   colours, type and width; printed, on portrait pages), with what its class makes of it:
   `\maketitle`'s block, the `@abstract`, the contents (`toc: true`),
   numbered sections (chapters in a book), numbered theorems and figures, columns side by side,
@@ -616,6 +622,7 @@ same files are what GitHub Pages serves.
 | `src/ui/paste.js` | pasting and dropping: images (kept with the draft), links, formatted text |
 | `src/ui/menus.js` | the small menu under a toolbar button |
 | `src/overlays.js`, `src/ui/steps.js` | a deck's overlays stepped through, a frame's slides one at a time: beamer's specifications read, and the preview's stepper |
+| `src/present.js`, `src/ui/present.js` | presenting a deck: full screen, a slide at a time, its overlays stepped through; the keys, swipes and the strip of notes (loaded on first use) |
 | `src/ui/preview.js`, `src/ui/previewevents.js` | rendering the preview (a long document in the render worker), replacing only the blocks that changed; clicks, copies and double-clicks in it |
 | `src/ui/scrollsync.js` | where the source's lines are drawn: scroll sync, line numbers, the caret kept in sight |
 | `src/ui/keepdrafts.js` | storing drafts as they are typed, persistent storage, other tabs' drafts |
