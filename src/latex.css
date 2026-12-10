@@ -154,6 +154,13 @@
 
 /* what is not read here: an \input, a command or environment not known, an error */
 .markdown-body .ltx-doc .ltx-input { margin: 0 0 0.8em; padding: 0.4em 0.8em; font: 0.88em var(--mono); background: var(--code-bg); border-left: 3px solid var(--rule); }
+/* an included file not read in its place: being read, not there, left out, read too often */
+.markdown-body .ltx-doc .ltx-input.ltx-loading { color: var(--ink-faint); background: none; border-left-style: dashed; }
+.markdown-body .ltx-doc .ltx-input.ltx-excluded { color: var(--ink-faint); background: none; }
+.markdown-body .ltx-doc .ltx-input.ltx-missing { border-left-color: var(--warning); }
+.markdown-body .ltx-doc .ltx-input.ltx-inputerror { border-left-color: var(--bad); }
+.markdown-body .ltx-doc .ltx-inputwhy { margin-left: 0.5em; font-family: var(--sans); color: var(--ink-soft); }
+.markdown-body .ltx-doc .ltx-inputerror .ltx-inputwhy { color: var(--bad); }
 .markdown-body .ltx-doc .ltx-unknown { font: 0.85em var(--mono); color: var(--ink-soft); }
 .markdown-body .ltx-doc .ltx-unknowncmd { text-decoration: underline dotted var(--ink-faint); text-underline-offset: 0.2em; }
 .markdown-body .ltx-doc .ltx-unknownenv { padding-left: 0.6em; border-left: 1px dotted var(--rule); }

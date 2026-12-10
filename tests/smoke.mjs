@@ -295,6 +295,11 @@ const commitItem = (s) => ({
 function treeEntries(prefix, recursive) {
   const out = [];
   if (!prefix) out.push({ path: 'docs', mode: '040000', type: 'tree', sha: DOCS_TREE });
+  // (the directories below docs/ that files added by a check are in, as GitHub lists them)
+  if (!prefix && recursive) {
+    const dirs = new Set(Object.keys(FILES).flatMap((p) => p.split('/').slice(0, -1).map((_, k, a) => a.slice(0, k + 1).join('/'))));
+    for (const d of [...dirs].filter((x) => x.includes('/')).sort()) out.push({ path: d, mode: '040000', type: 'tree', sha: sha(`d1${d.length}`) });
+  }
   for (const [path, f] of Object.entries(FILES)) {
     const inDir = prefix ? path.startsWith(prefix + '/') : true;
     if (!inDir) continue;
@@ -331,6 +336,12 @@ function github(req, origin) {
     if (!f) return [404, { message: 'Not Found' }];
     const path = p.slice(`${R}/contents/`.length);
     return [200, { type: 'file', name: path.split('/').pop(), path, sha: f.sha, size: Buffer.byteLength(f.text), encoding: 'base64', content: b64(f.text) }];
+  }
+  // a file's text by its blob sha (a LaTeX file's \input's, src/ui/texincludes.js)
+  if (method === 'GET' && p.startsWith(`${R}/git/blobs/`)) {
+    const f = Object.values(FILES).find((x) => x.sha === p.slice(`${R}/git/blobs/`.length));
+    if (!f) return [404, { message: 'Not Found' }];
+    return [200, { sha: f.sha, size: Buffer.byteLength(f.text), encoding: 'base64', content: b64(f.text) }];
   }
   if (method === 'GET' && p === `${R}/git/ref/heads/main`) return [200, { ref: 'refs/heads/main', object: { type: 'commit', sha: HEAD } }];
   if (method === 'GET' && p === `${R}/git/commits/${HEAD}`) return [200, { sha: HEAD, tree: { sha: TREE }, parents: [] }];
@@ -536,6 +547,32 @@ See Section~\ref{sec:method}; $x \in \R$.
 As in~\eqref{eq:one}.
 \end{document}
 `;
+
+// a LaTeX main file and the chapters it includes (added to the repository by its check):
+// \input'd, \include'd, and one \input'd by a chapter (from the main file's directory, as TeX)
+const THESIS = {
+  'docs/thesis.tex': String.raw`\documentclass{article}
+\newcommand{\project}{meditor}
+\begin{document}
+\section{Overview}\label{sec:overview}
+See Section~\ref{sec:method} on \project.
+\input{chapters/intro}
+\include{chapters/method}
+\section{Conclusion}
+Back to Section~\ref{sec:intro}.
+\end{document}
+`,
+  'docs/chapters/intro.tex': String.raw`\section{Introduction}\label{sec:intro}
+Intro text about \project.
+`,
+  'docs/chapters/method.tex': String.raw`\section{Method}\label{sec:method}
+Method text.
+\input{chapters/nested/detail}
+`,
+  'docs/chapters/nested/detail.tex': String.raw`\subsection{Detail}
+Detail text.
+`,
+};
 
 // the file the fake launch opens (a .jimd: a deck by its name alone)
 const LAUNCHED = '# A talk\n\nIts first slide.\n';
@@ -3015,6 +3052,63 @@ async function main() {
     await evaluate(`localStorage.removeItem(${JSON.stringify(draftKey('docs/paper.tex'))})`);
     // (the image comes from the fake: a pixel, see Fetch.requestPaused)
     await waitFor('the image to load', `document.querySelector('#preview img.ltx-img')?.naturalWidth === 1`);
+  }, ['repository']);
+
+  // 5b'' -------------------------------------------------------------
+  await check('LaTeX: a main file’s \\input and \\include read from the repository (each once), in order, numbered as one, references across them; double-click opens a chapter at its line; a chapter edited in its tab shows in the main file’s page', async () => {
+    const src = `document.getElementById('src')`;
+    const front = `document.querySelector('#tabList .tab.front .nm')?.textContent`;
+    const tabOf = (name) => `[...document.querySelectorAll('#tabList .tab')].find((t) => t.querySelector('.nm').textContent === ${JSON.stringify(name)})`;
+    // (added now, after the checks that walk the file list)
+    Object.keys(THESIS).forEach((path, k) => { FILES[path] = { sha: sha(`aa7${k}`), text: THESIS[path] }; });
+    const chapters = Object.keys(THESIS).filter((p) => p.includes('chapters/'));
+    const before = api.calls.length;
+    const thesis = `#repo=${OWNER}/${REPO}&ref=main&path=docs/thesis.tex`;
+    await navigate(`${origin}/?thesis${thesis}`);
+    const page = `(() => {
+      const p = document.getElementById('preview');
+      if (!p.querySelector('.ltx-doc') || p.querySelector('.ltx-loading') || p.querySelectorAll('.ltx-h').length < 5) return null;
+      return {
+        h: [...p.querySelectorAll('.ltx-h')].map((x) => x.textContent),
+        text: p.textContent.replace(/\\s+/g, ' ').trim(),
+        refs: [...p.querySelectorAll('a.ltx-ref')].map((a) => a.textContent),
+        files: [...p.querySelectorAll('.ltx-doc > [data-file]')].map((e) => e.dataset.line + ' ' + e.dataset.file + ':' + e.dataset.fileLine),
+        boxes: p.querySelectorAll('.ltx-input').length,
+      };
+    })()`;
+    const r = await waitFor('docs/thesis.tex with its chapters', page);
+    assert(JSON.stringify(r.h) === JSON.stringify(['1Overview', '2Introduction', '3Method', '3.1Detail', '4Conclusion']), `the headings: ${JSON.stringify(r.h)}`);
+    assert(/See Section.3 on meditor\. 2Introduction Intro text about meditor\. 3Method Method text\. 3\.1Detail Detail text\. 4Conclusion Back to Section.2\./.test(r.text), `the text: ${r.text}`);
+    assert(JSON.stringify(r.refs) === JSON.stringify(['3', '2']), `the references: ${JSON.stringify(r.refs)}`);
+    assert(r.boxes === 0, `${r.boxes} \\input's not read`);
+    // the chapters' blocks name the line of their \input in thesis.tex, and their own
+    for (const want of ['5 docs/chapters/intro.tex:0', '5 docs/chapters/intro.tex:1', '6 docs/chapters/method.tex:0', '6 docs/chapters/method.tex:1', '6 docs/chapters/nested/detail.tex:0']) {
+      assert(r.files.includes(want), `no block ${want}: ${r.files.join(', ')}`);
+    }
+    await settle();
+    const blobsRead = () => api.calls.slice(before).filter((c) => c.path.includes('/git/blobs/')).map((c) => c.path.split('/').pop()).sort();
+    const want = chapters.map((p) => FILES[p].sha).sort();
+    assert(JSON.stringify(blobsRead()) === JSON.stringify(want), `the chapters read: ${blobsRead().join(', ')}`);
+    assert(!api.calls.slice(before).some((c) => c.path.includes('/contents/docs/chapters/')), 'a chapter was read by its path');
+    // a double-click on a chapter's paragraph: that chapter, its caret on that line
+    await evaluate(`[...document.querySelectorAll('#preview .ltx-doc > p[data-file]')].find((p) => p.textContent.includes('Method text')).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
+    await waitFor('method.tex open at line 2', `${front} === 'method.tex' && ${src}.value.startsWith('\\\\section{Method}') && ${src}.value.slice(0, ${src}.selectionStart).split('\\n').length === 2`);
+    // a chapter edited in its own tab: the main file's page shows it when it is back in front
+    await evaluate(`location.hash = '#repo=${OWNER}/${REPO}&ref=main&path=docs/chapters/intro.tex'`);
+    await waitFor('intro.tex open', `${front} === 'intro.tex' && ${src}.value.startsWith('\\\\section{Introduction}')`);
+    await typeInEditor('Typed in the chapter.\n');
+    await waitFor('its draft', `(localStorage.getItem(${JSON.stringify(draftKey('docs/chapters/intro.tex'))}) || '').includes('Typed in the chapter.')`);
+    await evaluate(`location.hash = '${thesis}'`);
+    const again = await waitFor('the main file with the edited chapter', `(() => { const r = ${page}; return r && r.text.includes('Typed in the chapter.') && ${front} === 'thesis.tex' && r; })()`);
+    assert(/Intro text about meditor\. Typed in the chapter\. 3Method/.test(again.text), `the text: ${again.text}`);
+    await settle();
+    assert(JSON.stringify(blobsRead()) === JSON.stringify(want), `the chapters read again: ${blobsRead().join(', ')}`);
+    // (the chapters' tabs closed, their drafts gone)
+    for (const name of ['intro.tex', 'method.tex']) {
+      await evaluate(`${tabOf(name)}?.querySelector('.tabx').click()`);
+      await waitFor(`${name}'s tab closed`, `!${tabOf(name)}`);
+    }
+    await evaluate(`localStorage.removeItem(${JSON.stringify(draftKey('docs/chapters/intro.tex'))})`);
   }, ['repository']);
 
   // 5c ---------------------------------------------------------------

@@ -130,10 +130,13 @@ function blocks() {
   const base = scroller.getBoundingClientRect().top - scroller.scrollTop;
   // Top-level blocks and list items: only they carry data-line (checkboxes aside). Some sit
   // inside a raw HTML element (<div align="center">), and some are hidden (a closed <details>).
+  // A LaTeX file's blocks from a file it includes all name the line of its \input: only the
+  // first is a landmark (the source's line is all of them, its next line what comes after).
   sync.previewBlocks = [...root.querySelectorAll('[data-line]:not(input)')]
     .filter((el) => el.getClientRects().length)
-    .map((el) => ({ line: +el.dataset.line, top: el.getBoundingClientRect().top - base }))
-    .sort((a, b) => a.line - b.line || a.top - b.top);
+    .map((el) => ({ line: +el.dataset.line, top: el.getBoundingClientRect().top - base, included: 'file' in el.dataset }))
+    .sort((a, b) => a.line - b.line || a.top - b.top)
+    .filter((b, i, all) => !b.included || !i || all[i - 1].line !== b.line);
   return sync.previewBlocks;
 }
 

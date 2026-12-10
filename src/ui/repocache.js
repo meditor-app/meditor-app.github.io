@@ -78,6 +78,20 @@ export async function lookup(want) {
   return Promise.race([find, new Promise((ok) => { setTimeout(() => ok(null), LOOKUP_WAIT); })]);
 }
 
+/**
+ * A file's text kept by its blob `sha` (a LaTeX file's included files, src/ui/texincludes.js),
+ * or null: none kept, not to be shown to whoever is signed in, or not answered in LOOKUP_WAIT.
+ */
+export async function keptText(sha) {
+  if (!sha) return null;
+  const find = get(blobKey(sha)).then((blob) => {
+    if (!mayShow(blob, who()) || typeof blob?.text !== 'string') return null;
+    touch([blobKey(sha)]);
+    return blob.text;
+  });
+  return Promise.race([find, new Promise((ok) => { setTimeout(() => ok(null), LOOKUP_WAIT); })]);
+}
+
 /** Keeps a record ({key, ...}) of `bytes`, of a repository that may be private. */
 function put(rec, bytes, repo) {
   const priv = !!repo?.private;

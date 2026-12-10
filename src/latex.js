@@ -16,14 +16,17 @@
 //    taken out (each, with the newline it eats, as one GAP character, so that every line keeps
 //    its number), the document's macros are defined and expanded (texmacros.js: \newcommand,
 //    \def, \DeclareMathOperator …; and \newenvironment, here), while verbatim text (\verb,
-//    verbatim, lstlisting, minted …) is left as it is.
+//    verbatim, lstlisting, minted …) is left as it is. The files it includes (\input …, given
+//    as opts.files) are read in place there, as TeX reads them (see "included files").
 // 2. The braces and the \begin / \end that match are found, in one pass each.
 // 3. The preamble gives the class, the language, the title, the theorems; the body is read
 //    once, numbering as LaTeX numbers (sections, equations, figures, theorems, footnotes);
 //    what refers forward (\ref, \cite, \tableofcontents) is left as a mark, filled in at the
 //    end (LaTeX's second run).
 //
-// Every top-level block carries data-line (its first source line, 0-based), for scroll sync.
+// Every top-level block carries data-line (its first source line, 0-based), for scroll sync;
+// one from an included file, the line of its \input, and its own file and line (data-file,
+// data-file-line).
 // Each step is linear in the text, nesting is capped (MAX_DEPTH), and a search that can fail
 // (a `$` never closed) is not made again over the same text.
 
@@ -214,137 +217,369 @@ class Counters {
  * line's end kept ('\n', or a GAP where one was eaten). `verb`: where verbatim text is, as
  * [from, to) of the result, sorted.
  */
-function prepare(src, macros, envs) {
+function prepare(source, macros, envs, inc = null) {
   const out = [];
   let len = 0;
   const verb = [];
   const emit = (s) => { if (s) { out.push(s); len += s.length; } };
-  const n = src.length;
-  const lines = (a, b) => { let k = 0; for (let j = src.indexOf('\n', a); j >= 0 && j < b; j = src.indexOf('\n', j + 1)) k++; return k; };
-  const special = /[\\%]/g;
-  let i = 0;
-  while (i < n) {
-    special.lastIndex = i;
-    const m = special.exec(src);
-    if (!m) { emit(src.slice(i)); break; }
-    emit(src.slice(i, m.index));
-    i = m.index;
-    if (src[i] === '%') {
-      // a comment, the line's end and the next line's indentation with it
-      let e = src.indexOf('\n', i);
-      if (e < 0) { i = n; break; }
-      e++;
-      while (src[e] === ' ' || src[e] === '\t') e++;
-      emit(GAP);
-      i = e;
-      continue;
-    }
-    // a control sequence
-    let j = i + 1;
-    while (j < n && isLetter(src.charCodeAt(j))) j++;
-    if (j === i + 1) { emit(src.slice(i, i + 2)); i += 2; continue; } // \%, \\, \{ …
-    const name = src.slice(i + 1, j);
-    if (name === 'verb' || name === 'lstinline' || name === 'mintinline' || name === 'Verb') {
-      const e = verbEnd(src, j, name);
-      if (e) {
-        emit(src.slice(i, e.from));
-        verb.push([len, len + (e.to - e.from)]);
-        emit(src.slice(e.from, e.end));
-        i = e.end;
-        continue;
-      }
-    }
-    if (name === 'url' || name === 'href' || name === 'path') {
-      // a URL's % and # are its own
-      let k = j;
-      while (src[k] === ' ') k++;
-      if (src[k] === '{') {
-        const e = rawGroupEnd(src, k);
-        if (e > 0) { emit(src.slice(i, e)); i = e; continue; }
-      }
-    }
-    if (name === 'begin') {
-      const env = /^\s*\{([^{}\n]*)\}/.exec(src.slice(j, j + 80));
-      const nm = env && env[1].trim();
-      if (nm && VERBATIM_ENVS.has(nm)) {
-        let k = j + env[0].length;
-        if (nm === 'lstlisting' || nm === 'Verbatim' || nm === 'minted' || nm === 'BVerbatim' || nm === 'LVerbatim') {
-          // options and (minted) the language, on the \begin's line
-          const o = /^[ \t]*\[[^\]\n]*\]/.exec(src.slice(k, k + 2000));
-          if (o) k += o[0].length;
-          if (nm === 'minted') {
-            const l = /^[ \t]*\{[^{}\n]*\}/.exec(src.slice(k, k + 200));
-            if (l) k += l[0].length;
-          }
-        }
-        const close = `\\end{${nm}}`;
-        let end = src.indexOf(close, k);
-        if (end < 0) end = n;
-        if (nm === 'comment') {
-          // not shown at all: only its lines are kept
-          emit('{}' + GAP.repeat(lines(i, end)));
-          i = Math.min(n, end + close.length);
-          continue;
-        }
-        emit(src.slice(i, k));
-        verb.push([len, len + (end - k)]);
-        emit(src.slice(k, end));
-        i = end;
-        if (end < n) { emit(close); i += close.length; }
-        continue;
-      }
-      if (nm && envs.has(nm)) {
-        const e = expandEnvBegin(src, j + env[0].length, envs.get(nm), macros);
-        emit(e.text + GAP.repeat(lines(i, e.end)));
-        i = e.end;
-        continue;
-      }
-    }
-    if (name === 'end') {
-      const env = /^\s*\{([^{}\n]*)\}/.exec(src.slice(j, j + 80));
-      const nm = env && env[1].trim();
-      if (nm && envs.has(nm)) {
-        emit(flatten(expandSafe(envs.get(nm).end, macros)) + GAP.repeat(lines(i, j + env[0].length)));
-        i = j + env[0].length;
-        continue;
-      }
-    }
-    if (/^(?:newcommand|renewcommand|providecommand|DeclareMathOperator|[gex]?def|let|DeclareRobustCommand|newcommandx)$/.test(name)) {
-      const at = name === 'DeclareRobustCommand' ? null : i;
-      const e = at === null ? robustEnd(src, i, j) : definitionEnd(src, i);
-      if (e > 0) {
-        const def = src.slice(i, e);
-        try {
-          expandMacros(at === null ? `\\newcommand${src.slice(j, e)}` : def, macros, { collect: true });
-        } catch { /* (a definition it cannot read: none) */ }
-        emit('{}' + GAP.repeat(lines(i, e)));
+  const st = inc && includeState(inc);
+  run(source, st && { path: null, dir: st.mainDir, stack: [], depth: 0, top: null, lineOf: lineCounter(source, 0) });
+  return { text: out.join(''), verb, inc: st };
+
+  // one file's text: the main file's, or an included one's (`frame`: which, see include())
+  function run(src, frame) {
+    const n = src.length;
+    const lines = (a, b) => { let k = 0; for (let j = src.indexOf('\n', a); j >= 0 && j < b; j = src.indexOf('\n', j + 1)) k++; return k; };
+    const special = /[\\%]/g;
+    let i = 0;
+    while (i < n) {
+      special.lastIndex = i;
+      const m = special.exec(src);
+      if (!m) { emit(src.slice(i)); break; }
+      emit(src.slice(i, m.index));
+      i = m.index;
+      if (src[i] === '%') {
+        // a comment, the line's end and the next line's indentation with it
+        let e = src.indexOf('\n', i);
+        if (e < 0) { i = n; break; }
+        e++;
+        while (src[e] === ' ' || src[e] === '\t') e++;
+        emit(GAP);
         i = e;
         continue;
       }
-    }
-    if (name === 'newenvironment' || name === 'renewenvironment' || name === 'provideenvironment') {
-      const e = environmentDefinition(src, j);
-      if (e) {
-        envs.set(e.name, e);
-        emit('{}' + GAP.repeat(lines(i, e.stop)));
-        i = e.stop;
+      // a control sequence
+      let j = i + 1;
+      while (j < n && isLetter(src.charCodeAt(j))) j++;
+      if (j === i + 1) { emit(src.slice(i, i + 2)); i += 2; continue; } // \%, \\, \{ …
+      const name = src.slice(i + 1, j);
+      if (name === 'verb' || name === 'lstinline' || name === 'mintinline' || name === 'Verb') {
+        const e = verbEnd(src, j, name);
+        if (e) {
+          emit(src.slice(i, e.from));
+          verb.push([len, len + (e.to - e.from)]);
+          emit(src.slice(e.from, e.end));
+          i = e.end;
+          continue;
+        }
+      }
+      if (name === 'url' || name === 'href' || name === 'path') {
+        // a URL's % and # are its own
+        let k = j;
+        while (src[k] === ' ') k++;
+        if (src[k] === '{') {
+          const e = rawGroupEnd(src, k);
+          if (e > 0) { emit(src.slice(i, e)); i = e; continue; }
+        }
+      }
+      if (name === 'begin') {
+        const env = /^\s*\{([^{}\n]*)\}/.exec(src.slice(j, j + 80));
+        const nm = env && env[1].trim();
+        if (nm && VERBATIM_ENVS.has(nm)) {
+          let k = j + env[0].length;
+          if (nm === 'lstlisting' || nm === 'Verbatim' || nm === 'minted' || nm === 'BVerbatim' || nm === 'LVerbatim') {
+            // options and (minted) the language, on the \begin's line
+            const o = /^[ \t]*\[[^\]\n]*\]/.exec(src.slice(k, k + 2000));
+            if (o) k += o[0].length;
+            if (nm === 'minted') {
+              const l = /^[ \t]*\{[^{}\n]*\}/.exec(src.slice(k, k + 200));
+              if (l) k += l[0].length;
+            }
+          }
+          const close = `\\end{${nm}}`;
+          let end = src.indexOf(close, k);
+          if (end < 0) end = n;
+          if (nm === 'comment') {
+            // not shown at all: only its lines are kept
+            emit('{}' + GAP.repeat(lines(i, end)));
+            i = Math.min(n, end + close.length);
+            continue;
+          }
+          emit(src.slice(i, k));
+          verb.push([len, len + (end - k)]);
+          emit(src.slice(k, end));
+          i = end;
+          if (end < n) { emit(close); i += close.length; }
+          continue;
+        }
+        if (nm && envs.has(nm)) {
+          const e = expandEnvBegin(src, j + env[0].length, envs.get(nm), macros);
+          emit(e.text + GAP.repeat(lines(i, e.end)));
+          i = e.end;
+          continue;
+        }
+      }
+      if (name === 'end') {
+        const env = /^\s*\{([^{}\n]*)\}/.exec(src.slice(j, j + 80));
+        const nm = env && env[1].trim();
+        if (nm && envs.has(nm)) {
+          emit(flatten(expandSafe(envs.get(nm).end, macros)) + GAP.repeat(lines(i, j + env[0].length)));
+          i = j + env[0].length;
+          continue;
+        }
+      }
+      if (/^(?:newcommand|renewcommand|providecommand|DeclareMathOperator|[gex]?def|let|DeclareRobustCommand|newcommandx)$/.test(name)) {
+        const at = name === 'DeclareRobustCommand' ? null : i;
+        const e = at === null ? robustEnd(src, i, j) : definitionEnd(src, i);
+        if (e > 0) {
+          const def = src.slice(i, e);
+          try {
+            expandMacros(at === null ? `\\newcommand${src.slice(j, e)}` : def, macros, { collect: true });
+          } catch { /* (a definition it cannot read: none) */ }
+          emit('{}' + GAP.repeat(lines(i, e)));
+          i = e;
+          continue;
+        }
+      }
+      if (name === 'newenvironment' || name === 'renewenvironment' || name === 'provideenvironment') {
+        const e = environmentDefinition(src, j);
+        if (e) {
+          envs.set(e.name, e);
+          emit('{}' + GAP.repeat(lines(i, e.stop)));
+          i = e.stop;
+          continue;
+        }
+      }
+      if (st && name === 'includeonly' && !frame.depth) {
+        // the \include's to read (the others contribute nothing); the command itself shows nothing
+        let k = j;
+        while (src[k] === ' ' || src[k] === '\t') k++;
+        const e = src[k] === '{' ? rawGroupEnd(src, k) : -1;
+        if (e > 0) {
+          st.includeOnly = new Set(src.slice(k + 1, e - 1).split(',').map((x) => x.trim()).filter(Boolean)
+            .map((x) => joinTex(st.mainDir, x)).filter(Boolean).map((x) => x.replace(/\.tex$/i, '')));
+        }
+      }
+      if (st && Object.hasOwn(INCLUDES, name) && !macros.has(name)) {
+        const e = include(src, i, j, name, frame);
+        if (e > 0) { i = e; continue; }
+      }
+      const entry = macros.get(name);
+      if (entry) {
+        const e = callEnd(src, j, entry);
+        let exp = flatten(expandSafe(src.slice(i, e.args), macros));
+        // a control word at its end stays apart from a letter after it
+        if (/\\[A-Za-z]+$/.test(exp) && isLetter(src.charCodeAt(e.end))) exp += ' ';
+        emit(exp + GAP.repeat(lines(i, e.end)));
+        i = e.end;
         continue;
       }
+      emit(src.slice(i, j));
+      i = j;
     }
-    const entry = macros.get(name);
-    if (entry) {
-      const e = callEnd(src, j, entry);
-      let exp = flatten(expandSafe(src.slice(i, e.args), macros));
-      // a control word at its end stays apart from a letter after it
-      if (/\\[A-Za-z]+$/.test(exp) && isLetter(src.charCodeAt(e.end))) exp += ' ';
-      emit(exp + GAP.repeat(lines(i, e.end)));
-      i = e.end;
-      continue;
-    }
-    emit(src.slice(i, j));
-    i = j;
   }
-  return { text: out.join(''), verb };
+
+  /**
+   * \input or its kin at src[i] (its name ends at j), in `frame`'s file: the file it names read
+   * in its place (run), or the command left for the reader with what became of it (st.status:
+   * loading, missing …). Returns where the command ends; 0 if it is none this reads (a name a
+   * macro makes, a broken argument): the reader shows it as a link then, as without the files.
+   */
+  function include(src, i, j, name, frame) {
+    const how = INCLUDES[name];
+    let k = j;
+    if (how.dir && src[k] === '*') k++;
+    const arg = () => {
+      while (src[k] === ' ' || src[k] === '\t') k++;
+      if (src[k] !== '{') return null;
+      const e = rawGroupEnd(src, k);
+      if (e < 0) return null;
+      let v = src.slice(k + 1, e - 1);
+      k = e;
+      if (v.includes('\\')) v = flatten(expandSafe(v, macros));
+      v = v.replace(//g, '').trim().replace(/^"(.*)"$/, '$1').trim();
+      return /[\\{}%\n]/.test(v) ? null : v;
+    };
+    let dirArg = '';
+    if (how.dir) {
+      dirArg = arg();
+      if (dirArg === null) return 0;
+    }
+    let f;
+    if (name === 'input' && !/^[ \t]*\{/.test(src.slice(k, k + 200))) {
+      // TeX's own \input file (its name up to a space)
+      const m = /^[ \t]*([^\s{}\\%]+) ?/.exec(src.slice(k, k + 300));
+      if (!m) return 0;
+      f = m[1].replace(/^"(.*)"$/, '$1');
+      k += m[0].length;
+    } else {
+      f = arg();
+    }
+    if (!f) return 0;
+    const label = src.slice(i, k).replace(//g, '').replace(/\s+/g, ' ').trim();
+    // where it is looked for: next to the main file (TeX's directory), or in the import's
+    let dirs = [frame.dir, st.mainDir];
+    let childDir = frame.dir;
+    if (how.dir) {
+      childDir = joinTex(how.dir === 'sub' ? frame.dir : st.mainDir, dirArg);
+      dirs = childDir === null ? [] : [childDir];
+    }
+    const cands = texCandidates(dirs, f);
+    const note = (kind, path) => {
+      st.status.set(len, { kind, path, label, end: len + name.length + 1 });
+      emit(`\\${name}`);
+      return k;
+    };
+    if (!cands.length) return note('outside', f);
+    if (name === 'include' && st.includeOnly && !cands.some((c) => st.includeOnly.has(c.replace(/\.tex$/i, '')))) return note('excluded', cands[0]);
+    let pick = null;
+    let found = 'missing';
+    for (const c of cands) {
+      const v = st.get(c);
+      if (v === undefined) {
+        st.needs.add(c);
+        found = 'loading';
+        continue;
+      }
+      if (v === null) continue;
+      if (found === 'loading') break; // (one before it, not known yet, may be the one)
+      pick = c;
+      found = typeof v === 'string' ? 'ok' : 'failed';
+      break;
+    }
+    if (found !== 'ok') return note(found, pick ?? cands.find((c) => st.get(c) === undefined) ?? cands[0]);
+    if (pick === st.mainPath || frame.stack.includes(pick)) return note('cycle', pick);
+    if (frame.depth >= MAX_INCLUDE_DEPTH) return note('deep', pick);
+    const text = cleanSource(st.get(pick));
+    if (++st.count > MAX_INCLUDES || (st.chars += text.length) > MAX_INCLUDED) return note('toomuch', pick);
+    st.used.add(pick);
+    const body = docBody(text);
+    const top = frame.top ?? frame.lineOf(i);
+    if (how.page) emit('\\par ');
+    st.segments.push({ from: len, file: pick, line0: body.line0, top });
+    run(body.text, { path: pick, dir: childDir, stack: [...frame.stack, pick], depth: frame.depth + 1, top, lineOf: lineCounter(body.text, body.line0) });
+    // (the line's end TeX reads at a file's end: a space)
+    if (!body.text.endsWith('\n')) emit(' ');
+    if (how.page) emit('\\par ');
+    st.segments.push({ from: len, file: frame.path, line0: frame.lineOf(k), top: frame.top });
+    return k;
+  }
+}
+
+// ---------------------------------------------------------------- included files
+//
+// \input{f}, \include{f} (with the page break it makes; \includeonly{a,b} in the preamble
+// leaves the others out), \subfile{f} (the subfiles package: its document's body), \import{dir}
+// {f} and \subimport{dir}{f} (the import package) and their -from kin, and TeX's own \input f:
+// the file is read in the command's place, before anything else (prepare()), so that numbers,
+// labels, references, the contents and macros run through them all as in one file. Their texts
+// are the caller's (opts.files, by their paths in the repository); what it does not have yet,
+// or that is missing, shows as a box in the command's place. Paths as TeX finds them: from the
+// main file's directory (TeX's), whatever file the command is in; within an \import, from the
+// import's directory first; \subimport's from the current one; `.tex` added to a name without
+// it; never above the repository's root.
+
+const INCLUDES = {
+  input: {}, include: { page: true }, subfile: {},
+  import: { dir: 'main' }, inputfrom: { dir: 'main' }, includefrom: { dir: 'main', page: true },
+  subimport: { dir: 'sub' }, subinputfrom: { dir: 'sub' }, subincludefrom: { dir: 'sub', page: true },
+};
+const MAX_INCLUDE_DEPTH = 16; // files within files (TeX allows some 15)
+const MAX_INCLUDES = 2000; // files read, all told (the same one twice counts twice)
+const MAX_INCLUDED = 16e6; // characters read from them, all told
+
+/** A source as the renderer reads it: LF line ends, no NUL, none of the renderer's own marks. */
+const cleanSource = (s) => String(s).replace(/\r\n?/g, '\n').replace(/\u0000/g, '�').replace(PRIVATE, '�');
+
+/** `path` (in the repository) as a link from the directory `dir`. */
+function relPath(dir, path) {
+  const a = dir ? dir.split('/') : [];
+  const b = path.split('/');
+  let k = 0;
+  while (k < a.length && k < b.length - 1 && a[k] === b[k]) k++;
+  return '../'.repeat(a.length - k) + b.slice(k).join('/');
+}
+
+/** The directory of a path in the repository ('' at its root). */
+const dirOf = (p) => (p && p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
+
+/**
+ * `rel` from the directory `dir` (both in the repository, '' its root), `.` and `..` resolved;
+ * null if it leaves the repository (above its root, or an absolute path).
+ */
+export function joinTex(dir, rel) {
+  if (dir === null || /^(?:\/|~|[A-Za-z]:)/.test(rel)) return null;
+  const parts = dir ? dir.split('/').filter((x) => x && x !== '.') : [];
+  for (const seg of rel.split('/')) {
+    if (seg === '' || seg === '.') continue;
+    if (seg === '..') {
+      if (!parts.length) return null;
+      parts.pop();
+    } else parts.push(seg);
+  }
+  return parts.join('/');
+}
+
+/** The paths a file named `name` may be, in the order TeX tries them: in each of `dirs`, `.tex` added to a name without it. */
+export function texCandidates(dirs, name) {
+  const out = [];
+  for (const d of dirs) {
+    const p = joinTex(d, name);
+    if (!p) continue;
+    const base = p.slice(p.lastIndexOf('/') + 1);
+    if (/\.tex$/i.test(base)) out.push(p);
+    else {
+      out.push(`${p}.tex`);
+      if (/\.[A-Za-z0-9]{1,8}$/.test(base)) out.push(p);
+    }
+  }
+  return [...new Set(out)];
+}
+
+function includeState({ files, path = '' }) {
+  const get = files instanceof Map ? (p) => files.get(p) : (p) => (Object.hasOwn(files, p) ? files[p] : undefined);
+  return {
+    get, mainPath: path, mainDir: dirOf(path), includeOnly: null, status: new Map(), segments: [],
+    needs: new Set(), used: new Set(), count: 0, chars: 0,
+  };
+}
+
+/** pos → the 0-based line of `text` it is on, plus `base` (asked for in increasing order, mostly). */
+function lineCounter(text, base) {
+  let at = 0;
+  let line = base;
+  return (pos) => {
+    if (pos < at) { at = 0; line = base; }
+    for (let j = text.indexOf('\n', at); j >= 0 && j < pos; j = text.indexOf('\n', j + 1)) line++;
+    at = pos;
+    return line;
+  };
+}
+
+/** Where a line of `s` is commented out before `at`. */
+function commentedAt(s, at) {
+  const prefix = s.slice(s.lastIndexOf('\n', at - 1) + 1, at);
+  return /(?:^|[^\\])(?:\\\\)*%/.test(prefix);
+}
+
+/** A file's document body, if it is a document of its own (a subfile): its text and first line; else all of it. */
+function docBody(text) {
+  const find = (re, from) => {
+    re.lastIndex = from;
+    for (let m; (m = re.exec(text));) if (!commentedAt(text, m.index)) return m;
+    return null;
+  };
+  const b = find(/\\begin\s*\{document\}/g, 0);
+  if (!b) return { text, line0: 0 };
+  const from = b.index + b[0].length;
+  const e = find(/\\end\s*\{document\}/g, from);
+  let line0 = 0;
+  for (let j = text.indexOf('\n'); j >= 0 && j < from; j = text.indexOf('\n', j + 1)) line0++;
+  return { text: text.slice(from, e ? e.index : text.length), line0 };
+}
+
+/**
+ * The files a LaTeX document reads (\input, \include …) as far as `opts.files` (path → text,
+ * null if there is no such file, false if it could not be read) lets it be followed: `needs`,
+ * the paths it may still read that are not in `files` (to fetch, then ask again: what they
+ * include is known only once they are read); `used`, those it read.
+ * @param {string} source
+ * @param {{path?: string, files: Object<string, string|null|false>|Map}} opts
+ * @returns {{needs: string[], used: string[]}}
+ */
+export function latexIncludes(source, opts) {
+  const { inc } = prepare(cleanSource(source), new Map(), new Map(), { files: opts.files ?? {}, path: opts.path ?? '' });
+  return { needs: [...inc.needs], used: [...inc.used] };
 }
 
 /** expandMacros, never throwing (a macro it cannot expand: its text). */
@@ -656,7 +891,7 @@ class Out {
     if (this.start >= 0 && h) {
       const align = this.p.style.align;
       const cls = align ? ` class="ltx-${align}"` : '';
-      const at = ` data-line="${this.p.lineAt(this.start)}"`;
+      const at = this.p.attr(this.start);
       this.blocks.push(this.p.ctx.blockSeq !== this.mark ? `<div class="ltx-p${align ? ` ltx-${align}` : ''}"${at}>${h}</div>` : `<p${cls}${at}>${h}</p>`);
     }
     this.h = '';
@@ -694,6 +929,8 @@ class Reader {
       if (c === 10 || c === 0xe012) starts.push(k + 1);
     }
     this.starts = Int32Array.from(starts);
+    // the stretches of included files' text (prepare(), include()), and the lines they start at
+    this.segs = (ctx.segments ?? []).map((g) => ({ ...g, base: this.lineAt(g.from) }));
   }
 
   /** The 0-based source line of position `pos`. */
@@ -709,7 +946,27 @@ class Reader {
     return lo;
   }
 
-  attr(pos) { return ` data-line="${this.lineAt(pos)}"`; }
+  /**
+   * The source line of position `pos`, as data-line: the main file's. Text from an included
+   * file claims the line of the command that included it (in the main file), and names its
+   * own file and line in data-file, data-file-line.
+   */
+  attr(pos) {
+    const n = this.lineAt(pos);
+    const segs = this.segs;
+    let lo = 0;
+    let hi = segs.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (segs[mid].from <= pos) lo = mid + 1;
+      else hi = mid;
+    }
+    const g = segs[lo - 1];
+    if (!g) return ` data-line="${n}"`;
+    const line = g.line0 + n - g.base;
+    if (g.file === null) return ` data-line="${line}"`;
+    return ` data-line="${g.top}" data-file="${escapeHtml(g.file)}" data-file-line="${line}"`;
+  }
 
   /** The text of [a, b), its eaten lines' marks out. */
   raw(a, b) { return this.s.slice(a, b).replace(/\uE012/g, ''); }
@@ -1235,6 +1492,13 @@ class Reader {
       }
       case 'input': case 'include': case 'subfile': case 'InputIfFileExists': case 'lstinputlisting': case 'inputminted': case 'verbatiminput':
       case 'import': case 'subimport': case 'includefrom': case 'subincludefrom': case 'inputfrom': case 'subinputfrom': {
+        const read = ctx.inc?.status.get(at);
+        if (read) {
+          // (a file prepare() did not read in its place: why)
+          this.i = read.end;
+          out.block(this.inputNote(read, at));
+          return;
+        }
         if (name === 'lstinputlisting') this.opt();
         if (name === 'inputminted') { this.opt(); this.arg(); }
         let dir = '';
@@ -2202,6 +2466,26 @@ class Reader {
     return `<div class="ltx-input"${this.attr(at)} title="${escapeHtml(`${path}: not read here; open it to see it`)}">${link}</div>`;
   }
 
+  /** An included file not read in its place (prepare(): st.status), and why. */
+  inputNote({ kind, path, label }, at) {
+    // (a name with a colon in its first part would read as a scheme: it is a path)
+    const rel = relPath(this.ctx.inc.mainDir, path);
+    const href = /^[^/]*:/.test(rel) ? `./${rel}` : rel;
+    const link = (text) => (safeUrl(href) ? `<a href="${escapeHtml(href)}">${escapeHtml(text)}</a>` : escapeHtml(text));
+    const box = (cls, html, title) => `<div class="ltx-input ${cls}"${this.attr(at)} title="${escapeHtml(title)}">${html}</div>`;
+    const why = (t) => ` <span class="ltx-inputwhy">${escapeHtml(t)}</span>`;
+    switch (kind) {
+      case 'loading': return box('ltx-loading', `loading ${escapeHtml(path)}…`, `${path}: being read from the repository`);
+      case 'excluded': return box('ltx-excluded', link(label) + why('left out by \\includeonly'), `${path}: not in \\includeonly's list, so it contributes nothing`);
+      case 'failed': return box('ltx-missing', link(label) + why('could not be read'), `${path}: could not be read from the repository`);
+      case 'outside': return box('ltx-missing', escapeHtml(label) + why('outside the repository'), `${path}: not a path in the repository`);
+      case 'missing': return box('ltx-missing', escapeHtml(label) + why('not found'), `${path}: no such file in the repository`);
+      case 'cycle': return box('ltx-inputerror', link(label) + why(`${path} includes itself`), `${path} is being read already: reading it again would never end`);
+      case 'deep': return box('ltx-inputerror', link(label) + why(`nested more than ${MAX_INCLUDE_DEPTH} files deep`), `${path}: not read, too deep`);
+      default: return box('ltx-inputerror', link(label) + why('too much included'), `${path}: not read, the document includes too much`);
+    }
+  }
+
   // ---- the bibliography
 
   bibliography(b, out, at) {
@@ -2308,16 +2592,25 @@ function itemRef(refs, level) {
 
 /**
  * A LaTeX document as HTML (see the head of this file). `opts.today`: the date \today is
- * (default: now).
+ * (default: now). `opts.files`: the texts of the files it may include (path in the repository
+ * → text; null: no such file; false: it could not be read), read in place of \input and its
+ * kin (see "included files"), what is not there yet shown as loading; `opts.path`: the
+ * document's own path, which their paths start from. Without `files`, an \input is a link.
+ * `opts.report`, if given, is told which files it read (`used`) and which it still needs
+ * (`needs`), as latexIncludes() tells.
  * @param {string} source
- * @param {{today?: Date}} [opts]
+ * @param {{today?: Date, files?: Object<string, string|null|false>|Map, path?: string, report?: object}} [opts]
  * @returns {string}
  */
 export function renderLatex(source, opts = {}) {
-  const src = String(source).replace(/\r\n?/g, '\n').replace(/\u0000/g, '�').replace(PRIVATE, '�');
+  const src = cleanSource(source);
   const macros = new Map();
   const envs = new Map();
-  const { text, verb } = prepare(src, macros, envs);
+  const { text, verb, inc } = prepare(src, macros, envs, opts.files ? { files: opts.files, path: opts.path ?? '' } : null);
+  if (opts.report && inc) {
+    opts.report.needs = [...inc.needs];
+    opts.report.used = [...inc.used];
+  }
   const { brace, envs: envPairs } = pairs(text, verb);
 
   const docBegin = /\\begin\s*\{document\}/.exec(text);
@@ -2331,6 +2624,7 @@ export function renderLatex(source, opts = {}) {
     theorems: new Map(), thmStyle: 'plain', enumDepth: 0, itemDepth: 0, enumRefs: [], bib: new Map(), bibCount: 0, bibFiles: false,
     meta: {}, words: { ...WORDS.english }, lang: 'en', langFixed: false, chapters: false, secnumdepth: 3, tocdepth: 3,
     graphicspath: [], inAppendix: false, inLink: false, float: null, blockSeq: 0, today: opts.today ?? new Date(),
+    inc, segments: inc?.segments,
   };
   const r = new Reader(text, brace, envPairs, ctx);
 
