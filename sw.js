@@ -78,6 +78,7 @@ const SHELL = [
   'src/ui/fmtbar.js',
   'src/ui/gutter.js',
   'src/ui/highlighting.js',
+  'src/ui/html.js',
   'src/ui/idb.js',
   'src/ui/install.js',
   'src/ui/keepdrafts.js',

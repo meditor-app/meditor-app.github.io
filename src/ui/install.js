@@ -2,6 +2,7 @@
 
 import { $, toast } from './context.js';
 import { SKIP } from './deploy.js';
+import { scriptUrl } from './html.js';
 
 // ---------------------------------------------------------------- installing as an app
 //
@@ -52,7 +53,7 @@ function initWorker() {
   if (!sw) return;
   const register = () => {
     const go = () => {
-      sw.register('sw.js').then(watch, () => { /* offline start just will not work */ });
+      sw.register(scriptUrl('sw.js')).then(watch, () => { /* offline start just will not work */ });
     };
     if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 5000 });
     else setTimeout(go, 1000);

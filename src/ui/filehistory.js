@@ -15,6 +15,7 @@ import { keepVersion } from './drafthistory.js';
 import { setText } from './editor.js';
 import { report } from './errors.js';
 import { saveDraftNow } from './keepdrafts.js';
+import { setHtml } from './html.js';
 
 /**
  * The history the dialog shows, while it is open: of `loc` (whose draft is `key`), `segments`
@@ -293,14 +294,14 @@ async function showSelected() {
       pre.replaceChildren();
     } else {
       say(text === cur ? 'The same as the text now.' : 'What restoring this version changes in the text now.');
-      pre.innerHTML = text === cur ? '  (the same as the text now)\n' : diffHtml(cur, text, [], '');
+      setHtml(pre, text === cur ? '  (the same as the text now)\n' : diffHtml(cur, text, [], ''));
     }
   } else {
     const was = before ?? '';
     say(v.deleted ? `${r.path} was deleted in this commit.` : before === null ? 'What the commit changed (the version before it could not be shown).'
       : r.renamedFrom && was === text ? `Renamed from ${r.renamedFrom}, its text unchanged.`
         : 'What this commit changed in the file.');
-    pre.innerHTML = was === (text ?? '') ? '  (no change to the text)\n' : diffHtml(was, text ?? '', [], '');
+    setHtml(pre, was === (text ?? '') ? '  (no change to the text)\n' : diffHtml(was, text ?? '', [], ''));
   }
   restore.disabled = text === null || text === cur || !!drafts.conflict;
   restore.title = drafts.conflict ? 'restore or discard the older draft above the editor first'

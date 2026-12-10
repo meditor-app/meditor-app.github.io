@@ -17,6 +17,7 @@ import { caretBox } from './scrollsync.js';
 import { closeSuggest } from './suggest.js';
 import { draftPaths } from './tree.js';
 import { closeDrawer } from './view.js';
+import { setHtml } from './html.js';
 
 // ---------------------------------------------------------------- the quick switcher
 //
@@ -134,22 +135,22 @@ function renderQuick() {
       const { cmd, action } = it;
       const on = action?.checked?.();
       li.className = `command${action ? '' : ' info'}`;
-      li.innerHTML = `<span class="nm">${highlightHtml(cmd.label, it.positions)}</span>`
+      setHtml(li, `<span class="nm">${highlightHtml(cmd.label, it.positions)}</span>`
         + (on ? '<span class="tag">on</span>' : on === false && cmd.setting ? '<span class="tag">off</span>' : '')
         + `<span class="detail">${escapeHtml(cmd.hint ?? '')}</span>`
-        + (it.keys.length ? `<span class="keys">${it.keys.map((k) => `<kbd>${escapeHtml(k)}</kbd>`).join(' ')}</span>` : '');
+        + (it.keys.length ? `<span class="keys">${it.keys.map((k) => `<kbd>${escapeHtml(k)}</kbd>`).join(' ')}</span>` : ''));
       if (cmd.hint) li.title = cmd.hint;
     } else if (it.kind === 'heading') {
       li.className = `heading lv${Math.min(6, Math.max(1, it.level))}`;
-      li.innerHTML = `<span class="nm">${highlightHtml(it.text, it.positions)}</span><span class="detail">line ${it.line + 1}</span>`;
+      setHtml(li, `<span class="nm">${highlightHtml(it.text, it.positions)}</span><span class="detail">line ${it.line + 1}</span>`);
     } else {
       const dir = dirname(it.path);
       const off = dir ? dir.length + 1 : 0;
       li.className = 'file' + (isMarkdown(it.path) ? '' : ' txt') + (it.path === state.loc?.path && state.repo ? ' current' : '');
       const where = it.where ? `${escapeHtml(it.where)}${dir ? ' : ' : ''}` : '';
-      li.innerHTML = `<span class="nm">${highlightHtml(basename(it.path), it.positions, off)}</span>`
+      setHtml(li, `<span class="nm">${highlightHtml(basename(it.path), it.positions, off)}</span>`
         + `<span class="detail">${where}${highlightHtml(dir, it.positions)}</span>`
-        + (it.recent && !it.where ? '<span class="tag">recent</span>' : '');
+        + (it.recent && !it.where ? '<span class="tag">recent</span>' : ''));
       li.title = it.where ? `${it.where} : ${it.path}` : it.path;
     }
     return li;

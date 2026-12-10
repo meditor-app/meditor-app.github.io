@@ -14,6 +14,7 @@ import { renderTimer, noteWords, updateStats } from './editor.js';
 import { notTextKey, notTextReason } from './navigation.js';
 import { sync } from './scrollsync.js';
 import { noteSteps, restoreSteps } from './steps.js';
+import { scriptUrl, setHtml } from './html.js';
 
 // ---------------------------------------------------------------- the preview
 
@@ -63,7 +64,7 @@ let queue = null; // its jobs (renderqueue.js)
 function startWorker() {
   if (worker !== null) return worker;
   try {
-    worker = new Worker(new URL('../render-worker.js', import.meta.url), { type: 'module' });
+    worker = new Worker(scriptUrl(new URL('../render-worker.js', import.meta.url)), { type: 'module' });
   } catch {
     worker = false;
     return worker;
@@ -168,7 +169,7 @@ export async function renderPreview(now = false) {
       const ctx = state.loc ? `${state.loc.owner}/${state.loc.name}` : undefined;
       const html = await state.gh.renderMarkdown(text, ctx);
       if (seq !== renderSeq) return;
-      out.innerHTML = sanitizeGithubHtml(html);
+      setHtml(out, sanitizeGithubHtml(html));
       fixRelative(out);
       noteSteps(out, [], null);
       out.dataset.rendered = text;
@@ -360,7 +361,7 @@ let inert = null;
 function parse(html) {
   inert ??= document.implementation.createHTMLDocument('');
   const box = inert.createElement('div');
-  box.innerHTML = html;
+  setHtml(box, html);
   return box;
 }
 

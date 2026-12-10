@@ -738,6 +738,20 @@ async function main() {
     // the styles: app.css, and print.css for print only; a deck's not yet
     const sheets = await evaluate(`[...document.styleSheets].map((s) => new URL(s.href).pathname + (s.media.mediaText ? ' ' + s.media.mediaText : '')).join()`);
     assert(sheets === '/src/app.css,/src/print.css print', `the style sheets at start: ${sheets}`);
+    // Trusted Types are enforced (index.html's CSP): a plain string is refused by an HTML sink
+    // and by a worker's script URL, and the violation is reported, so that a sink missed by
+    // src/ui/html.js fails a check here; no other policy can be made
+    const tt = await evaluate(`(() => {
+      const r = [];
+      try { document.createElement('div').innerHTML = '<b>x</b>'; r.push('innerHTML allowed'); } catch (e) { r.push(e.name); }
+      try { new Worker('src/render-worker.js', { type: 'module' }).terminate(); r.push('Worker allowed'); } catch (e) { r.push(e.name); }
+      try { trustedTypes.createPolicy('other', {}); r.push('policy allowed'); } catch (e) { r.push(e.name); }
+      return r.join();
+    })()`);
+    assert(tt === 'TypeError,TypeError,TypeError', `Trusted Types not enforced: ${tt}`);
+    await sleep(100);
+    const reported = expectProblems(/TrustedHTML|TrustedScriptURL|trusted-types|Trusted Type/);
+    assert(reported >= 2, `the Trusted Types violations were not reported (${reported})`);
     log(`    ${scripts.length} modules, ${loaded.length} files of the site loaded`);
   });
 
@@ -3161,9 +3175,12 @@ async function main() {
     site.missing.splice(0); // (said here, with the file's name)
     assert(!bad.length, `SHELL files the built site lacks:\n${bad.join('\n')}`);
     await navigate(`${origin}/`);
-    // the page registers it only over https (Pages); localhost is as secure a context
+    // the page registers it only over https (Pages); localhost is as secure a context. Its
+    // script URL through the page's Trusted Types policy, as install.js does (a plain string
+    // is refused)
     const state = await evaluate(`(async () => {
-      const reg = await navigator.serviceWorker.register('sw.js');
+      const { scriptUrl } = await import('./src/ui/html.js');
+      const reg = await navigator.serviceWorker.register(scriptUrl('sw.js'));
       const w = reg.installing || reg.waiting || reg.active;
       if (w.state === 'activated') return w.state;
       return await new Promise((ok) => {

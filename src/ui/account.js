@@ -12,6 +12,7 @@ import { saveDraftNow, showKeepState } from './keepdrafts.js';
 import { forgetPrivate } from './repocache.js';
 import { repoList, forgetRepos } from './repos.js';
 import { renderTree } from './tree.js';
+import { setHtml } from './html.js';
 
 // ---------------------------------------------------------------- account
 
@@ -133,7 +134,7 @@ export async function accountChanged() {
 export function showAccount() {
   const b = $('account');
   if (state.user) {
-    b.innerHTML = `<img src="${escapeHtml(state.user.avatar_url)}&amp;s=40" alt=""> <span class="login">${escapeHtml(state.user.login)}</span>`;
+    setHtml(b, `<img src="${escapeHtml(state.user.avatar_url)}&amp;s=40" alt=""> <span class="login">${escapeHtml(state.user.login)}</span>`);
     b.title = 'signed in to GitHub; click to sign out';
   } else {
     b.textContent = 'sign in';
@@ -154,7 +155,7 @@ export function openSignin() {
     const how = auth.kind === 'app'
       ? `with GitHub · <a href="${escapeHtml(installUrl())}" target="_blank" rel="noopener">choose repositories ↗</a>`
       : 'with a personal access token';
-    who.innerHTML = `<img src="${escapeHtml(state.user.avatar_url)}&amp;s=56" alt=""><span>Signed in as <b>${escapeHtml(state.user.login)}</b> ${how}</span>`;
+    setHtml(who, `<img src="${escapeHtml(state.user.avatar_url)}&amp;s=56" alt=""><span>Signed in as <b>${escapeHtml(state.user.login)}</b> ${how}</span>`);
   }
   $('appBox').hidden = !auth.enabled || !!state.user;
   $('installLink').href = installUrl();

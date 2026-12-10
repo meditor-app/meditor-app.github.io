@@ -60,15 +60,46 @@ test('the Content Security Policy allows what the page needs and nothing inline'
   assert.deepEqual(dir['style-src'], ["'self'"]);
   // the render worker (src/render-worker.js), started from the page's own origin
   assert.deepEqual(dir['worker-src'], ["'self'"]);
-  assert.match(read('src/ui/preview.js'), /new Worker\(new URL\('\.\.\/render-worker\.js', import\.meta\.url\), \{ type: 'module' \}\)/);
+  assert.match(read('src/ui/preview.js'), /new Worker\(scriptUrl\(new URL\('\.\.\/render-worker\.js', import\.meta\.url\)\), \{ type: 'module' \}\)/);
   assert.deepEqual(dir['object-src'], ["'none'"]);
+  assert.deepEqual(dir['manifest-src'], ["'self'"]);
+  // images from this site, any https: address, and the page's own (pasted ones, data: URLs);
+  // not http:
+  assert.deepEqual(dir['img-src'], ["'self'", 'https:', 'data:', 'blob:']);
+  // exactly this site, GitHub's API and the relay: nothing fetches raw.githubusercontent.com
+  // (its URLs are only <img>s, which img-src covers)
   const { GITHUB_APP } = await import('../src/config.js');
-  for (const origin of ['https://api.github.com', new URL(GITHUB_APP.relay).origin]) {
-    assert.ok(dir['connect-src'].includes(origin), `connect-src lacks ${origin}`);
-  }
+  assert.deepEqual(dir['connect-src'], ["'self'", 'https://api.github.com', new URL(GITHUB_APP.relay).origin]);
+  // Trusted Types: one policy, src/ui/html.js's
+  assert.deepEqual(dir['require-trusted-types-for'], ["'script'"]);
+  assert.deepEqual(dir['trusted-types'], ['meditor']);
+  assert.match(read('src/ui/html.js'), /trustedTypes\?\.createPolicy\('meditor',/);
   // nothing inline for the policy to block
   assert.doesNotMatch(html, /<script(?![^>]*\bsrc=)[^>]*>/, 'inline <script>');
   assert.doesNotMatch(html, /\son[a-z]+=|\sstyle=|<style/i, 'inline handler or style');
+});
+
+test('HTML and script URLs reach the DOM only through src/ui/html.js (Trusted Types)', () => {
+  const sinks = [
+    [/\.(?:inner|outer)HTML\s*(?:\+?=)(?!=)/, 'assigns innerHTML or outerHTML'],
+    [/\binsertAdjacentHTML\s*\(/, 'calls insertAdjacentHTML'],
+    [/\bcreateContextualFragment\s*\(/, 'calls createContextualFragment'],
+    [/\bparseFromString\s*\(/, 'calls DOMParser.parseFromString'],
+    [/\b(?:setHTMLUnsafe|parseHTMLUnsafe)\s*\(/, 'calls setHTMLUnsafe or parseHTMLUnsafe'],
+    [/\bsrcdoc\b/, 'uses srcdoc'],
+    [/\bdocument\.write(?:ln)?\s*\(/, 'calls document.write'],
+    [/\bcreatePolicy\s*\(/, 'makes a Trusted Types policy'],
+  ];
+  for (const f of readdirSync(new URL('src/', root), { recursive: true })) {
+    if (!f.endsWith('.js') || f === 'ui/html.js') continue;
+    // (comments aside: a line that is one)
+    const code = read(`src/${f}`).split('\n').filter((l) => !/^\s*(?:\/\/|\*|\/\*)/.test(l)).join('\n');
+    for (const [re, what] of sinks) assert.doesNotMatch(code, re, `src/${f} ${what}: use setHtml/insertHtml from src/ui/html.js`);
+  }
+  // a worker's and the service worker's script: through the policy's createScriptURL
+  const ui = readUi();
+  for (const m of ui.matchAll(/new (?:Shared)?Worker\(([^\n]*)/g)) assert.match(m[1], /^scriptUrl\(/, `new Worker(${m[1]}`);
+  for (const m of ui.matchAll(/\.register\(([^\n]*)/g)) assert.match(m[1], /^scriptUrl\(/, `register(${m[1]}`);
 });
 
 test('the styles: the page\'s in app.css, a deck\'s in deck.css (linked when one is rendered), printing\'s in print.css', () => {

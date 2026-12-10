@@ -15,6 +15,7 @@ import { saveDraftNow } from './keepdrafts.js';
 import { go, openScratch, showFile, when, hideBanner } from './navigation.js';
 import { imageId, imagesOf, loadPending } from './paste.js';
 import { renderTree } from './tree.js';
+import { setHtml } from './html.js';
 
 // ---------------------------------------------------------------- draft history and the bin
 //
@@ -219,7 +220,7 @@ async function renderHistory() {
     const pre = el('pre', 'diff');
     pre.hidden = true;
     const show = toggleButton('changes', pre, () => {
-      pre.innerHTML = v.text === cur ? '  (the same as the text now)\n' : diffHtml(cur, v.text, [], '');
+      setHtml(pre, v.text === cur ? '  (the same as the text now)\n' : diffHtml(cur, v.text, [], ''));
     });
     show.title = 'what restoring this version changes in the text now';
     const back = tinyButton('restore this version', () => restoreVersion(v));
@@ -245,7 +246,7 @@ async function renderHistory() {
     const show = toggleButton('show', pre, () => {
       // against what this browser has of the document now (else it is all new)
       const there = e.key === key ? cur : asStored(store.get(e.key))?.text ?? '';
-      pre.innerHTML = e.text === there ? '  (the same as the text now)\n' : diffHtml(there, e.text, [], '');
+      setHtml(pre, e.text === there ? '  (the same as the text now)\n' : diffHtml(there, e.text, [], ''));
     });
     show.title = e.key === key ? 'what restoring it changes in the text now' : 'its text, against the draft this browser has of the file now, if any';
     const back = tinyButton('restore', async () => {

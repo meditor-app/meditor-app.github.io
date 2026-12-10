@@ -25,6 +25,7 @@ import { rememberRecent } from './recent.js';
 import { rememberText, forgetTree } from './repocache.js';
 import { committedElsewhere, renderTabs } from './tabs.js';
 import { renderTree, renderBranches } from './tree.js';
+import { setHtml } from './html.js';
 
 // ---------------------------------------------------------------- committing
 
@@ -145,7 +146,7 @@ function updateCommitHead() {
   $('commitImages').hidden = !imgs.length;
   $('commitImages').replaceChildren(...imgs.map((i) => {
     const li = document.createElement('li');
-    li.innerHTML = `<span class="mono">＋ ${escapeHtml(i.path)}</span> <span class="help">${formatSize(i.blob.size)}</span>`;
+    setHtml(li, `<span class="mono">＋ ${escapeHtml(i.path)}</span> <span class="help">${formatSize(i.blob.size)}</span>`);
     return li;
   }));
   if (!commitSet.msgEdited) $('commitMsg').value = commitMessage(on.length ? on : commitSet.rows.slice(0, 1));
@@ -230,7 +231,7 @@ async function toggleRowDiff(row, pre, btn) {
   pre.hidden = false;
   btn.setAttribute('aria-expanded', 'true');
   if (row.open) {
-    pre.innerHTML = diffHtml(state.doc.base, src().value, row.images, row.path);
+    setHtml(pre, diffHtml(state.doc.base, src().value, row.images, row.path));
     return;
   }
   pre.textContent = 'reading the file on GitHub…';
@@ -240,7 +241,7 @@ async function toggleRowDiff(row, pre, btn) {
     const f = await row.file;
     const p = baseProblem(row, f);
     if (p) pre.textContent = p.message;
-    else pre.innerHTML = diffHtml(f ? f.text : '', row.text, row.images, row.path);
+    else setHtml(pre, diffHtml(f ? f.text : '', row.text, row.images, row.path));
   } catch (e) {
     row.file = null;
     pre.textContent = report(e, 'reading the file for the diff').message;
@@ -261,7 +262,7 @@ export function diffHtml(base, text, imgs, path) {
 export function showDiff() {
   const pre = $('diff');
   if (!pre.hidden) { pre.hidden = true; return; }
-  pre.innerHTML = diffHtml(state.doc.base, src().value, imagesToCommit(), state.loc.path);
+  setHtml(pre, diffHtml(state.doc.base, src().value, imagesToCommit(), state.loc.path));
   pre.hidden = false;
 }
 

@@ -10,6 +10,7 @@
 import { GitHub } from '../github.js';
 import { Drafts, ParsedDrafts } from '../drafts.js';
 import { report } from './errors.js';
+import { setHtml } from './html.js';
 
 export const $ = (id) => document.getElementById(id);
 export const IS_MAC = /mac|iphone|ipad/i.test(navigator.userAgentData?.platform || navigator.platform || '');
@@ -114,7 +115,7 @@ let toastTimer;
 export function toast(html, ms = 4000, { action = null, error = false } = {}) {
   const t = $('toast');
   t.setAttribute('role', error ? 'alert' : 'status');
-  t.innerHTML = html;
+  setHtml(t, html);
   if (action) {
     const b = document.createElement('button');
     b.type = 'button';

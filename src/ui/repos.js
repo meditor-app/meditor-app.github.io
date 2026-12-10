@@ -6,6 +6,7 @@ import { auth, installUrl } from './account.js';
 import { $, K, store, state } from './context.js';
 import { go } from './navigation.js';
 import { renderRecent } from './recent.js';
+import { setHtml } from './html.js';
 
 // ---------------------------------------------------------------- repositories
 
@@ -100,7 +101,7 @@ export function renderRepoList() {
     const b = document.createElement('button');
     b.type = 'button';
     b.dataset.repo = r.full;
-    b.innerHTML = `<span class="full">${escapeHtml(r.full)}</span>${r.private ? '<span class="badge">private</span>' : ''}${r.canPush ? '' : '<span class="badge">read-only</span>'}<span class="desc">${escapeHtml(r.description)}</span>`;
+    setHtml(b, `<span class="full">${escapeHtml(r.full)}</span>${r.private ? '<span class="badge">private</span>' : ''}${r.canPush ? '' : '<span class="badge">read-only</span>'}<span class="desc">${escapeHtml(r.description)}</span>`);
     li.append(b);
     return li;
   }));
