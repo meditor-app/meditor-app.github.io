@@ -92,3 +92,62 @@ test('tells GitHub saying no (400) from GitHub being unavailable (502)', async (
     assert.equal(typeof (await res.json()).error, 'string');
   }
 });
+
+test('takes only what meditor sends: JSON, token-like strings, a redirect on the page itself (#35)', async () => {
+  const raw = (path, body, type) => new Request(`https://relay.example${path}`, {
+    method: 'POST', headers: { Origin: ORIGIN, ...(type ? { 'Content-Type': type } : {}) }, body: JSON.stringify(body),
+  });
+  // not sent as JSON (a form, or no type): refused before parsing
+  for (const type of ['text/plain', 'application/x-www-form-urlencoded', '', 'application/jsonx']) {
+    assert.equal((await handle(raw('/token', { code: 'c' }, type), ENV)).status, 400, type);
+  }
+  assert.equal((await handle(raw('/token', { code: 'c' }, 'application/json; charset=utf-8'), ENV)).status, 200);
+  // codes and tokens: GitHub's characters only
+  const bad = ['a b', 'x'.repeat(513), 'c&client_id=evil', '<script>', ''];
+  for (const v of bad) {
+    assert.equal((await handle(req('/token', { code: v }), ENV)).status, 400, v);
+    assert.equal((await handle(req('/refresh', { refresh_token: v }), ENV)).status, 400, v);
+    assert.equal((await handle(req('/revoke', { access_token: v }), ENV)).status, 400, v);
+    assert.equal((await handle(req('/token', { code: 'c', code_verifier: v }), ENV)).status, 400, v);
+  }
+  assert.equal((await handle(req('/token', { code: 'c', code_verifier: 5 }), ENV)).status, 400);
+  // redirect_uri: on the origin of the page that asks, or absent
+  for (const r of ['https://evil.example/', 'http://meditor-app.github.io/', 'javascript:alert(1)', 'not a url', 7]) {
+    assert.equal((await handle(req('/token', { code: 'c', redirect_uri: r }), ENV)).status, 400, String(r));
+  }
+  assert.equal(sent.length, 1);
+  assert.equal((await handle(req('/token', { code: 'c', redirect_uri: 'https://meditor-app.github.io/?x#y' }), ENV)).status, 200);
+  assert.equal((await handle(req('/token', { code: 'ab12_-.~', code_verifier: 'v'.repeat(128) }), ENV)).status, 200);
+});
+
+test('answers 429 when the rate limit for the address is used up, and asks GitHub nothing', async () => {
+  const keys = [];
+  let left = 2;
+  const env = { ...ENV, LIMITER: { limit: async ({ key }) => { keys.push(key); return { success: left-- > 0 }; } } };
+  const fromIp = (ip) => new Request('https://relay.example/refresh', {
+    method: 'POST', headers: { Origin: ORIGIN, 'Content-Type': 'application/json', 'CF-Connecting-IP': ip }, body: JSON.stringify({ refresh_token: 'r' }),
+  });
+  assert.equal((await handle(fromIp('192.0.2.1'), env)).status, 200);
+  assert.equal((await handle(fromIp('192.0.2.1'), env)).status, 200);
+  const res = await handle(fromIp('192.0.2.1'), env);
+  assert.equal(res.status, 429);
+  assert.equal(res.headers.get('access-control-allow-origin'), ORIGIN);
+  assert.equal((await res.json()).error, 'rate_limited');
+  assert.deepEqual(keys, ['192.0.2.1', '192.0.2.1', '192.0.2.1']);
+  assert.equal(sent.length, 2);
+  // preflights and other pages are not counted
+  await handle(req('/token', null, ORIGIN, 'OPTIONS'), env);
+  await handle(req('/token', { code: 'c' }, 'https://evil.example'), env);
+  assert.equal(keys.length, 3);
+});
+
+test('wrangler.toml: production allows only the site; localhost is the dev worker\'s', async () => {
+  const { readFileSync } = await import('node:fs');
+  const toml = readFileSync(new URL('../worker/wrangler.toml', import.meta.url), 'utf8');
+  const [prod, dev] = toml.replace(/^#.*\n/gm, '').split(/^\[env\.dev\]$/m);
+  assert.match(prod, /^ALLOWED_ORIGINS = "https:\/\/meditor-app\.github\.io"$/m);
+  assert.doesNotMatch(prod, /localhost/);
+  assert.match(prod, /^\[\[ratelimits\]\]\nname = "LIMITER"/m);
+  assert.match(dev, /^name = "meditor-auth-dev"$/m);
+  assert.match(dev, /^ALLOWED_ORIGINS = "http:\/\/localhost:8000"$/m);
+});
