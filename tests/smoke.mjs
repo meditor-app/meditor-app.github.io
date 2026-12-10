@@ -430,9 +430,24 @@ async function waitFor(what, expression, ms = WAIT) {
     // the page threw: what it waits for is not coming
     const thrown = problems.find((p) => p.startsWith('exception: '));
     if (thrown) throw new Error(`while waiting for ${what}, the page threw`);
-    if (Date.now() > until) throw new Error(`timed out waiting for ${what}${last instanceof Error ? ` (${last.message})` : ''}`);
+    if (Date.now() > until) throw new Error(`timed out waiting for ${what}${last instanceof Error ? ` (${last.message})` : ''}; ${await pageState()}`);
     await sleep(50);
   }
+}
+
+/** What a check that timed out may want to know of the page: focus, messages, dialogs, storage. */
+async function pageState() {
+  const said = (id) => `(() => { const e = document.getElementById(${JSON.stringify(id)}); return e && !e.hidden ? e.textContent.trim().slice(0, 160) : ''; })()`;
+  const state = await Promise.race([
+    evaluate(`JSON.stringify({
+      focus: document.activeElement ? document.activeElement.tagName + (document.activeElement.id ? '#' + document.activeElement.id : '') + (document.activeElement.className ? '.' + String(document.activeElement.className).split(' ').join('.') : '') : null,
+      status: ${said('status')}, banner: ${said('banner')}, toast: ${said('toast')},
+      dialogs: [...document.querySelectorAll('dialog[open]')].map((d) => d.id),
+      storage: (() => { try { let n = 0; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); n += k.length + (localStorage.getItem(k) || '').length; } return localStorage.length + ' keys, ' + Math.round(n / 1024) + ' K chars'; } catch (e) { return String(e); } })(),
+    })`),
+    sleep(2000).then(() => 'no answer'),
+  ]).catch((e) => e.message);
+  return `the page: ${state}`;
 }
 
 /** Waits until no request of the page has been in flight for `quiet` ms. */
@@ -593,7 +608,12 @@ async function main() {
 
   cdp.on('Page.javascriptDialogOpening', (e) => {
     if (e.type === 'beforeunload' && leaving.accept) cdp.send('Page.handleJavaScriptDialog', { accept: true }).catch(() => {});
-    else problems.push(`a dialog the page opened: ${e.type} ${e.message}`);
+    else {
+      problems.push(`a dialog the page opened: ${e.type} ${e.message}`);
+      // (a failure all the same; but left open, it holds up every navigation after it, and
+      // one check's failure becomes every later one's)
+      if (e.type === 'beforeunload') cdp.send('Page.handleJavaScriptDialog', { accept: true }).catch(() => {});
+    }
   });
   for (const d of ['Runtime', 'Log', 'Network', 'Page']) await cdp.send(`${d}.enable`);
   await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }] });
