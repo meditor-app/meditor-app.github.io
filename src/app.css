@@ -181,6 +181,7 @@ a { color: var(--link); }
   gap: 8px 14px;
 }
 .toolbar .group { display: flex; align-items: center; gap: 4px; }
+.toolbar .group:not(:has(> :not([hidden]))) { display: none; } /* (its buttons all hidden: no gap left) */
 .fmtbar { display: contents; } /* a strip of its own on narrow screens */
 .fmt button { padding: 4px 8px; }
 .fmt code { font: 11px var(--mono); }

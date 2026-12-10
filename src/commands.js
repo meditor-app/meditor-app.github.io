@@ -113,6 +113,7 @@ export const COMMANDS = [
   { id: 'view.edit', group: 'view', label: 'show the source only' },
   { id: 'view.split', group: 'view', label: 'show both, side by side' },
   { id: 'view.preview', group: 'view', label: 'show the rendered page only' },
+  { id: 'view.equal', group: 'view', label: 'make the source and the rendered page equally wide' },
   { id: 'files', group: 'view', label: 'show / hide the file list' },
   { id: 'theme', group: 'view', label: 'switch light / dark theme' },
   { id: 'render.local', group: 'view', label: 'render with meditor (live)' },

@@ -751,6 +751,15 @@ async function main() {
         return innerWidth === 1280 && tops.size ? [...tops] : null;
       })()`);
       assert(rows.length === 1, `the toolbar's buttons are on ${rows.length} rows (tops ${rows.join(', ')})`);
+      // and still with "equal widths" shown (the panels made uneven)
+      const also = await evaluate(`(() => {
+        const b = document.getElementById('equalWidths');
+        b.hidden = false;
+        const tops = new Set([...document.querySelectorAll('.toolbar button')].filter((x) => x.offsetWidth).map((x) => Math.round(x.getBoundingClientRect().top)));
+        b.hidden = true;
+        return [...tops];
+      })()`);
+      assert(also.length === 1, `with "equal widths" shown, the toolbar's buttons are on ${also.length} rows (tops ${also.join(', ')})`);
       // (its icons say what they are)
       const unnamed = await evaluate(`[...document.querySelectorAll('.toolbar button')].filter((b) => !(b.getAttribute('aria-label') || b.textContent.trim())).map((b) => b.outerHTML.slice(0, 60))`);
       assert(!unnamed.length, `toolbar buttons without a name: ${unnamed.join(' ')}`);
@@ -1072,6 +1081,38 @@ async function main() {
     await evaluate(`document.getElementById('lineNumbers').click()`);
     await aligned('on again');
   }, ['scratchpad']);
+
+  await check('equal widths: a button, shown once the source and the rendered page differ, makes them equally wide again', async () => {
+    const widths = () => evaluate(`(() => {
+      const w = (s) => document.querySelector(s).getBoundingClientRect().width;
+      return { ed: w('.editorpane'), pv: w('.previewpane'), shown: !document.getElementById('equalWidths').hidden,
+        group: getComputedStyle(document.getElementById('equalWidths').parentElement).display,
+        kept: JSON.parse(localStorage.getItem('meditor:panels') || '{}').editor ?? null };
+    })()`);
+    try {
+      await evaluate(`localStorage.setItem('meditor:panels', JSON.stringify({ editor: 0.7 }))`);
+      await navigate(`${origin}/?equal`);
+      await settle();
+      let w = await widths();
+      assert(w.shown && w.ed > w.pv * 1.8, `uneven, the button shown: ${JSON.stringify(w)}`);
+      await evaluate(`document.getElementById('equalWidths').click()`);
+      await waitFor('equal widths', `(() => { const a = document.querySelector('.editorpane').getBoundingClientRect().width, b = document.querySelector('.previewpane').getBoundingClientRect().width; return Math.abs(a - b) <= 2; })()`);
+      w = await widths();
+      assert(!w.shown && w.group === 'none' && w.kept === null, `even, the button and its gap gone, nothing kept: ${JSON.stringify(w)}`);
+      // from the command palette, too
+      await evaluate(`localStorage.setItem('meditor:panels', JSON.stringify({ editor: 0.3 }))`);
+      await navigate(`${origin}/?equal-again`);
+      await settle();
+      await evaluate(`document.getElementById('src').focus()`);
+      await key('p', { ctrl: true });
+      await waitFor('go to…', `document.getElementById('quickDlg').open`);
+      await cdp.send('Input.insertText', { text: '>equally wide' });
+      await key('Enter');
+      await waitFor('equal widths from the palette', `(() => { const a = document.querySelector('.editorpane').getBoundingClientRect().width, b = document.querySelector('.previewpane').getBoundingClientRect().width; return Math.abs(a - b) <= 2 && document.getElementById('equalWidths').hidden; })()`);
+    } finally {
+      await evaluate(`localStorage.removeItem('meditor:panels')`).catch(() => {});
+    }
+  });
 
   await check('typography: the source’s text size, a proportional font and a line width, from the gear; the coloured copy and the numbers stay on the text; kept', async () => {
     const frames = () => evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))`);

@@ -169,7 +169,9 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
     on, a frame's slides one at a time, as in the PDF; off (the default), all at once, marked
     where they are (on a phone, which shows one panel at a time, neither)
   - *source / both / rendered* choose the panels; *files* hides the file list; drag the gaps
-    between panels to resize them (double-click to reset)
+    between panels to resize them (double-click to reset); once the source and the rendered
+    page are no longer equally wide, a button after *rendered* (and *make the source and the
+    rendered page equally wide* in the command palette) makes them so again
 - **Rendering**: *meditor (live)* renders as you type, GitHub-flavoured: tables, task lists,
   strikethrough, autolinks, footnotes, alerts (`> [!NOTE]`), front matter, emoji shortcodes
   (`:tada:`), syntax colours in code blocks (the languages above), and HTML (sanitised much
