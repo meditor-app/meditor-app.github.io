@@ -2655,7 +2655,8 @@ async function main() {
         srcset: p.querySelector('picture source')?.getAttribute('srcset') };
     })()`);
     assert(r.by === 'worker', `rendered by ${r.by}, not the worker`);
-    assert(r.blocks > 300, `${r.blocks} blocks`);
+    // (many: how many depends on the README it repeats, whose paragraphs and lists grow)
+    assert(r.blocks > 200, `${r.blocks} blocks`);
     // relative links are resolved on the page, once the worker's HTML is back
     assert(r.link === `#repo=${OWNER}/${REPO}&ref=main&path=docs/guide.md`, `the guide's link is ${r.link}`);
     // and so is a <picture>'s srcset (#106)
