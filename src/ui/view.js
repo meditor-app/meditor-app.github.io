@@ -41,6 +41,7 @@ export function applyView() {
   sync.lineTops = null;
   sync.previewBlocks = null;
   placeSplits();
+  showEqualWidths();
 }
 
 // On narrow screens the file list is a drawer over the panels: opened for a moment, and not
@@ -91,10 +92,33 @@ function placeSplits() {
   ws.querySelector('[data-split="editor"]').style.left = `${right(editor)}px`;
 }
 
+// The panels' sizes as dragged (kept): `files`, the file list's width in px; `editor`, the
+// source's share of the width the two panels have (none: half each, the default).
+let saved = {};
+let apply = () => {};
+
+/** Whether the source and the rendered page are not equally wide, side by side. */
+export const unequalWidths = () => state.view === 'split' && !phone.matches && saved.editor != null && Math.abs(saved.editor - 0.5) > 0.005;
+
+/** The source and the rendered page equally wide again (as a double click on their divider). */
+export function equalWidths() {
+  delete saved.editor;
+  store.set(K.panels, saved);
+  apply(saved);
+  sync.lineTops = null;
+  sync.previewBlocks = null;
+}
+
+/** The "equal widths" button: shown only when there is something for it to do. */
+function showEqualWidths() {
+  const b = $('equalWidths');
+  if (b) b.hidden = !unequalWidths();
+}
+
 export function initSplits() {
   const ws = $('workspace');
-  const saved = store.get(K.panels, {});
-  const apply = (s) => {
+  saved = store.get(K.panels, {}) || {};
+  apply = (s) => {
     if (s.files) ws.style.setProperty('--files-w', `${s.files}px`);
     else ws.style.removeProperty('--files-w');
     if (s.editor) {
@@ -105,11 +129,14 @@ export function initSplits() {
       ws.style.removeProperty('--preview-fr');
     }
     requestAnimationFrame(placeSplits);
+    showEqualWidths();
   };
   apply(saved);
+  $('equalWidths').addEventListener('click', equalWidths);
   for (const h of ws.querySelectorAll('.split')) {
     const which = h.dataset.split;
     h.addEventListener('dblclick', () => {
+      if (which === 'editor') return equalWidths();
       delete saved[which];
       store.set(K.panels, saved);
       apply(saved);
