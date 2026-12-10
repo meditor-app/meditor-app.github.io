@@ -5,7 +5,7 @@
 #   npx wrangler deploy
 #
 # and, for trying sign-in from a copy served on localhost (a second worker, meditor-auth-dev,
-# with its own secret; point src/config.js's relay at it while testing):
+# with its own secret; a page served from localhost:8000 uses it by itself, see src/config.js):
 #
 #   npx wrangler secret put GITHUB_CLIENT_SECRET --env dev
 #   npx wrangler deploy --env dev

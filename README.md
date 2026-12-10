@@ -547,7 +547,8 @@ Needed once, by whoever deploys meditor. Until it is done the page offers tokens
    ```
    That relay serves only `https://meditor-app.github.io`. To sign in from a copy on
    `http://localhost:8000`, deploy the second one, `meditor-auth-dev`, the same way with
-   `--env dev` on both commands, and point `src/config.js` at it while testing.
+   `--env dev` on both commands; a page served from `localhost:8000` uses it by itself
+   (`relayFor` in `src/config.js`).
 3. **Point the page at them** in `src/config.js` (client ID, slug, relay URL), and push.
 
 ## Problems and ideas
