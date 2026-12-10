@@ -965,6 +965,38 @@ async function main() {
     await waitFor('the new row in the preview', `document.querySelectorAll('#preview tbody tr').length === 2`);
   }, ['scratchpad']);
 
+  // 3c' --------------------------------------------------------------
+  await check('completion (#131): emoji after `:ta`, footnotes after `[^`, a deck\u2019s directives after `@`; Enter takes one, Esc closes; not in prose', async () => {
+    const list = `(() => { const l = document.getElementById('suggest'); return l.hidden ? null : [...l.querySelectorAll('li')].map((li) => li.textContent); })()`;
+    const value = `document.getElementById('src').value`;
+    await typeInEditor('Note: th', { replace: true });
+    await sleep(100);
+    assert(await evaluate(list) === null, `prose with a colon opened the list: ${await evaluate(list)}`);
+    await typeInEditor('Party :ta', { replace: true });
+    await waitFor('the emoji list', `${list}?.[0] === '🌮taco'`);
+    await key('ArrowDown');
+    const second = (await evaluate(list))[1].replace(/^\P{L}+/u, '');
+    await key('Enter');
+    let text = await evaluate(value);
+    assert(text === `Party :${second}:` && await evaluate(list) === null, `Enter on the second emoji gave ${JSON.stringify(text)}`);
+    await waitFor('the emoji in the preview', `document.getElementById('preview').textContent.includes('Party ') && !document.getElementById('preview').textContent.includes(':${second}:')`);
+    await typeInEditor('One[^a] and two[^b].\n\n[^b]: Bee\n\nMore[^', { replace: true });
+    await waitFor('the footnote list', `JSON.stringify(${list}) === JSON.stringify(['^bBee'])`);
+    await key('Enter');
+    text = await evaluate(value);
+    assert(text.endsWith('More[^b]'), `Enter on the footnote gave ${JSON.stringify(text)}`);
+    // a definition begun: the footnotes used but not defined
+    await typeInEditor('\n\n[^');
+    await waitFor('the undefined footnotes', `${list}?.[0]?.startsWith('^a')`);
+    await key('Escape');
+    assert(await evaluate(list) === null && (await evaluate(value)).endsWith('\n\n[^'), 'Esc closed the list, and left the text');
+    // a deck (\pausex makes the scratchpad one): its directives at a line's start
+    await typeInEditor('# Frame\n\n- one\n  \\pausex\n\n@col', { replace: true });
+    await waitFor('the directives', `${list}?.[0]?.startsWith('@column')`);
+    await key('Enter');
+    assert((await evaluate(value)).endsWith('\n@column'), `Enter on the directive gave ${JSON.stringify(await evaluate(value))}`);
+  }, ['scratchpad']);
+
   // 3d ---------------------------------------------------------------
   await check('autocorrect: off, the attributes are set and substitutions are cancelled; typing still works', async () => {
     await typeInEditor('say "', { replace: true });
@@ -2793,7 +2825,11 @@ async function main() {
     await evaluate(`(() => {
       const t = document.getElementById('src');
       const p = document.getElementById('preview');
-      const at = t.value.indexOf('\\n\\n', t.value.length >> 1);
+      let at = t.value.indexOf('\\n\\n', t.value.length >> 1);
+      // (the end of a paragraph, not of a heading: ' worker' would change its anchor, and
+      // with it the numbers of the same headings' anchors below, wherever the README's
+      // length puts the middle)
+      while (t.value[t.value.lastIndexOf('\\n', at - 1) + 1] === '#') at = t.value.indexOf('\\n\\n', at + 2);
       t.focus();
       t.setSelectionRange(at, at);
       const blocks = [...p.querySelectorAll(':scope > [data-line]')];
