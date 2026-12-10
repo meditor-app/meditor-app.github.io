@@ -205,6 +205,20 @@ export const LATEX_INCLUDE_VECTORS = [
   { text: String.raw`\usepackage{p}\begin{document}\begin{ev}[<img src=x onerror=__xss()>]{a}x\end{ev}\end{document}`, files: {
     'p.sty': String.raw`\NewDocumentEnvironment{ev}{o m}{\textbf{#1}<b onclick=__xss()>}{\emph{#2}}`,
   } },
+  // a bibliography (src/bibtex.js): a .bib's fields, keys and names, the citations' tooltips, a
+  // .bbl's text, the files' names
+  ...['plain', 'alpha', 'plainnat'].map((style) => ({
+    text: String.raw`\begin{document}\cite{x,"><b onclick=__xss()>}\citet{x}\citeauthor{y}\citeyear{x}\nocite{*}\bibliographystyle{${style}}\bibliography{refs,"><img src=x onerror=__xss()>}\end{document}`,
+    files: { 'docs/refs.bib': String.raw`@string{e = "<script>__xss()</script>"}
+@article{x, title = {<img src=x onerror=__xss()>}, author = {<b onclick=__xss()>, A. and B "><script>} # e, url = {javascript:__xss()},
+  doi = {"><script>__xss()</script>}, journal = {<svg onload=__xss()>}, year = {"><img src=x onerror=__xss()>}}
+@misc{y, author = {{\"o}"><img src=x onerror=__xss()> and others}, howpublished = {\href{javascript:__xss()}{x}}, url = {data:text/html,<script>__xss()</script>}}
+@book{"><img src=x onerror=__xss()>, title = {\url{javascript:__xss()}}, eprint = {"><script>}, archiveprefix = {arXiv}}` },
+  })),
+  { text: String.raw`\begin{document}\cite{k}\bibliography{refs}\end{document}`, files: {
+    'docs/main.bbl': String.raw`\begin{thebibliography}{1}\bibitem[{"><img src=x onerror=__xss()>(2020)}]{k}<script>__xss()</script> \doi{"><b onclick=__xss()>}\end{thebibliography}`,
+    'docs/refs.bib': null,
+  } },
 ];
 
 // The MathML the page writes itself (texmath.js): its tags and attributes.

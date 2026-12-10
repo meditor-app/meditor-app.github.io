@@ -563,6 +563,8 @@ See Section~\ref{sec:method} on \project.
 \include{chapters/method}
 \section{Conclusion}
 Back to Section~\ref{sec:intro}.
+\bibliographystyle{plain}
+\bibliography{refs}
 \end{document}
 `,
   'docs/chapters/intro.tex': String.raw`\section{Introduction}\label{sec:intro}
@@ -570,6 +572,7 @@ Intro text about \project.
 `,
   'docs/chapters/method.tex': String.raw`\section{Method}\label{sec:method}
 Method text, \Tool* and \Tool[v2] at \Uni, in $\Prob(\set{x})$.
+As in~\cite{lengal21} and~\cite{abdulla19}.
 \input{chapters/nested/detail}
 `,
   'docs/chapters/nested/detail.tex': String.raw`\subsection{Detail}
@@ -586,6 +589,12 @@ Detail text.
 \newcommand{\Prob}{\th@prob}
 Text of the package, never shown.
 \endinput
+`,
+  // its bibliography (\bibliography{refs}): two entries cited, one not
+  'docs/refs.bib': String.raw`@article{lengal21, author = {Leng{\'a}l, Ond{\v r}ej and Vojnar, Tom{\'a}{\v s}},
+  title = {Efficient Solving}, journal = {Formal Methods}, volume = 58, pages = {12--34}, year = 2021, doi = {10.1007/abc}}
+@inproceedings{abdulla19, author = {Abdulla, Parosh Aziz}, title = {Chain-Free Constraints}, booktitle = {TACAS}, year = 2019}
+@misc{uncited, title = {Never Cited}}
 `,
 };
 
@@ -3070,19 +3079,19 @@ async function main() {
   }, ['repository']);
 
   // 5b'' -------------------------------------------------------------
-  await check('LaTeX: a main file’s \\input and \\include read from the repository (each once), in order, numbered as one, references across them; double-click opens a chapter at its line; a chapter edited in its tab shows in the main file’s page', async () => {
+  await check('LaTeX: a main file’s \\input and \\include read from the repository (each once), in order, numbered as one, references across them; its \\bibliography from refs.bib (read once): the cited entries, numbered, each citation a link with the entry as its tooltip, the .bib a link; double-click opens a chapter at its line; a chapter edited in its tab shows in the main file’s page', async () => {
     const src = `document.getElementById('src')`;
     const front = `document.querySelector('#tabList .tab.front .nm')?.textContent`;
     const tabOf = (name) => `[...document.querySelectorAll('#tabList .tab')].find((t) => t.querySelector('.nm').textContent === ${JSON.stringify(name)})`;
     // (added now, after the checks that walk the file list)
     Object.keys(THESIS).forEach((path, k) => { FILES[path] = { sha: sha(`aa7${k}`), text: THESIS[path] }; });
-    const chapters = Object.keys(THESIS).filter((p) => p.includes('chapters/'));
+    const chapters = Object.keys(THESIS).filter((p) => p.includes('chapters/') || p.endsWith('.bib'));
     const before = api.calls.length;
     const thesis = `#repo=${OWNER}/${REPO}&ref=main&path=docs/thesis.tex`;
     await navigate(`${origin}/?thesis${thesis}`);
     const page = `(() => {
       const p = document.getElementById('preview');
-      if (!p.querySelector('.ltx-doc') || p.querySelector('.ltx-loading') || p.querySelectorAll('.ltx-h').length < 5) return null;
+      if (!p.querySelector('.ltx-doc') || p.querySelector('.ltx-loading') || p.querySelectorAll('.ltx-h').length < 6 || !p.querySelector('.ltx-bibitem')) return null;
       return {
         h: [...p.querySelectorAll('.ltx-h')].map((x) => x.textContent),
         text: p.textContent.replace(/\\s+/g, ' ').trim(),
@@ -3094,7 +3103,7 @@ async function main() {
       };
     })()`;
     const r = await waitFor('docs/thesis.tex with its chapters (and its package)', `(() => { const r = ${page}; return r && r.text.includes('TOOL') && r; })()`);
-    assert(JSON.stringify(r.h) === JSON.stringify(['1Overview', '2Introduction', '3Method', '3.1Detail', '4Conclusion']), `the headings: ${JSON.stringify(r.h)}`);
+    assert(JSON.stringify(r.h) === JSON.stringify(['1Overview', '2Introduction', '3Method', '3.1Detail', '4Conclusion', 'References']), `the headings: ${JSON.stringify(r.h)}`);
     assert(/See Section.3 on meditor\. 2Introduction Intro text about meditor\. 3Method Method text, TOOL and Tool v2 at Brno, in .+\. 3\.1Detail Detail text\. 4Conclusion Back to Section.2\./.test(r.text), `the text: ${r.text}`);
     // the package's macros in the maths too (an @-name's, an xparse command's), its own text nowhere
     assert(r.math === 'ℙ({x})', `the maths: ${r.math}`);
@@ -3109,7 +3118,22 @@ async function main() {
     const blobsRead = () => api.calls.slice(before).filter((c) => c.path.includes('/git/blobs/')).map((c) => c.path.split('/').pop()).sort();
     const want = [...chapters, 'docs/thesismacros.sty'].map((p) => FILES[p].sha).sort();
     assert(JSON.stringify(blobsRead()) === JSON.stringify(want), `the chapters and the package read: ${blobsRead().join(', ')}`);
-    assert(!api.calls.slice(before).some((c) => c.path.includes('/contents/docs/chapters/') || c.path.includes('.sty')), 'a chapter or the package was read by its path');
+    assert(!api.calls.slice(before).some((c) => c.path.includes('/contents/docs/chapters/') || c.path.includes('.sty') || c.path.includes('.bib')), 'a chapter, the package or the .bib was read by its path');
+    // the .bbl BibTeX would make is no file of the repository's: never asked for
+    assert(!api.calls.slice(before).some((c) => c.path.includes('.bbl')), 'thesis.bbl asked for');
+    // the bibliography: what the chapter cites, sorted (plain), numbered; a DOI a link; the .bib named, a link
+    const bib = await evaluate(`(() => {
+      const p = document.getElementById('preview');
+      const items = [...p.querySelectorAll('.ltx-bibliography .ltx-bibitem')].map((d) => d.querySelector('.ltx-biblabel').textContent + ' ' + d.querySelector('.ltx-bibbody').textContent.replace(/\\s+/g, ' ').trim());
+      const cites = [...p.querySelectorAll('a.ltx-cite')].map((a) => ({ text: a.textContent, href: a.getAttribute('href'), title: a.title, to: !!p.querySelector('[id="user-content-' + a.getAttribute('href').slice(1) + '"]') }));
+      const file = p.querySelector('.ltx-bibliography .ltx-bibsrc a.ltx-bibfile');
+      return { items, cites, doi: !!p.querySelector('.ltx-bibliography a[href="https://doi.org/10.1007/abc"]'), file: file && file.textContent };
+    })()`);
+    assert(JSON.stringify(bib.items) === JSON.stringify(['[1] Parosh Aziz Abdulla. Chain-free constraints. In TACAS, 2019.', '[2] Ondřej Lengál and Tomáš Vojnar. Efficient solving. Formal Methods, 58:12–34, 2021. https://doi.org/10.1007/abc.']), `the bibliography: ${JSON.stringify(bib.items)}`);
+    assert(bib.doi && bib.file === 'refs.bib', `the DOI's link, the .bib's: ${JSON.stringify(bib)}`);
+    assert(bib.cites.length === 2 && bib.cites[0].text === '2' && bib.cites[0].href === '#ltx-bib-lengal21' && bib.cites[1].text === '1' && bib.cites.every((c) => c.to), `the citations: ${JSON.stringify(bib.cites)}`);
+    assert(bib.cites[0].title.includes('Ondřej Lengál and Tomáš Vojnar') && bib.cites[0].title.includes('Efficient solving'), `the citation's tooltip: ${bib.cites[0].title}`);
+    assert(/As in.\[2\] and.\[1\]\./.test(r.text), `the citations' text: ${r.text}`);
     // a standard package (amsmath) is no file of the repository's: never asked for
     assert(!api.calls.slice(before).some((c) => /amsmath/.test(c.path)), `amsmath asked for: ${api.calls.slice(before).filter((c) => /amsmath/.test(c.path)).map((c) => c.path).join(', ')}`);
     // a double-click on a chapter's paragraph: that chapter, its caret on that line
@@ -3125,6 +3149,13 @@ async function main() {
     assert(/Intro text about meditor\. Typed in the chapter\. 3Method/.test(again.text), `the text: ${again.text}`);
     await settle();
     assert(JSON.stringify(blobsRead()) === JSON.stringify(want), `the chapters read again: ${blobsRead().join(', ')}`);
+    // the bibliography's link to its .bib opens it, here
+    await evaluate(`document.querySelector('#preview .ltx-bibsrc a.ltx-bibfile').click()`);
+    await waitFor('refs.bib open from the bibliography', `${front} === 'refs.bib' && ${src}.value.startsWith('@article{lengal21')`);
+    await evaluate(`location.hash = '${thesis}'`);
+    await waitFor('thesis.tex in front again', `${front} === 'thesis.tex'`);
+    await evaluate(`${tabOf('refs.bib')}?.querySelector('.tabx').click()`);
+    await waitFor('refs.bib\'s tab closed', `!${tabOf('refs.bib')}`);
     // (the chapters' tabs closed, their drafts gone)
     for (const name of ['intro.tex', 'method.tex']) {
       await evaluate(`${tabOf(name)}?.querySelector('.tabx').click()`);

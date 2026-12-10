@@ -150,6 +150,10 @@
 .markdown-body .ltx-doc .ltx-biblabel { flex: none; min-width: 2em; }
 .markdown-body .ltx-doc .ltx-bibbody { flex: 1; min-width: 0; }
 .markdown-body .ltx-doc .ltx-bibbody > p { margin: 0; text-align: left; }
+.markdown-body .ltx-doc .ltx-bibitem.ltx-nolabel { padding-left: 1.5em; text-indent: -1.5em; }
+.markdown-body .ltx-doc .ltx-bibsrc { margin: -0.4em 0 0.8em; font: 0.85em var(--sans); color: var(--ink-soft); }
+.markdown-body .ltx-doc .ltx-bibsrc .ltx-bibfile { font-family: var(--mono); }
+.markdown-body .ltx-doc .ltx-bibmissing { color: var(--warning); }
 .markdown-body .ltx-doc .ltx-note { font-size: 0.9em; color: var(--ink-soft); }
 
 /* what is not read here: an \input, a command or environment not known, an error */
