@@ -144,7 +144,9 @@ const SPACES = { ',': 3 / 18, ':': 4 / 18, '>': 4 / 18, ';': 5 / 18, '!': -3 / 1
 
 // what is read and dropped (\color's argument too, below)
 const IGNORED = new Set(['nonumber', 'notag', 'displaybreak', 'allowbreak', 'nobreak', 'relax', 'mathstrut', 'strut',
-  'protect', 'nolinebreak', 'linebreak', 'hline', 'hdashline', 'centering', 'raggedright', 'noindent', 'par']);
+  'protect', 'nolinebreak', 'linebreak', 'hline', 'hdashline', 'centering', 'raggedright', 'noindent', 'par',
+  // the xspace package's: in maths, spaces are the maths' own
+  'xspace']);
 
 // the maths alphabets: for each kind of character, the Unicode alphabet it takes
 const FONTS = {
@@ -988,6 +990,11 @@ function text(src, ctx, cls) {
       if (name === ' ' || name === ',' || name === ';' || name === ':') { buf += name === ',' ? ' ' : ' '; continue; }
       if (name === 'quad' || name === 'qquad') { buf += name === 'quad' ? ' ' : '  '; continue; }
       if (name === '\\') continue;
+      // \xspace (a macro's, used in \text{…}): a space only if a word follows in this text
+      if (name === 'xspace') {
+        if (/^[\p{L}\p{N}(\[]/u.test(s[src.i] || '') && !/\s$/.test(buf)) buf += ' ';
+        continue;
+      }
       if (['textbf', 'textit', 'emph', 'texttt', 'textsf', 'textrm', 'text', 'textsl', 'textup', 'textnormal', 'textsc'].includes(name)) {
         flush();
         const k = { textbf: 'tex-bf', textit: 'tex-it', emph: 'tex-it', textsl: 'tex-it', texttt: 'tex-tt', textsf: 'tex-sf', textsc: 'tex-sc' }[name] || cls;
