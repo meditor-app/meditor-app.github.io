@@ -164,7 +164,7 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   - on a desktop narrower than 1400 px, *share* and *find* are their icons alone (their names
     in a tooltip), so that a long document name has room; on a phone, the panel's header keeps
     the document's name, *share* and a *⋯* menu, which holds *find and replace*, *draft
-    history* and the settings above
+    history*, a repository file's *file history* and the settings above
   - the rendered panel's gear holds *sync scroll* and, for a jimbeamer deck, *step overlays*:
     on, a frame's slides one at a time, as in the PDF; off (the default), all at once, marked
     where they are (on a phone, which shows one panel at a time, neither)
@@ -319,6 +319,21 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
     days later. Renaming or moving a file takes its versions along, as it does its draft;
     what is in the bin stays under the old path, where it was discarded. All of it stays in
     this browser (IndexedDB).
+  - **The file's history on GitHub**: *file history* (in the command palette, `Ctrl+P` then
+    `>`; *the file's commits…* in the draft history dialog; the ⋯ menu on a phone) lists the
+    commits of the branch that changed the open file, newest first, 30 at a time (*older
+    commits* for more): each one's message, author, date and short SHA, a link to it on
+    GitHub. `↑`/`↓` (`Home`, `End`, `PageUp`, `PageDown`) choose one, `Esc` closes. For the
+    chosen commit, *its changes* shows what it changed in the file, *against now* what
+    restoring it would change in the text now, *its text* the file as it left it; *restore as
+    draft* puts that text in the editor as an edit — `Ctrl+Z` takes it out again — which
+    becomes the draft, to commit or not: nothing is committed by itself. Where GitHub's list
+    ends, meditor looks at the oldest commit: if it renamed the file, *older commits, as*
+    the old name goes on under it; otherwise the line under the list says the file
+    was added there (or that a rename may not be followed, when GitHub does not say). A
+    commit that deleted the file says so; a version that is not text, or too large, is not
+    shown. A file not committed yet has no history. The versions read are kept while the
+    dialog is open (by commit, and their texts by blob SHA), and nothing of them after.
   - **Export and import**: *export drafts* in the account dialog downloads every draft, the
     scratchpad and the pasted images as one file, `meditor-drafts-YYYY-MM-DD.json` (nothing
     of your sign-in), to keep aside or to carry to another browser; *import drafts…* there
@@ -595,6 +610,7 @@ same files are what GitHub Pages serves.
 | `src/ui/scrollsync.js` | where the source's lines are drawn: scroll sync, line numbers, the caret kept in sight |
 | `src/ui/keepdrafts.js` | storing drafts as they are typed, persistent storage, other tabs' drafts |
 | `src/ui/drafthistory.js`, `src/ui/draftexport.js` | the drafts' earlier versions and the bin; their export and import |
+| `src/filehistory.js`, `src/ui/filehistory.js` | a file's history on GitHub: its commits read, where the list ends (added, or renamed from), what each commit changed; the dialog (loaded on first use), restoring a version as a draft |
 | `src/ui/idb.js` | the IndexedDB database (images, versions, the bin, the files on this computer) |
 | `src/ui/commit.js`, `src/ui/merge.js` | the commit dialog and committing; merging with GitHub's latest version |
 | `src/ui/backups.js` | backups of the drafts on GitHub, and other devices' drafts |

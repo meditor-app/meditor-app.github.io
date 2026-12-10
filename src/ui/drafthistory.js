@@ -9,6 +9,7 @@ import { diffHtml } from './commit.js';
 import { $, K, store, drafts, state, toast, status, el } from './context.js';
 import { WELCOME, src, docId, local } from './document.js';
 import { setText } from './editor.js';
+import { report } from './errors.js';
 import { IDB, idbDo } from './idb.js';
 import { saveDraftNow } from './keepdrafts.js';
 import { go, openScratch, showFile, when, hideBanner } from './navigation.js';
@@ -183,11 +184,18 @@ export function toggleButton(label, pre, fill) {
   return b;
 }
 
+/** The open file's commits on GitHub (src/ui/filehistory.js, loaded on first use). */
+export function fileHistory() {
+  return import('./filehistory.js').then((m) => m.openFileHistory(),
+    (e) => toast(escapeHtml(report(e, 'loading the file’s history').message), 8000, { error: true }));
+}
+
 export async function openHistory() {
   saveDraftNow();
   $('signinDlg').close();
   const desc = describeKey(docId());
   $('historyDoc').textContent = desc ? desc.path : local?.name ?? '';
+  $('fileHistOpen').hidden = !state.loc || !!state.doc.isNew;
   await renderHistory();
   if (!$('historyDlg').open) $('historyDlg').showModal();
 }

@@ -8,7 +8,8 @@
 // shows #srcMore, whose menu has find, history and the settings.
 
 import { SIZES, MEASURES } from '../typography.js';
-import { $ } from './context.js';
+import { $, state } from './context.js';
+import { fileHistory } from './drafthistory.js';
 import { openMenu } from './menus.js';
 import { typo, setTypography } from './typography.js';
 
@@ -65,6 +66,7 @@ export function onSrcMoreClick(e) {
   openMenu($('srcMore'), [
     { label: 'find and replace', title: $('findOpen').title, run: () => $('findOpen').click() },
     { label: 'draft history', title: $('historyBtn').title, run: () => $('historyBtn').click() },
+    ...state.loc && !state.doc?.isNew ? [{ label: 'file history', title: $('fileHistOpen').title, run: fileHistory }] : [],
     { separator: true },
     ...sourceSettings(),
   ], e.detail === 0);

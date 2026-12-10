@@ -445,7 +445,36 @@
       <ul id="binList" class="keptlist"></ul>
     </section>
     <div class="actions">
+      <button id="fileHistOpen" type="button" title="the commits on GitHub that changed this file: view, compare or restore an earlier version" hidden>the file’s commits…</button>
       <span class="spacer"></span>
+      <button type="button" data-close>close</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- the open file's commits on its branch, from GitHub (src/ui/filehistory.js) -->
+<dialog id="fileHistDlg" class="dlg wide" aria-labelledby="fileHistTitle">
+  <form method="dialog" class="kept filehist">
+    <h2 id="fileHistTitle">History of <span id="fileHistPath" class="mono"></span></h2>
+    <p id="fileHistNote" class="help"></p>
+    <ul id="fileHistList" class="keptlist fhlist" role="listbox" aria-labelledby="fileHistTitle"></ul>
+    <p class="fhend"><span id="fileHistEnd" class="help"></span>
+      <button id="fileHistMore" type="button" class="tiny" hidden>older commits</button></p>
+    <section id="fileHistView" class="fhview" aria-label="the chosen commit" hidden>
+      <div class="fhhead">
+        <b id="fileHistWhich" class="fhwhich"></b>
+        <div class="group seg" role="group" aria-label="show">
+          <button type="button" class="tiny" data-fh="commit" aria-pressed="true" title="what this commit changed in the file">its changes</button>
+          <button type="button" class="tiny" data-fh="now" aria-pressed="false" title="what restoring this version changes in the text now">against now</button>
+          <button type="button" class="tiny" data-fh="text" aria-pressed="false" title="the file as this commit left it">its text</button>
+        </div>
+      </div>
+      <p id="fileHistMsg" class="help" role="status"></p>
+      <pre id="fileHistDiff" class="diff" tabindex="0"></pre>
+    </section>
+    <div class="actions">
+      <span class="spacer"></span>
+      <button id="fileHistRestore" type="button" disabled>restore as draft</button>
       <button type="button" data-close>close</button>
     </div>
   </form>

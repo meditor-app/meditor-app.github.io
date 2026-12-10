@@ -75,6 +75,7 @@ export const COMMANDS = [
   { id: 'export.print', group: 'file', label: 'print, or save as PDF…' },
   { id: 'share', group: 'file', label: 'share a link…' },
   { id: 'history', group: 'file', label: 'draft history', hint: 'earlier versions of this draft, and the drafts you discarded' },
+  { id: 'file.history', group: 'file', label: 'file history', hint: 'the commits on GitHub that changed this file: view, compare, restore one as a draft' },
   { id: 'drafts.export', group: 'file', label: 'export drafts', hint: 'every draft as one JSON file' },
   { id: 'drafts.import', group: 'file', label: 'import drafts…' },
   // editing

@@ -281,6 +281,16 @@ const FILES = {
   },
 };
 const b64 = (s) => Buffer.from(s, 'utf8').toString('base64');
+// the commits of main that changed README.md, newest first, and its text at each (#131)
+const HISTORY = {
+  [sha('e3')]: { msg: 'Tidy the notes\n\nAnd say where they are kept.', text: FILES['README.md'].text, parent: sha('e2'), date: '2026-03-03T10:00:00Z' },
+  [sha('e2')]: { msg: 'Add a task', text: '# Notes\n\nKept here.\n\n- [ ] read the guide\n', parent: sha('e1'), date: '2026-02-02T10:00:00Z' },
+  [sha('e1')]: { msg: 'Start the notes', text: '# Notes\n\nKept here.\n', parent: sha('e0'), date: '2026-01-01T10:00:00Z', added: true },
+};
+const commitItem = (s) => ({
+  sha: s, html_url: `https://github.com/${OWNER}/${REPO}/commit/${s}`, parents: [{ sha: HISTORY[s].parent }],
+  author: { login: 'smoke-user' }, commit: { message: HISTORY[s].msg, author: { name: 'Smoke Test', date: HISTORY[s].date } },
+});
 
 function treeEntries(prefix, recursive) {
   const out = [];
@@ -342,9 +352,24 @@ function github(req, origin) {
     if (body?.sha !== api.commit || body.force !== false) return [422, { message: 'Update is not a fast forward' }];
     return [200, { ref: 'refs/heads/main', object: { type: 'commit', sha: body.sha } }];
   }
+  // README.md's history on main (#131): two pages, its oldest commit the one that added it
+  if (method === 'GET' && p === `${R}/commits` && query.get('path') === 'README.md' && query.get('sha') === 'main') {
+    if (api.historyError) return api.historyError;
+    const shas = Object.keys(HISTORY);
+    if (query.get('page') === '2') return [200, shas.slice(2).map(commitItem)];
+    return [200, shas.slice(0, 2).map(commitItem), { link: `<https://api.github.com${R}/commits?path=README.md&sha=main&per_page=30&page=2>; rel="next"` }];
+  }
+  if (method === 'GET' && p.startsWith(`${R}/commits/`) && HISTORY[p.slice(`${R}/commits/`.length)]) {
+    const s = p.slice(`${R}/commits/`.length);
+    return [200, { ...commitItem(s), files: [{ filename: 'README.md', status: HISTORY[s].added ? 'added' : 'modified' }] }];
+  }
+  if (method === 'GET' && p === `${R}/contents/README.md` && HISTORY[query.get('ref')]) {
+    const t = HISTORY[query.get('ref')].text;
+    return [200, { type: 'file', name: 'README.md', path: 'README.md', sha: sha(`b${query.get('ref').slice(0, 2)}`), size: Buffer.byteLength(t), encoding: 'base64', content: b64(t) }];
+  }
   return [404, { message: 'Not Found (not mocked)' }];
 }
-const api = { calls: [], unmocked: [], made: 0, commit: null, hold: null, holdReads: null, private: false }; // (hold: a promise the API's writes wait for; holdReads(path): one its reads wait for)
+const api = { calls: [], unmocked: [], made: 0, commit: null, hold: null, holdReads: null, private: false, historyError: null }; // (hold: a promise the API's writes wait for; holdReads(path): one its reads wait for; historyError: [status, json] for README.md's commits)
 // a check that leaves the page with changes it asks about (beforeunload) sets `accept`
 const leaving = { accept: false };
 
@@ -503,7 +528,7 @@ const PASTED = `async (t, before) => {
 }`;
 
 // The modules loaded on first use (a deck, vim, a formatted paste, an export), not at start.
-const LATER = ['jimbeamer.js', 'vim.js', 'htmlmd.js', 'export.js', 'ui/draftexport.js', 'transfer.js'];
+const LATER = ['jimbeamer.js', 'vim.js', 'htmlmd.js', 'export.js', 'ui/draftexport.js', 'transfer.js', 'ui/filehistory.js', 'filehistory.js'];
 const draftKey = (path) => `meditor:draft:${OWNER}/${REPO}@main:${path}`;
 
 async function main() {
@@ -585,11 +610,11 @@ async function main() {
       if (api.hold && request.method !== 'GET') { api.waiting = true; await api.hold; }
       if (api.holdReads && request.method === 'GET') await api.holdReads(path);
       const auth = request.headers.Authorization || request.headers.authorization;
-      let [status, json] = auth === 'Bearer smoke-fake-token' ? github({ method: request.method, path, body }, origin)
+      let [status, json, extra = {}] = auth === 'Bearer smoke-fake-token' ? github({ method: request.method, path, body }, origin)
         : [401, { message: 'Bad credentials' }];
       // a repository and a file list have ETags, as GitHub's: asked for with the one it has,
       // nothing changed, the page gets a 304, without a body (#132)
-      const headers = [...cors, { name: 'Content-Type', value: 'application/json; charset=utf-8' }];
+      const headers = [...cors, { name: 'Content-Type', value: 'application/json; charset=utf-8' }, ...Object.entries(extra).map(([name, value]) => ({ name, value }))];
       if (request.method === 'GET' && status === 200 && /^\/repos\/[^/]+\/[^/]+(\/git\/trees\/[^/?]+\?recursive=1)?$/.test(path)) {
         const etag = `W/"${createHash('sha1').update(JSON.stringify(json)).digest('hex')}"`;
         headers.push({ name: 'ETag', value: etag });
@@ -2020,6 +2045,73 @@ async function main() {
     assert(await evaluate(`!document.querySelector('#menu .menunote')`), 'a public repository said to be private');
   }, ['repository']);
 
+  // 5a' --------------------------------------------------------------
+  await check('file history (#131): the commits that changed README.md, paged; one chosen shows its changes; restored as a draft, Ctrl+Z undoes it; errors in a toast', () => (async () => {
+    const S = `document.getElementById('src')`;
+    const dlg = `document.getElementById('fileHistDlg')`;
+    const rows = `[...document.querySelectorAll('#fileHistList [role=option]')]`;
+    const chosen = `document.querySelector('#fileHistList [aria-selected="true"]')`;
+    const diff = `document.getElementById('fileHistDiff')`;
+    await waitFor('README.md in front', `document.getElementById('docPath').textContent.includes('README.md') && !${dlg}.open`);
+    const before = await evaluate(`${S}.value`);
+    // from the command palette, loaded on first use
+    await evaluate(`${S}.focus()`);
+    await key('p', { ctrl: true });
+    await waitFor('go to…', `document.getElementById('quickDlg').open`);
+    await cdp.send('Input.insertText', { text: '>file history' });
+    await waitFor('the command', `document.querySelector('#quickList li[aria-selected="true"] .nm')?.textContent === 'file history'`);
+    await key('Enter');
+    await waitFor('the history, its first page', `${dlg}.open && ${rows}.length === 2 && document.activeElement === ${rows}[0]`);
+    const first = await evaluate(`${rows}.map((r) => r.textContent).join(' / ')`);
+    assert(/^Tidy the notes.*smoke-user.*e300000/.test(first) && first.includes('Add a task'), `the rows: ${first}`);
+    assert(await evaluate(`${rows}[0].querySelector('a').href`) === `https://github.com/${OWNER}/${REPO}/commit/${sha('e3')}`, 'the short sha does not link to the commit');
+    assert(await evaluate(`!document.getElementById('fileHistMore').hidden`), 'no button for the older commits');
+    // the newest, chosen: what it changed against the commit before it
+    await waitFor('its changes', `${diff}.querySelector('.add')?.textContent.includes('Kept in **meditor**.') && ${diff}.querySelector('.del')?.textContent.includes('Kept here.')`);
+    // ↓: the next, then past the end the older page, which ends where the file was added
+    await key('ArrowDown');
+    await waitFor('the second chosen, its changes', `${chosen}?.textContent.startsWith('Add a task') && document.activeElement === ${chosen}
+      && ${diff}.querySelector('.add')?.textContent.includes('- [ ] read the guide') && !${diff}.querySelector('.del')`);
+    await key('ArrowDown');
+    await waitFor('the older page', `${rows}.length === 3 && ${chosen}?.textContent.startsWith('Start the notes') && document.activeElement === ${chosen}`);
+    await waitFor('the end of the history', `document.getElementById('fileHistMore').hidden && document.getElementById('fileHistEnd').textContent.includes('was added in its oldest commit')
+      && [...${diff}.querySelectorAll('.add')].some((a) => a.textContent === '+ Kept here.') && !${diff}.querySelector('.del')`);
+    // against the text now; its text
+    await evaluate(`document.querySelector('[data-fh="now"]').click()`);
+    await waitFor('against the text now', `document.querySelector('[data-fh="now"]').getAttribute('aria-pressed') === 'true' && ${diff}.querySelector('.del')?.textContent.includes('Kept in **meditor**.')`);
+    await evaluate(`document.querySelector('[data-fh="text"]').click()`);
+    await waitFor('its text', `${diff}.textContent === ${JSON.stringify(HISTORY[sha('e1')].text)}`);
+    // restore as draft: the editor has it, as an edit, and it is the draft; Ctrl+Z takes it out
+    await waitFor('restore enabled', `!document.getElementById('fileHistRestore').disabled`);
+    await evaluate(`document.getElementById('fileHistRestore').click()`);
+    await waitFor('the old text in the editor', `!${dlg}.open && ${S}.value === ${JSON.stringify(HISTORY[sha('e1')].text)} && document.activeElement === ${S}`);
+    await waitFor('the draft stored', `(JSON.parse(localStorage.getItem(${JSON.stringify(draftKey('README.md'))}) || 'null')?.text) === ${JSON.stringify(HISTORY[sha('e1')].text)}`);
+    await key('z', { ctrl: true });
+    await waitFor('Ctrl+Z to undo the restore', `${S}.value === ${JSON.stringify(before)}`);
+    await waitFor('the draft to follow', `(JSON.parse(localStorage.getItem(${JSON.stringify(draftKey('README.md'))}) || 'null')?.text ?? ${JSON.stringify(before)}) === ${JSON.stringify(before)}`);
+    // errors: the rate limit, then a repository GitHub does not show: a toast each, no dialog
+    const reads = api.calls.length;
+    for (const [status, message, said] of [[403, 'API rate limit exceeded for 127.0.0.1.', 'limiting how fast'], [404, 'Not Found', 'Not found']]) {
+      api.historyError = [status, { message }];
+      try {
+        await evaluate(`window.smokeToasts.length = 0; document.getElementById('historyBtn').click()`);
+        await waitFor('draft history, with the file’s commits', `document.getElementById('historyDlg').open && !document.getElementById('fileHistOpen').hidden`);
+        await evaluate(`document.getElementById('fileHistOpen').click()`);
+        await waitFor(`the ${status} said in a toast`, `window.smokeToasts.some((t) => t.includes(${JSON.stringify(said)})) && document.getElementById('toast').getAttribute('role') === 'alert'`);
+        assert(await evaluate(`!${dlg}.open && !document.getElementById('historyDlg').open`), `a dialog open after the ${status}`);
+      } finally {
+        api.historyError = null;
+      }
+    }
+    for (let i = api.unmocked.length - 1; i >= 0; i--) if (api.unmocked[i].includes('/commits?path=README.md')) api.unmocked.splice(i, 1);
+    expectProblems(/status of 40[34] .*\/commits\?path=README\.md/);
+    assert(api.calls.length - reads === 2, `after an error, more was asked: ${api.calls.slice(reads).map((c) => c.path).join(', ')}`);
+  })().catch(async (e) => {
+    // (a dialog left open would hold up the checks after this one)
+    await evaluate(`for (const d of document.querySelectorAll('dialog[open]')) d.close()`).catch(() => {});
+    throw e;
+  }), ['repository']);
+
   // 5b ---------------------------------------------------------------
   await check('keys (#130): the tabs and the file list are a Tab stop each, moved about with the arrows; the filter is fuzzy, highlighted', async () => {
     const src = `document.getElementById('src')`;
@@ -2888,7 +2980,7 @@ async function main() {
     })()`);
     let m = await menu();
     assert(m.open && m.expanded === 'true' && m.focus === 'find and replace', `the menu, opened by Enter: ${JSON.stringify(m)}`);
-    assert(m.items.join() === `menuitem:find and replace,menuitem:draft history,menuitemcheckbox:colours=true,menuitemcheckbox:autocorrect=true,menuitemcheckbox:line numbers=true,menuitemcheckbox:change marks=true,menuitemcheckbox:vim keys=false,${TYPO_ITEMS}`, `its items: ${m.items.join()}`);
+    assert(m.items.join() === `menuitem:find and replace,menuitem:draft history,menuitem:file history,menuitemcheckbox:colours=true,menuitemcheckbox:autocorrect=true,menuitemcheckbox:line numbers=true,menuitemcheckbox:change marks=true,menuitemcheckbox:vim keys=false,${TYPO_ITEMS}`, `its items: ${m.items.join()}`);
     await key('End');
     m = await menu();
     assert(m.focus === 'line width: 72 characters', `End goes to ${m.focus}`);
@@ -2903,14 +2995,14 @@ async function main() {
     }))()`);
     assert(after.gutter === 'none' && !after.box && after.pref === false, `line numbers off from the menu: ${JSON.stringify(after)}`);
     m = await menu();
-    assert(m.open && m.items[4] === 'menuitemcheckbox:line numbers=false', `after it, the menu: ${JSON.stringify(m)}`);
+    assert(m.open && m.items[5] === 'menuitemcheckbox:line numbers=false', `after it, the menu: ${JSON.stringify(m)}`);
     // colours: a tap
     const tap = await evaluate(`(() => { const b = [...document.querySelectorAll('#menu button')].find((x) => x.getAttribute('aria-label') === 'colours').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [tap] });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await waitFor('colours off from the menu', `!document.getElementById('highlight').checked && JSON.parse(localStorage.getItem('meditor:prefs')).highlight === false && document.getElementById('srcHl').hidden`);
     m = await menu();
-    assert(m.items[2] === 'menuitemcheckbox:colours=false', `colours in the menu: ${m.items[2]}`);
+    assert(m.items[3] === 'menuitemcheckbox:colours=false', `colours in the menu: ${m.items[3]}`);
     // both back on; Esc closes it, back to its button
     await evaluate(`[...document.querySelectorAll('#menu button[role="menuitemcheckbox"]')].filter((b) => b.getAttribute('aria-checked') === 'false' && b.getAttribute('aria-label') !== 'proportional font').forEach((b) => b.click())`);
     await key('Escape');

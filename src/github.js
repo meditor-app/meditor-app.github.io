@@ -327,6 +327,40 @@ export class GitHub {
     return file.format.utf8 ? file : null;
   }
 
+  /**
+   * A page of the commits of `ref` (a branch, or a commit's sha) that changed `path`, newest
+   * first, as GitHub lists them (filehistory.js reads them), and the address of the next page
+   * (`next`, passed back for it), or null at the end. GitHub follows no renames: see
+   * filehistory.js historyEnd.
+   * @returns {Promise<{list: object[], next: string|null}>}
+   */
+  async fileCommits(owner, name, path, ref, { next = null, perPage = 30 } = {}) {
+    const base = `${API}${repoUrl(owner, name)}/commits?`;
+    // (a next page is only ever this list's own: no other address gets the token)
+    if (next !== null && (typeof next !== 'string' || !next.startsWith(base) || /[#\\]/.test(next))) throw refuse('page of commits', next);
+    if (!isSafePath(path)) throw refuse('path in the repository', path);
+    const url = next ?? `${repoUrl(owner, name)}/commits?path=${encodeURIComponent(path)}&sha=${encRef(ref)}&per_page=${perPage}`;
+    const res = await this.request('GET', url, { raw: 'response' });
+    const list = await res.json();
+    const m = (res.headers?.get?.('link') || '').match(/<([^>]+)>;\s*rel="next"/);
+    return { list: Array.isArray(list) ? list : [], next: m && m[1].startsWith(base) ? m[1] : null };
+  }
+
+  /**
+   * A commit's parents and the files it changed ({filename, status, previous_filename}), as
+   * GET /commits/<sha> gives them (GitHub's first 300).
+   * @returns {Promise<{sha: string, parents: string[], files: object[]}>}
+   */
+  async commitFiles(owner, name, sha) {
+    if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(sha || '')) throw new GitHubError(400, `${sha} is not a commit sha`);
+    const c = await this.request('GET', `${repoUrl(owner, name)}/commits/${sha}`);
+    return {
+      sha,
+      parents: (c?.parents || []).map((p) => p?.sha).filter((s) => typeof s === 'string'),
+      files: (c?.files || []).map((f) => ({ filename: f?.filename, status: f?.status, previous_filename: f?.previous_filename })),
+    };
+  }
+
   /** A file's bytes (for images in private repositories, which have no public URL). */
   async getRaw(owner, name, path, ref) {
     return this.request('GET', `${repoUrl(owner, name)}/contents/${enc(path)}?ref=${encRef(ref)}`,
