@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { renderMarkdown, sanitizeHtml, sanitizeGithubHtml } from '../src/markdown.js';
-import { VECTORS, LATEX_VECTORS, LATEX_INCLUDE_VECTORS, withoutOwnMath } from './xss-vectors.js';
+import { VECTORS, LATEX_VECTORS, LATEX_INCLUDE_VECTORS, TIKZ_VECTORS, withoutOwnMath, withoutOwnSvg } from './xss-vectors.js';
 import { renderLatex } from '../src/latex.js';
+import * as tikz from '../src/tikz.js';
 
 // What the renderer may emit. Its output is canonical: every tag is rebuilt by the
 // sanitiser or written by the renderer itself, so a strict tokenizer is enough to read it.
@@ -68,12 +69,20 @@ for (const v of VECTORS) {
 const latexCases = [
   ...LATEX_VECTORS.map((v) => [v, () => renderLatex(v)]),
   ...LATEX_INCLUDE_VECTORS.map((v) => [v, () => renderLatex(v.text, { files: v.files, path: v.path ?? 'docs/main.tex' })]),
+  // TikZ pictures, drawn (tikz.js) and not (their placeholders), and from a file \input
+  ...TIKZ_VECTORS.map((v) => [v, () => renderLatex(v, { tikz })]),
+  ...TIKZ_VECTORS.map((v) => [`${v} (no tikz.js)`, () => renderLatex(v)]),
+  ['TikZ from an \\input', () => renderLatex(String.raw`\begin{figure}\input{"><img src=x onerror=__xss()>}\end{figure}`, {
+    tikz, files: { '"><img src=x onerror=__xss()>.tex': TIKZ_VECTORS.join('\n') }, path: 'main.tex' })],
 ];
 for (const [v, render] of latexCases) {
   test(`neutralised in LaTeX: ${JSON.stringify(v).slice(0, 70)}`, () => {
     // (built from escaped text by src/latex.js: never markup of the document's)
     const html = render();
-    const { rest, wrong } = withoutOwnMath(html);
+    // (the pictures and the maths the page drew are checked on their own)
+    const svg = withoutOwnSvg(html);
+    const { rest, wrong } = withoutOwnMath(svg.rest);
+    wrong.push(...svg.wrong);
     assert.deepEqual([...problems(rest, LATEX_ATTRS), ...wrong], [], html);
     assert.doesNotMatch(rest, /<(?:script|img src="x")|\bon[a-z]+="/i, html);
     // a size is a length the page allows (preview.js reads it again), never anything else
@@ -91,4 +100,14 @@ test('ids cannot collide with the page, classes cannot borrow its look', () => {
   const out = sanitizeHtml('<div id="status" name="commit" class="toast dlg markdown-alert pl-k">x</div>');
   assert.equal(out, '<div id="user-content-status" name="user-content-commit" class="markdown-alert pl-k">x</div>');
   assert.equal(sanitizeHtml('<h2 id="user-content-x">'), '<h2 id="user-content-x">');
+});
+
+test('TikZ: the pictures checked are drawn, and the picture checker notices what it must not allow', () => {
+  const drawn = TIKZ_VECTORS.filter((v) => /<svg class="ltx-tikz/.test(renderLatex(v, { tikz })));
+  assert.ok(drawn.length >= TIKZ_VECTORS.length - 1, `${drawn.length} of ${TIKZ_VECTORS.length} drawn`);
+  assert.notDeepEqual(withoutOwnSvg('<svg class="ltx-tikz"><path d="M0 0" onload="x"/></svg>').wrong, []);
+  assert.notDeepEqual(withoutOwnSvg('<svg class="ltx-tikz"><a href="x"></a></svg>').wrong, []);
+  assert.notDeepEqual(withoutOwnSvg('<svg class="ltx-tikz"><path fill="url(javascript:x)"/></svg>').wrong, []);
+  assert.notDeepEqual(withoutOwnSvg('<svg class="ltx-tikz"><path class="toast"/></svg>').wrong, []);
+  assert.deepEqual(withoutOwnSvg('<svg class="ltx-tikz" viewbox="0 0 1 1"><path d="M0 0L1 -1.5Z" stroke="currentColor"/></svg>'), { rest: '', wrong: [] });
 });

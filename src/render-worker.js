@@ -15,11 +15,13 @@
 
 import * as jimbeamer from './jimbeamer.js';
 import * as latex from './latex.js';
-import { renderJob, useJimbeamer, useLatex } from './renderjob.js';
+import * as tikz from './tikz.js';
+import { renderJob, useJimbeamer, useLatex, useTikz } from './renderjob.js';
 import { countWords } from './edit.js';
 
 useJimbeamer(jimbeamer); // (the page loads it only for a deck; here it is wanted at once)
 useLatex(latex); // (and latex.js only for a .tex file)
+useTikz(tikz); // (and tikz.js only for one with a picture)
 
 const WORDS_DELAY = 250; // ms
 

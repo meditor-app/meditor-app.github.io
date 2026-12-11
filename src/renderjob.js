@@ -65,6 +65,37 @@ export function useLatex(m) {
   latex = m;
 }
 
+// tikz.js (TikZ pictures in a LaTeX file, drawn as SVG) the same way, by the page only when a
+// LaTeX file it renders has a picture (wantsTikz); without it, latex.js shows a placeholder.
+let tikz = null;
+let loadingTikz = null;
+
+/** tikz.js's exports, or null while it is not loaded. */
+export const tikzLoaded = () => tikz;
+
+/** Loads tikz.js (once; again after a failure): a promise of its exports. */
+export function loadTikz() {
+  if (tikz) return Promise.resolve(tikz);
+  loadingTikz ??= import('./tikz.js').then((m) => (tikz = m), (e) => {
+    loadingTikz = null;
+    throw e;
+  });
+  return loadingTikz;
+}
+
+/** tikz.js, imported by who runs the jobs (the render worker). */
+export function useTikz(m) {
+  tikz = m;
+}
+
+const TIKZ = /\\begin\s*\{tikzpicture\}|\\tikz(?![A-Za-z@])/;
+
+/** Whether a LaTeX file (or one of the files it includes, `files`: path → text) draws a TikZ picture. */
+export function wantsTikz(text, files = null) {
+  if (TIKZ.test(text)) return true;
+  return !!files && Object.values(files).some((t) => typeof t === 'string' && TIKZ.test(t));
+}
+
 // What was rendered of the last few documents (`doc`: which document, by which renderer),
 // for the renderers to take the parts an edit did not change from (#132: a deck's frames, a
 // long document's sections; see BlockCache in markdown.js). The newest last.
@@ -98,7 +129,9 @@ export function renderJob({ kind, text, doc = null, files = null, path = '' }) {
   if (kind === 'latex' && !latex) throw new Error('latex.js is not loaded (loadLatex)');
   const cache = cacheOf(doc);
   const includes = kind === 'latex' && files ? {} : null;
-  const html = kind === 'latex' ? latex.renderLatex(text, includes ? { files, path, report: includes } : {})
+  const lopts = includes ? { files, path, report: includes } : {};
+  if (tikz) lopts.tikz = tikz;
+  const html = kind === 'latex' ? latex.renderLatex(text, lopts)
     : kind === 'jimbeamer' ? jimbeamer.renderDeck(text, {}, cache) : renderMarkdown(text, cache ? { cache } : {});
   // (cut, as far as it is the same, where the last HTML was cut)
   const blocks = splitBlocks(html, cache?.blocks);

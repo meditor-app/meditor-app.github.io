@@ -343,9 +343,33 @@ browser. The only server-side piece is a tiny relay that completes *Sign in with
   `.bbl` BibTeX made of the main file (`thesis.bbl`, committed), that is what is listed: what
   LaTeX prints, exactly, natbib's author–year labels included.
 
+  **TikZ pictures** are drawn, as SVG, for what automata and simple diagrams use (in a figure,
+  `\input` from a `.tikz` file, in `\resizebox` or `\scalebox`, or `\tikz` in a line):
+  `\draw`, `\path`, `\fill`, `\filldraw`, `\node`, `\coordinate`, `\foreach` (nested; lists,
+  `1,...,5` ranges, `\x/\y`, `count`), scopes, `\tikzset` and `\tikzstyle` (in the preamble
+  too), `\definecolor`; coordinates in cm or with units, polar `(30:2)`, nodes and their
+  anchors (`q0.north`, `q0.30`), `+(…)` and `++(…)`, `(a |- b)`, calc's `($(a)!0.5!(b)$)`;
+  `--`, `-|`, `|-`, `.. controls ..`, `to` and `edge` (`bend left`, `in`/`out`, `looseness`,
+  `loop above` …), `circle`, `ellipse`, `rectangle`, `arc`, `grid`, `cycle`, and nodes on
+  paths (`midway`, `pos`, `above` …, `auto` and `swap`, `sloped`); circle, rectangle and
+  ellipse nodes (`draw`, `fill`, `text`, `inner sep`, `minimum size`, `rounded corners`,
+  `font=\small`, `align` with `\\`, `label`); the automata library's `state`, `initial`
+  (`initial text`, `initial where`) and `accepting` (a double circle, or `by arrow`); the
+  positioning library's `right=of q0`, `above right=2cm of q0`, `on grid`, and the old
+  `right of=`; arrow tips (`->`, `<->`, `-latex`, `-{Stealth}`, `>=stealth`, `shorten >`),
+  line widths, dashes, opacity, `scale`, `x`, `y`, shifts and `rotate`. Lines meet a node at
+  its border, a label sits beside its edge as TikZ puts it. A node's text is set from its
+  LaTeX (maths italic, `q_{12}`, Greek and symbols); its width is estimated, not measured.
+  Black is the page's ink and white its ground, and red, blue, green, orange and violet are
+  the theme's own, so a picture reads in the dark theme too; a colour mixed with white
+  (`blue!20`) is that colour, translucent. Not drawn: `\matrix`, pics, plots, `let`,
+  decorations, shadings, clipping, `tikz-cd`, pgfplots; a picture that is mostly that keeps its
+  placeholder, one that is partly that is drawn and says so in its tooltip. The TikZ renderer
+  (`src/tikz.js`) is loaded only when a document has a picture.
+
   What it does not know degrades: an unknown command shows its
-  arguments' text (dotted, its name in the tooltip), an unknown environment its content, TikZ
-  a placeholder; a missing `\end` runs to the end as in LaTeX, a stray one is marked. The
+  arguments' text (dotted, its name in the tooltip), an unknown environment its content, a
+  picture it cannot draw a placeholder; a missing `\end` runs to the end as in LaTeX, a stray one is marked. The
   source is coloured as LaTeX (commands, environments, maths, comments), and the Markdown
   toolbar is hidden.
 - **Download and export**: *download* (an icon on a phone) saves the file as it is; for a

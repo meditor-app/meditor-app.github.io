@@ -472,7 +472,12 @@ function prepare(source, macros, envs, inc = null) {
         found = 'loading';
         continue;
       }
-      if (v === null) continue;
+      if (v === null) {
+        // (no such file, as TeX tries it: \input{fig.tikz} is fig.tikz.tex first; what this
+        // rendering relies on, for the next to be given too)
+        st.used.add(c);
+        continue;
+      }
       if (found === 'loading') break; // (one before it, not known yet, may be the one)
       pick = c;
       found = typeof v === 'string' ? 'ok' : 'failed';
@@ -1988,10 +1993,60 @@ class Reader {
       }
       case 'resizebox': case 'scalebox': case 'rotatebox': case 'reflectbox': case 'adjustbox': {
         if (name === 'rotatebox') this.opt();
-        if (name !== 'reflectbox') this.arg();
+        const first = name !== 'reflectbox' ? this.argText() : '';
         if (name === 'resizebox') this.arg();
         if (name === 'scalebox') this.opt();
-        this.content(out);
+        // (a TikZ picture in it: as wide as asked, or scaled)
+        const box = ctx.tikzBox;
+        if (name === 'resizebox') ctx.tikzBox = { width: this.width(first) };
+        else if (name === 'scalebox') ctx.tikzBox = { scale: parseFloat(first) || 1 };
+        try {
+          this.content(out);
+        } finally {
+          ctx.tikzBox = box;
+        }
+        return;
+      }
+      case 'tikzset': this.ctx.tikzStyles.push(this.argText()); return;
+      case 'tikzstyle': {
+        const n = this.argText();
+        const m = /^\s*(\+?)=\s*/.exec(this.s.slice(this.i, this.i + 10));
+        if (m) this.i += m[0].length;
+        const o = this.opt();
+        if (o && n.trim()) this.ctx.tikzStyles.push(`${n.trim()}/.${m?.[1] ? 'append style' : 'style'}={${this.raw(o[0], o[1])}}`);
+        return;
+      }
+      case 'definecolor': case 'colorlet': {
+        this.opt();
+        const n = this.argText().trim();
+        if (name === 'colorlet') {
+          this.opt();
+          const spec = this.argText().trim();
+          if (n) this.ctx.tikzColours.set(n, { spec });
+          return;
+        }
+        const model = this.argText();
+        const values = this.argText();
+        const hex = ctx.tikz ? ctx.tikz.defineColour(model, values) : null;
+        if (n && hex) this.ctx.tikzColours.set(n, { hex });
+        return;
+      }
+      case 'tikz': {
+        // \tikz[options] path; or \tikz[options]{paths}
+        const o = this.opt();
+        this.skipSpace();
+        let body;
+        if (this.s[this.i] === '{') {
+          const r = this.arg();
+          body = r ? this.raw(r[0], r[1]) : '';
+        } else {
+          const semi = this.s.indexOf(';', this.i);
+          const e = semi < 0 || semi >= this.end || semi - this.i > 4000 ? this.i : semi + 1;
+          body = this.raw(this.i, e);
+          this.i = e;
+        }
+        const pic = ctx.tikz ? this.tikzPicture(o ? this.raw(o[0], o[1]) : '', body, 'inline') : null;
+        out.html(pic ? pic.svg : '<span class="ltx-unknown" title="\\tikz: not drawn here">TikZ</span>');
         return;
       }
       case 'raisebox': this.arg(); this.opt(); this.opt(); this.content(out); return;
@@ -2376,6 +2431,15 @@ class Reader {
     }
     if (ctx.theorems.has(name) || THEOREM_GUESS.has(name.replace(/\*$/, ''))) return this.theorem(name, b, out, at);
     if (name === 'thebibliography') return this.bibliography(b, out, at);
+    if (name === 'tikzpicture' && ctx.tikz) {
+      const o = this.opt();
+      const pic = this.tikzPicture(o ? this.raw(o[0], o[1]) : '', this.raw(this.i, b), out.isBlock ? '' : 'inline');
+      if (pic) {
+        out.block(out.isBlock ? `<div class="ltx-tikzpic"${this.attr(at)}${pic.partial ? ' title="Parts of this TikZ picture are not drawn here"' : ''}>${pic.svg}</div>` : pic.svg);
+        this.i = b;
+        return;
+      }
+    }
     if (PICTURES.has(name)) {
       out.block(`<div class="ltx-placeholder"${this.attr(at)} title="${escapeHtml(`\\begin{${name}}: not drawn here`)}">${escapeHtml(name === 'tikzpicture' || name === 'tikzcd' ? 'TikZ picture' : `${name}`)} (not drawn here)</div>`);
       this.i = b;
@@ -2804,6 +2868,20 @@ class Reader {
   }
 
   /** A width (0.5\textwidth, 5cm …) as a CSS length the page allows (preview.js sizeBlocks), or ''. */
+  /** A TikZ picture (its options, its body) drawn by tikz.js: {svg, partial}, or null (a placeholder then). */
+  tikzPicture(options, body, inline) {
+    const ctx = this.ctx;
+    const box = ctx.tikzBox;
+    try {
+      return ctx.tikz.renderTikz(body, {
+        options, styles: ctx.tikzStyles, colours: ctx.tikzColours, inline: !!inline,
+        ...(box?.width ? { width: box.width } : {}), ...(box?.scale ? { scale: box.scale } : {}),
+      });
+    } catch {
+      return null; // (a bug of tikz.js's: the placeholder, not a broken page)
+    }
+  }
+
   width(w) {
     const m = /^\s*([\d.]*)\s*\\(?:textwidth|linewidth|columnwidth|hsize|paperwidth)\b/.exec(w);
     if (m) {
@@ -3029,6 +3107,8 @@ export function renderLatex(source, opts = {}) {
     meta: {}, words: { ...WORDS.english }, lang: 'en', langFixed: false, chapters: false, secnumdepth: 3, tocdepth: 3,
     graphicspath: [], inAppendix: false, inLink: false, float: null, blockSeq: 0, today: opts.today ?? new Date(),
     inc, segments: inc?.segments,
+    // TikZ (tikz.js, given by the caller once loaded): the styles and colours defined so far
+    tikz: opts.tikz ?? null, tikzStyles: [], tikzColours: new Map(), tikzBox: null,
   };
   const r = new Reader(text, brace, envPairs, ctx);
 
@@ -3160,7 +3240,7 @@ function buildBibliography(ctx, inc, text, preambleEnd) {
 /** The preamble [a, b): the commands that set something (the rest is not shown). */
 function preamble(r, a, b) {
   const s = r.s;
-  const WANT = /\\(documentclass|usepackage|RequirePackage|title|author|date|subtitle|newtheorem|theoremstyle|numberwithin|counterwithin|setcounter|graphicspath|setdefaultlanguage|setmainlanguage|selectlanguage|nocite)(?![A-Za-z])/g;
+  const WANT = /\\(documentclass|usepackage|RequirePackage|title|author|date|subtitle|newtheorem|theoremstyle|numberwithin|counterwithin|setcounter|graphicspath|setdefaultlanguage|setmainlanguage|selectlanguage|nocite|tikzset|tikzstyle|definecolor|colorlet)(?![A-Za-z])/g;
   const sink = new Out(r, false);
   WANT.lastIndex = a;
   for (let m; (m = WANT.exec(s)) && m.index < b;) {

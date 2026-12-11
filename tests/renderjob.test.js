@@ -79,7 +79,7 @@ test('the worker renders jobs and answers with their sequence number', async () 
   delete globalThis.self;
   // what the worker may import: the renderers, nothing of the page's
   const imports = [...read('src/render-worker.js').matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1]);
-  assert.deepEqual(imports, ['./jimbeamer.js', './latex.js', './renderjob.js', './edit.js']);
+  assert.deepEqual(imports, ['./jimbeamer.js', './latex.js', './tikz.js', './renderjob.js', './edit.js']);
 });
 
 test('the page puts HTML into the document only sanitised, or as a job of the renderers', () => {

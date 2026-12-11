@@ -143,6 +143,7 @@ const SHELL = [
   'src/completions.js',
   'src/jimbeamer.js',
   'src/latex.js',
+  'src/tikz.js',
   'src/latexwords.js',
   'src/bibtex.js',
   'src/quickopen.js',

@@ -171,3 +171,22 @@
 .markdown-body .ltx-doc .ltx-error { font: 0.85em var(--mono); color: var(--bad); }
 .markdown-body .ltx-doc .ltx-frame { margin: 0 0 1.5em; padding: 0.8em 1em; border: 1px solid var(--rule-soft); border-radius: 6px; }
 .markdown-body .ltx-doc .ltx-frametitle { margin-bottom: 0.6em; font-size: 1.2em; font-weight: 700; }
+
+/* TikZ pictures (src/tikz.js): SVG in units of pt, 1em of the page per 10pt; never wider than
+ * the page. Lines and text in the page's ink (currentColor), white as the page's ground, the
+ * theme's five colours as below: readable in both themes. */
+.markdown-body .ltx-doc .ltx-tikzpic { margin: 0.6em 0 0.9em; text-align: center; }
+.markdown-body .ltx-doc svg.ltx-tikz { display: inline-block; max-width: 100%; height: auto; overflow: visible; vertical-align: middle; color: var(--ink); }
+.markdown-body .ltx-doc svg.ltx-tikz text { white-space: pre; }
+.markdown-body .ltx-doc .ltx-tikz .ltx-tk-s-red { stroke: var(--caution); }
+.markdown-body .ltx-doc .ltx-tikz .ltx-tk-f-red { fill: var(--caution); }
+.markdown-body .ltx-doc .ltx-tikz .ltx-tk-s-blue { stroke: var(--note); }
+.markdown-body .ltx-doc .ltx-tikz .ltx-tk-f-blue { fill: var(--note); }
+.markdown-body .ltx-doc .ltx-tikz .ltx-tk-s-green { stroke: var(--tip); }
+.markdown-body .ltx-doc .ltx-tikz .ltx-tk-f-green { fill: var(--tip); }
+.markdown-body .ltx-doc .ltx-tikz .ltx-tk-s-orange { stroke: var(--warning); }
+.markdown-body .ltx-doc .ltx-tikz .ltx-tk-f-orange { fill: var(--warning); }
+.markdown-body .ltx-doc .ltx-tikz .ltx-tk-s-violet { stroke: var(--important); }
+.markdown-body .ltx-doc .ltx-tikz .ltx-tk-f-violet { fill: var(--important); }
+.markdown-body .ltx-doc .ltx-tikz .ltx-tk-s-paper { stroke: var(--plate); }
+.markdown-body .ltx-doc .ltx-tikz .ltx-tk-f-paper { fill: var(--plate); }
