@@ -3,7 +3,7 @@
 // repository's links and images resolved.
 
 import { sanitizeGithubHtml, isExternalLink } from '../markdown.js';
-import { renderJob, diffBlocks, jimbeamerLoaded, loadJimbeamer, latexLoaded, loadLatex } from '../renderjob.js';
+import { renderJob, diffBlocks, jimbeamerLoaded, loadJimbeamer, latexLoaded, loadLatex, tikzLoaded, loadTikz, wantsTikz } from '../renderjob.js';
 import { RenderQueue } from '../renderqueue.js';
 import { MARKDOWN_EXT } from '../github.js';
 import { formatFragment, resolveRef, githubUrl, rawUrl, mapSrcset } from '../links.js';
@@ -225,6 +225,17 @@ export async function renderPreview(now = false) {
         status(`meditor could not load its LaTeX renderer: ${e.message}`, 'warn');
       }
       return;
+    }
+    if (seq !== renderSeq) return;
+    $('renderNote').textContent = '';
+  }
+  if (by === 'latex' && !tikzLoaded() && wantsTikz(text, files)) {
+    // (its first TikZ picture: tikz.js; if it does not load, the pictures stay placeholders)
+    $('renderNote').textContent = 'loading the TikZ renderer…';
+    try {
+      await loadTikz();
+    } catch (e) {
+      report(e, 'loading the TikZ renderer');
     }
     if (seq !== renderSeq) return;
     $('renderNote').textContent = '';

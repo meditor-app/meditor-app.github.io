@@ -221,6 +221,56 @@ export const LATEX_INCLUDE_VECTORS = [
   } },
 ];
 
+// TikZ pictures (src/tikz.js draws them as SVG): node texts, options, colour and style names,
+// node names, \tikz inline, \definecolor, \tikzset, what a picture includes.
+export const TIKZ_VECTORS = [
+  String.raw`\begin{tikzpicture}\node[draw] (a) {<img src=x onerror=__xss()>};\end{tikzpicture}`,
+  String.raw`\begin{tikzpicture}\node {\href{javascript:__xss()}{x}} ;\node at (1,0) {\url{javascript:__xss()}};\end{tikzpicture}`,
+  String.raw`\begin{tikzpicture}\draw[red" onload="__xss()] (0,0) -- (1,1);\node[fill=blue" onclick="__xss(), text=red;fill:url(javascript:__xss())] {x};\end{tikzpicture}`,
+  String.raw`\begin{tikzpicture}[a"b/.style={draw}, "><script>__xss()</script>/.style={fill}]\node[a"b, "><script>__xss()</script>] (x" onclick="__xss()) {"><script>__xss()</script>};\end{tikzpicture}`,
+  String.raw`\begin{tikzpicture}\node[state, initial, initial text={<svg onload=__xss()>}, label={above:<img src=x onerror=__xss()>}] (q) {$<script>__xss()</script>$};\path (q) edge[loop above] node {$\text{<b onclick=__xss()>}$} ();\end{tikzpicture}`,
+  String.raw`\begin{tikzpicture}\draw[dash pattern=on 1pt" onclick="__xss() off 2pt, line width=1pt" onclick="__xss()] (0,0) -- (1,1) node[font=\small" onclick="__xss()] {x};\end{tikzpicture}`,
+  String.raw`\definecolor{evil}{HTML}{" onload="__xss()}\colorlet{bad}{red" onclick="__xss()}\begin{tikzpicture}\draw[evil] (0,0) -- (1,0);\draw[bad] (0,0) -- (0,1);\end{tikzpicture}`,
+  String.raw`\tikzset{x/.style={draw="><script>__xss()</script>}}\tikzstyle{y}=[fill=<img src=x onerror=__xss()>]\begin{tikzpicture}\node[x,y] {a};\draw (0,0) -- (1,1);\end{tikzpicture}`,
+  String.raw`A \tikz[x" onclick="__xss()] \node[draw] {<script>__xss()</script>}; and \tikz{\draw[<img src=x onerror=__xss()>] (0,0) -- (1,0);} b.`,
+  String.raw`\resizebox{0.5\textwidth" onload="__xss()}{!}{\begin{tikzpicture}\draw (0,0) -- (1,1);\end{tikzpicture}}\scalebox{2" onclick="__xss()}{\begin{tikzpicture}\draw (0,0) -- (1,1);\end{tikzpicture}}`,
+  String.raw`\begin{tikzpicture}\foreach \x in {<script>__xss()</script>, "><img src=x onerror=__xss()>} \node[draw] at (0,0) {\x};\end{tikzpicture}`,
+];
+
+// What tikz.js writes: its SVG's tags and attributes, and what their values may be (numbers,
+// path data, its own classes, colours as #hex or currentColor), with nothing of the document's.
+export const SVG_TAGS = new Set('svg path circle ellipse rect text tspan'.split(' '));
+export const SVG_ATTRS = new Set(('class viewbox width height role aria-label data-jb-width d cx cy r rx ry x y dy fill stroke stroke-width '
+  + 'stroke-dasharray stroke-linecap stroke-linejoin fill-opacity stroke-opacity font-size font-style font-weight font-family '
+  + 'font-variant text-anchor transform').split(' '));
+
+/**
+ * `html` without the TikZ pictures latex.js drew (an <svg class="ltx-tikz…">), and what is wrong
+ * with those: a tag or attribute not in the sets above, a value that is not a number, path data,
+ * a class of its own or a colour, or markup in their texts.
+ */
+export function withoutOwnSvg(html) {
+  const wrong = [];
+  const rest = html.replace(/<svg class="ltx-tikz[\s\S]*?<\/svg>/g, (svg) => {
+    for (let i = svg.indexOf('<'); i >= 0; i = svg.indexOf('<', i + 1)) {
+      const m = svg.slice(i).match(/^<\/?([a-z]+)((?:\s+[a-z-]+="[^"<>]*")*)\s*\/?>/);
+      if (!m) { wrong.push(`a stray < in a picture: ${svg.slice(i, i + 30)}`); continue; }
+      if (!SVG_TAGS.has(m[1])) wrong.push(`tag <${m[1]}> in a picture`);
+      for (const [, a, v] of m[2].matchAll(/\s([a-z-]+)="([^"]*)"/g)) {
+        if (!SVG_ATTRS.has(a)) wrong.push(`attribute ${a} in a picture`);
+        const ok = a === 'class' ? /^ltx-[\w-]+(?: ltx-[\w-]+)*$/.test(v)
+          : a === 'aria-label' ? /^TikZ picture(?: \(partly drawn: \d+ parts? not read here\))?$/.test(v)
+            : a === 'role' ? v === 'img'
+              : a === 'transform' ? /^rotate\(-?[\d.]+ -?[\d.]+ -?[\d.]+\)$/.test(v)
+                : /^(?:currentColor|none|#[0-9a-f]{6}|italic|bold|monospace|small-caps|middle|start|end|round|[-\d. MLCQAZ]*(?:em|%)?)$/.test(v);
+        if (!ok) wrong.push(`${a}="${v}" in a picture`);
+      }
+    }
+    return '';
+  });
+  return { rest, wrong };
+}
+
 // The MathML the page writes itself (texmath.js): its tags and attributes.
 export const MATHML_TAGS = new Set(('math mi mn mo mtext mspace mrow msub msup msubsup munder mover munderover mfrac msqrt '
   + 'mroot mtable mtr mtd mphantom mpadded semantics annotation').split(' '));

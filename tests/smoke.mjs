@@ -598,6 +598,36 @@ Text of the package, never shown.
 `,
 };
 
+// a LaTeX file with a TikZ picture (added to the repository by its check): a DFA in a file of
+// its own, \input in a figure (TeX tries automaton.tikz.tex first: no such file)
+const AUTOMATON = {
+  'docs/automaton.tex': String.raw`\documentclass{article}
+\usepackage{tikz}
+\usetikzlibrary{automata,positioning}
+\tikzset{every state/.style={fill=blue!10}}
+\begin{document}
+\section{Automata}
+\begin{figure}
+\centering
+\input{figs/aut.tikz}
+\caption{A DFA for words ending in b.}\label{fig:dfa}
+\end{figure}
+Figure~\ref{fig:dfa} is drawn.
+\end{document}
+`,
+  'docs/figs/aut.tikz': String.raw`\begin{tikzpicture}[->, >=stealth, shorten >=1pt, auto, node distance=2.5cm, semithick]
+  \node[state, initial] (q0) {$q_0$};
+  \node[state] (q1) [right=of q0] {$q_1$};
+  \node[state, accepting] (q2) [right=of q1] {$q_2$};
+  \path (q0) edge node {$a$} (q1)
+        (q1) edge [bend left] node {$b$} (q2)
+        (q2) edge [bend left] node {$a$} (q1)
+        (q0) edge [loop above] node {$b$} ()
+        (q2) edge [loop above] node {$b$} ();
+\end{tikzpicture}
+`,
+};
+
 // the file the fake launch opens (a .jimd: a deck by its name alone)
 const LAUNCHED = '# A talk\n\nIts first slide.\n';
 
@@ -615,7 +645,7 @@ const PASTED = `async (t, before) => {
 
 // The modules loaded on first use (a deck, vim, a formatted paste, an export), not at start.
 const LATER = ['jimbeamer.js', 'vim.js', 'htmlmd.js', 'export.js', 'ui/draftexport.js', 'transfer.js', 'ui/filehistory.js', 'filehistory.js', 'ui/present.js', 'present.js',
-  'latex.js', 'latexwords.js'];
+  'latex.js', 'latexwords.js', 'tikz.js'];
 const draftKey = (path) => `meditor:draft:${OWNER}/${REPO}@main:${path}`;
 
 async function main() {
@@ -3058,6 +3088,8 @@ async function main() {
     assert(r.codefile && r.renderer === 'latex' && r.fixed, `toolbar hidden ${r.codefile}, renderer ${r.renderer} (fixed: ${r.fixed})`);
     loadedNow = await evaluate(has);
     assert(loadedNow.js && loadedNow.css, `LaTeX's renderer not loaded: ${JSON.stringify(loadedNow)}`);
+    // (a document without a TikZ picture: not its renderer)
+    assert(!await evaluate(`performance.getEntriesByType('resource').some((e) => new URL(e.name).pathname === '/src/tikz.js')`), 'tikz.js loaded for a document without a picture');
     for (const [v, want] of [['preview', 'preview'], ['edit', 'edit'], ['split', 'split']]) {
       await evaluate(`document.querySelector('button[data-view="${v}"]').click()`);
       await waitFor(`the view ${v}`, `document.getElementById('workspace').dataset.view === '${want}'`);
@@ -3176,6 +3208,67 @@ async function main() {
     await evaluate(`${tabOf('longthesis.tex')}?.querySelector('.tabx').click()`);
     await waitFor('longthesis.tex\'s tab closed', `!${tabOf('longthesis.tex')}`);
     delete FILES['docs/longthesis.tex'];
+  }, ['repository']);
+
+  // 5b''' ------------------------------------------------------------
+  await check('LaTeX: a TikZ picture (a DFA \\input from a .tikz file, in a figure) drawn as SVG: its states, edges and labels, the caption numbered, visible in both themes; tikz.js loaded only then', async () => {
+    Object.keys(AUTOMATON).forEach((path, k) => { FILES[path] = { sha: sha(`ab${k}`), text: AUTOMATON[path] }; });
+    const ttLoaded = `performance.getEntriesByType('resource').some((e) => new URL(e.name).pathname === '/src/tikz.js')`;
+    await navigate(`${origin}/?tikz#repo=${OWNER}/${REPO}&ref=main&path=docs/automaton.tex`);
+    const r = await waitFor('the automaton drawn', `(() => {
+      const p = document.getElementById('preview');
+      const svg = p.querySelector('.ltx-figure svg.ltx-tikz');
+      if (!svg || p.querySelector('.ltx-loading')) return null;
+      const box = svg.getBoundingClientRect();
+      return {
+        // (a state filled blue!10 is the page's ground under the translucent blue: a circle more)
+        circles: svg.querySelectorAll('circle[stroke="currentColor"]').length, grounds: svg.querySelectorAll('circle.ltx-tk-f-paper').length,
+        lines: svg.querySelectorAll('path[fill="none"]').length,
+        tips: svg.querySelectorAll('path[stroke="none"]').length,
+        texts: [...svg.querySelectorAll('text')].map((t) => t.textContent),
+        caption: p.querySelector('.ltx-caption')?.textContent, ref: p.querySelector('a.ltx-ref')?.textContent,
+        placeholder: !!p.querySelector('.ltx-placeholder'), w: box.width, h: box.height, pw: p.getBoundingClientRect().width,
+      };
+    })()`);
+    // three states (the accepting one twice), five edges and the initial arrow, each with its tip
+    assert(r.circles === 4 && r.grounds === 3, `circles: ${r.circles}, under the fills: ${r.grounds}`);
+    assert(r.lines === 6 && r.tips === 6, `lines ${r.lines}, tips ${r.tips}`);
+    assert(JSON.stringify(r.texts) === JSON.stringify(['q0', 'start', 'q1', 'q2', 'a', 'b', 'a', 'b', 'b']), `texts: ${JSON.stringify(r.texts)}`);
+    assert(r.caption === 'Figure 1: A DFA for words ending in b.' && r.ref === '1' && !r.placeholder, `the caption ${r.caption}, the reference ${r.ref}`);
+    assert(r.w > 200 && r.h > 50 && r.w <= r.pw, `its size: ${r.w} × ${r.h} in ${r.pw}`);
+    assert(await evaluate(ttLoaded), 'tikz.js not loaded');
+    // its lines and text are the page's ink in both themes, never the background's colour
+    const shot = async (name) => {
+      if (!OUT) return;
+      const b = await evaluate(`(() => { const r = document.querySelector('#preview .ltx-figure').getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()`);
+      try {
+        const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', clip: { ...b, scale: 2 } });
+        mkdirSync(OUT, { recursive: true });
+        writeFileSync(join(OUT, `${name}.png`), Buffer.from(data, 'base64'));
+      } catch { /* no screenshot then */ }
+    };
+    const colours = `(() => {
+      const svg = document.querySelector('#preview svg.ltx-tikz');
+      const cs = (el) => getComputedStyle(el);
+      let bg = 'rgba(0, 0, 0, 0)';
+      for (let e = svg; e && /rgba\\(0, 0, 0, 0\\)|transparent/.test(bg); e = e.parentElement) bg = cs(e).backgroundColor;
+      const state = svg.querySelector('circle[stroke="currentColor"]');
+      return { stroke: cs(state).stroke, line: cs(svg.querySelector('path[fill="none"]')).stroke, text: cs(svg.querySelector('text')).fill,
+        fill: cs(state).fill, bg };
+    })()`;
+    await evaluate(`document.documentElement.dataset.theme = 'light'`);
+    const light = await evaluate(colours);
+    await shot('tikz-dfa-light');
+    await evaluate(`document.documentElement.dataset.theme = 'dark'`);
+    const dark = await evaluate(colours);
+    await shot('tikz-dfa-dark');
+    await evaluate(`delete document.documentElement.dataset.theme`);
+    for (const [name, c] of [['light', light], ['dark', dark]]) {
+      assert(c.stroke !== c.bg && c.line !== c.bg && c.text !== c.bg, `${name}: drawn in the background's colour: ${JSON.stringify(c)}`);
+      assert(c.stroke === c.text && c.fill !== c.stroke, `${name}: ${JSON.stringify(c)}`);
+    }
+    assert(light.stroke !== dark.stroke, `the same ink in both themes: ${light.stroke}`);
+    await settle();
   }, ['repository']);
 
   // 5c ---------------------------------------------------------------

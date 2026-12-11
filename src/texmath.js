@@ -90,6 +90,9 @@ add('l', `sum:∑ prod:∏ coprod:∐ bigcup:⋃ bigcap:⋂ bigwedge:⋀ bigvee:
   biguplus:⨄ bigsqcup:⨆`);
 add('L', `int:∫ iint:∬ iiint:∭ iiiint:⨌ oint:∮ oiint:∯ oiiint:∰ smallint:∫`);
 
+/** A maths symbol's character by its command's name (\alpha → α), its class first (see above); undefined if none. */
+export const mathSymbol = (name) => (Object.hasOwn(SYMBOLS, name) ? SYMBOLS[name] : undefined);
+
 // typed as characters: their class (the symbols above, by their character, and ASCII)
 const CHAR_CLASS = { '+': 'b', '−': 'b', '=': 'r', '<': 'r', '>': 'r', ':': 'r', ',': 'u', ';': 'u', '.': 'd',
   '!': 'c', '?': 'c', '(': 'p', '[': 'p', ')': 'c', ']': 'c', '|': 'd', '/': 'd', '@': 'o', '"': 'o', '#': 'o' };

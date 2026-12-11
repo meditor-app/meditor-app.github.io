@@ -134,8 +134,17 @@ test('loading, missing, not readable: a box each in the command\'s place, with i
   assert.match(html, /<div class="ltx-input ltx-loading" data-line="3" title="a\.tex: being read from the repository">/);
   assert.match(html, /<div class="ltx-input ltx-missing" data-line="4" title="b\.tex: no such file in the repository">\\include\{b\}/);
   assert.match(html, /<div class="ltx-input ltx-missing" data-line="5"[^>]*><a href="c\.tex">\\input\{c\}<\/a>/);
-  // what it needs: the one not known (not those known to be missing)
-  assert.deepEqual(latexIncludes(doc('\\input{a}\n\\include{b}\n\\input{c}'), { files: { 'b.tex': null, 'c.tex': false }, path: 'main.tex' }), { needs: ['a.tex'], used: [], packages: [] });
+  // what it needs: the one not known (not those known to be missing, which it used: the next
+  // rendering is given them again)
+  assert.deepEqual(latexIncludes(doc('\\input{a}\n\\include{b}\n\\input{c}'), { files: { 'b.tex': null, 'c.tex': false }, path: 'main.tex' }), { needs: ['a.tex'], used: ['b.tex'], packages: [] });
+  // \input{fig.tikz}: fig.tikz.tex first, as TeX; once known to be none, it stays known, and
+  // fig.tikz is read (the page gives a rendering what the last one used and needed: no loop)
+  const tikzDoc = doc('\\input{figs/aut.tikz}');
+  assert.deepEqual(latexIncludes(tikzDoc, { files: {}, path: 'main.tex' }).needs, ['figs/aut.tikz.tex', 'figs/aut.tikz']);
+  const step = latexIncludes(tikzDoc, { files: { 'figs/aut.tikz.tex': null }, path: 'main.tex' });
+  assert.deepEqual(step, { needs: ['figs/aut.tikz'], used: ['figs/aut.tikz.tex'], packages: [] });
+  const done = latexIncludes(tikzDoc, { files: { 'figs/aut.tikz.tex': null, 'figs/aut.tikz': 'x' }, path: 'main.tex' });
+  assert.deepEqual(done, { needs: [], used: ['figs/aut.tikz.tex', 'figs/aut.tikz'], packages: [] });
   // without files at all (a file on this computer): links, as before
   assert.match(renderLatex(doc('\\input{a}')), /<div class="ltx-input" data-line="3" title="a\.tex: not read here; open it to see it"><a href="a\.tex">/);
 });
